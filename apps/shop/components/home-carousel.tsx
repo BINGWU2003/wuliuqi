@@ -1,7 +1,6 @@
 "use client";
 
 import type { CarouselItem } from "@wuliuqi/types";
-import { Button } from "@wuliuqi/ui/components/button";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
@@ -16,6 +15,7 @@ import {
   type FocusEvent,
   type PointerEvent,
 } from "react";
+import { ScrapsButton } from "@/components/scraps-primitives";
 import { fetchCarousel } from "@/lib/client-api";
 
 const CAROUSEL_NAME = "home_ads";
@@ -23,7 +23,13 @@ const SWIPE_THRESHOLD = 48;
 const AUTO_PLAY_INTERVAL_MS = 5000;
 const AUTO_PLAY_PAUSE_AFTER_INTERACTION_MS = 5000;
 
-export function HomeCarousel() {
+export function HomeCarousel({
+  className,
+  onEmptyChange,
+}: {
+  className?: string;
+  onEmptyChange?: (isEmpty: boolean) => void;
+}) {
   const [items, setItems] = useState<CarouselItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,50 +43,55 @@ export function HomeCarousel() {
   const requestIdRef = useRef(0);
   const requestControllerRef = useRef<AbortController | null>(null);
 
-  const loadCarousel = useCallback(async (retry = false) => {
-    const requestId = ++requestIdRef.current;
-    const controller = new AbortController();
+  const loadCarousel = useCallback(
+    async (retry = false) => {
+      const requestId = ++requestIdRef.current;
+      const controller = new AbortController();
 
-    requestControllerRef.current?.abort();
-    requestControllerRef.current = controller;
-    setLoading(true);
+      requestControllerRef.current?.abort();
+      requestControllerRef.current = controller;
+      setLoading(true);
 
-    if (!retry) {
-      setError("");
-    }
-
-    try {
-      const carousel = await fetchCarousel(CAROUSEL_NAME, {
-        signal: controller.signal,
-      });
-
-      if (requestId !== requestIdRef.current) {
-        return;
+      if (!retry) {
+        setError("");
       }
 
-      setItems(carousel.items);
-      setError("");
-    } catch (loadError) {
-      if (
-        controller.signal.aborted ||
-        requestId !== requestIdRef.current ||
-        isAbortError(loadError)
-      ) {
-        return;
-      }
+      try {
+        const carousel = await fetchCarousel(CAROUSEL_NAME, {
+          signal: controller.signal,
+        });
 
-      const message =
-        loadError instanceof Error ? loadError.message : "轮播图加载失败";
-      setItems([]);
-      setError(message);
-      toast.error(message);
-    } finally {
-      if (requestId === requestIdRef.current) {
-        requestControllerRef.current = null;
-        setLoading(false);
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
+
+        setItems(carousel.items);
+        setError("");
+        onEmptyChange?.(carousel.items.length === 0);
+      } catch (loadError) {
+        if (
+          controller.signal.aborted ||
+          requestId !== requestIdRef.current ||
+          isAbortError(loadError)
+        ) {
+          return;
+        }
+
+        const message =
+          loadError instanceof Error ? loadError.message : "轮播图加载失败";
+        setItems([]);
+        setError(message);
+        onEmptyChange?.(false);
+        toast.error(message);
+      } finally {
+        if (requestId === requestIdRef.current) {
+          requestControllerRef.current = null;
+          setLoading(false);
+        }
       }
-    }
-  }, []);
+    },
+    [onEmptyChange],
+  );
 
   useEffect(() => {
     void loadCarousel();
@@ -218,12 +229,14 @@ export function HomeCarousel() {
     }
   }
 
+  const shellClass = cn(
+    "scraps-panel relative aspect-[16/7] w-full overflow-hidden rounded-md sm:aspect-[11/5] lg:aspect-auto lg:h-full lg:min-h-[212px]",
+    className,
+  );
+
   if (loading && !error) {
     return (
-      <section
-        aria-label="首页轮播图占位"
-        className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
-      >
+      <section aria-label="首页轮播图占位" className={shellClass}>
         <Skeleton className="size-full rounded-none" />
       </section>
     );
@@ -233,24 +246,28 @@ export function HomeCarousel() {
     return (
       <section
         aria-label="首页轮播图加载失败"
-        className="relative mx-auto flex aspect-[3/1] w-full max-w-6xl items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-card p-4 text-center shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
+        className={cn(
+          shellClass,
+          "flex items-center justify-center border-danger-border bg-danger-muted p-4 text-center",
+        )}
       >
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-2.5">
           <div className="space-y-1">
-            <div className="text-sm font-medium">轮播图加载失败</div>
-            <div className="text-sm text-muted-foreground">{error}</div>
+            <div className="text-sm font-semibold text-danger-content">
+              轮播图加载失败
+            </div>
+            <div className="text-xs text-muted-foreground">{error}</div>
           </div>
-          <Button
-            className="h-9 rounded-md"
+          <ScrapsButton
             disabled={loading}
+            size="sm"
             title="重新加载轮播图"
-            type="button"
-            variant="outline"
+            variant="secondary"
             onClick={() => void loadCarousel(true)}
           >
-            {loading ? <Spinner /> : <RefreshCw size={16} />}
+            {loading ? <Spinner /> : <RefreshCw size={14} />}
             {loading ? "重试中..." : "重新加载"}
-          </Button>
+          </ScrapsButton>
         </div>
       </section>
     );
@@ -269,7 +286,7 @@ export function HomeCarousel() {
   return (
     <section
       aria-label="首页轮播图"
-      className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
+      className={shellClass}
       style={{ touchAction: "pan-y" }}
       onBlurCapture={handleBlur}
       onFocusCapture={() => setFocusPaused(true)}
@@ -284,7 +301,7 @@ export function HomeCarousel() {
         priority
         className="select-none object-cover"
         draggable={false}
-        sizes="(min-width: 1152px) 1152px, 100vw"
+        sizes="(min-width: 1024px) 780px, 100vw"
         src={current.url}
         alt="首页轮播图"
         unoptimized
@@ -293,49 +310,54 @@ export function HomeCarousel() {
         <>
           <button
             aria-label="上一张轮播图"
-            className="absolute left-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-r-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
+            className="absolute left-2 top-1/2 hidden size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md border border-white/15 bg-[#181225]/70 text-white/90 backdrop-blur-sm transition-colors hover:bg-[#181225]/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid"
             title="上一张"
             type="button"
             onClick={showPrevious}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronLeft aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronLeft aria-hidden="true" size={18} strokeWidth={2} />
           </button>
           <button
             aria-label="下一张轮播图"
-            className="absolute right-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-l-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
+            className="absolute right-2 top-1/2 hidden size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md border border-white/15 bg-[#181225]/70 text-white/90 backdrop-blur-sm transition-colors hover:bg-[#181225]/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid"
             title="下一张"
             type="button"
             onClick={showNext}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronRight aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronRight aria-hidden="true" size={18} strokeWidth={2} />
           </button>
-          <div className="absolute bottom-1 right-2 flex items-center rounded-full bg-black/25 px-1 py-0.5 backdrop-blur-sm sm:hidden">
-            {items.map((item, index) => (
-              <button
-                key={`${item.url}-${item.sortOrder}`}
-                aria-label={`切换到第 ${index + 1} 张轮播图`}
-                className="group grid size-5 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white"
-                title={`切换到第 ${index + 1} 张轮播图`}
-                type="button"
-                onClick={() => {
-                  pauseAutoPlay();
-                  setActive(index);
-                }}
-                onPointerDown={(event) => {
-                  pauseAutoPlay();
-                  event.stopPropagation();
-                }}
-              >
-                <span
+
+          {/* Bottom-right index & indicator bar */}
+          <div className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded-[5px] border border-white/15 bg-[#181225]/75 px-2 py-1 backdrop-blur-sm">
+            <span className="font-mono text-[10px] font-medium text-white/90 tabular-nums">
+              {active + 1}/{items.length}
+            </span>
+            <div className="flex items-center gap-1">
+              {items.map((item, index) => (
+                <button
+                  key={`${item.url}-${item.sortOrder}`}
+                  aria-label={`切换到第 ${index + 1} 张轮播图`}
                   className={cn(
-                    "size-1.5 rounded-full bg-white/60 transition-colors group-hover:bg-white",
-                    index === active && "bg-white",
+                    "h-1.5 cursor-pointer rounded-full transition-all outline-none focus-visible:ring-1 focus-visible:ring-white",
+                    index === active
+                      ? "w-4 bg-primary"
+                      : "w-1.5 bg-white/45 hover:bg-white/80",
                   )}
+                  title={`切换到第 ${index + 1} 张轮播图`}
+                  type="button"
+                  onClick={() => {
+                    pauseAutoPlay();
+                    setActive(index);
+                  }}
+                  onPointerDown={(event) => {
+                    pauseAutoPlay();
+                    event.stopPropagation();
+                  }}
                 />
-              </button>
-            ))}
+              ))}
+            </div>
           </div>
         </>
       ) : null}

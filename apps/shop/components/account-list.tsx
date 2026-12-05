@@ -11,10 +11,6 @@ import type {
   PublicShopAccount,
   ShopAttributeFilterConfig,
 } from "@wuliuqi/types";
-import { Badge } from "@wuliuqi/ui/components/badge";
-import { Button } from "@wuliuqi/ui/components/button";
-import { Card, CardContent } from "@wuliuqi/ui/components/card";
-import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
   SelectContent,
@@ -26,10 +22,27 @@ import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import { RefreshCw, RotateCcw, Search, Sparkles } from "lucide-react";
+import {
+  LayoutGrid,
+  List,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ProductCard } from "@/components/product-card";
+import { ProductCard, ProductListRow } from "@/components/product-card";
+import {
+  ScrapsBadge,
+  ScrapsButton,
+  ScrapsCallout,
+  ScrapsChip,
+  ScrapsHotkey,
+  ScrapsSegmentedControl,
+} from "@/components/scraps-primitives";
 import { fetchAccounts } from "@/lib/client-api";
 import {
   accountListSearchParams,
@@ -42,6 +55,7 @@ import type {
   ShopAttributeSelections,
   ShopPriceRangeValue,
 } from "@/lib/shop-filters";
+import { useAccountViewMode, type AccountViewMode } from "@/lib/view-mode";
 
 const PAGE_SIZE = 12;
 
@@ -51,9 +65,24 @@ const sortOptions = [
   { label: "价格从高到低", value: ACCOUNT_SORT.priceDesc },
 ] as const;
 
+const viewModeOptions: ReadonlyArray<{
+  icon: React.ReactNode;
+  label: string;
+  value: AccountViewMode;
+}> = [
+  { icon: <LayoutGrid size={13} />, label: "网格", value: "grid" },
+  { icon: <List size={13} />, label: "列表", value: "list" },
+];
+
 type SortValue = AccountSort;
 type LoadingMode =
-  "initial" | "replace" | "append" | "search" | "reset" | "filter" | "retry";
+  | "initial"
+  | "replace"
+  | "append"
+  | "search"
+  | "reset"
+  | "filter"
+  | "retry";
 type ReplaceLoadingMode = Exclude<LoadingMode, "append" | "retry">;
 type FailedLoad = {
   page: number;
@@ -77,18 +106,16 @@ export function AccountList({
 }: AccountListProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const [viewMode, setViewMode] = useAccountViewMode();
   const attributeFilterConfigs = SHOP_GAME_ATTRIBUTE_FILTERS[gameKey];
-  const [priceRangeValue, setPriceRangeValue] = useState<ShopPriceRangeValue>(
-    initialFilters.priceRange,
-  );
+
   const priceRange = initialFilters.priceRange;
-  const [attributeSelectionsValue, setAttributeSelectionsValue] =
-    useState<ShopAttributeSelections>(initialFilters.attributeSelections);
   const attributeSelections = initialFilters.attributeSelections;
-  const [sortValue, setSortValue] = useState<SortValue>(initialFilters.sort);
   const sort = initialFilters.sort;
-  const [searchValue, setSearchValue] = useState(initialFilters.keyword);
   const keyword = initialFilters.keyword;
+
+  const [searchValue, setSearchValue] = useState(initialFilters.keyword);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [accounts, setAccounts] = useState<PublicShopAccount[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -96,6 +123,8 @@ export function AccountList({
   const [loading, setLoading] = useState(true);
   const [loadingMode, setLoadingMode] = useState<LoadingMode | null>("initial");
   const [error, setError] = useState("");
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
   const loadingModeRef = useRef<LoadingMode | null>("initial");
@@ -106,6 +135,44 @@ export function AccountList({
   const requestControllerRef = useRef<AbortController | null>(null);
   const nextReplaceModeRef = useRef<ReplaceLoadingMode>("initial");
   const failedLoadRef = useRef<FailedLoad | null>(null);
+
+  useEffect(() => {
+    setSearchValue(initialFilters.keyword);
+  }, [initialFilters.keyword]);
+
+  // Global "/" shortcut to focus keyword search when not editing text or in dialog
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        event.key !== "/" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      const activeEl = document.activeElement;
+      if (
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement ||
+        (activeEl instanceof HTMLElement && activeEl.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const loadPage = useCallback(
     async (nextPage: number, mode: LoadingMode, replace: boolean) => {
@@ -261,78 +328,51 @@ export function AccountList({
     return () => observer.disconnect();
   }, [loadPage]);
 
-  function isBlockingControls() {
-    return loadingRef.current && loadingModeRef.current !== "append";
+  function replaceFilterUrl(nextFilters: AccountListFilterState) {
+    const query = accountListSearchParams(nextFilters, gameKey).toString();
+
+    router.replace(query ? `${pathname}?${query}` : pathname, {
+      scroll: false,
+    });
   }
 
-  function handlePriceRangeChange(nextRange: ShopPriceRangeValue) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setPriceRangeValue(nextRange);
+  function applyImmediateUpdate(
+    next: Partial<AccountListFilterState>,
+    mode: ReplaceLoadingMode = "filter",
+  ) {
+    nextReplaceModeRef.current = mode;
+    replaceFilterUrl({
+      attributeSelections: next.attributeSelections ?? attributeSelections,
+      keyword: next.keyword ?? keyword,
+      priceRange: next.priceRange ?? priceRange,
+      sort: next.sort ?? sort,
+    });
   }
 
-  function handleAttributeRangeChange(urlKey: string, value: string) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setAttributeSelectionsValue((current) => ({
-      ...current,
-      [urlKey]: value,
-    }));
-  }
-
-  function handleSortChange(nextSort: SortValue) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setSortValue(nextSort);
-  }
-
-  function applyFilters() {
-    if (isBlockingControls()) {
-      return;
-    }
-
+  function handleSearchSubmit() {
     const nextKeyword = searchValue.trim();
 
-    if (
-      nextKeyword === keyword &&
-      priceRangeValue === priceRange &&
-      sameAttributeSelections(
-        attributeSelectionsValue,
-        attributeSelections,
-        attributeFilterConfigs,
-      ) &&
-      sortValue === sort
-    ) {
+    if (nextKeyword === keyword) {
       void loadPage(1, "search", true);
       return;
     }
 
-    replaceFilterUrl({
-      attributeSelections: attributeSelectionsValue,
-      keyword: nextKeyword,
-      priceRange: priceRangeValue,
-      sort: sortValue,
-    });
+    applyImmediateUpdate({ keyword: nextKeyword }, "search");
+  }
+
+  function handleClearSearchInput() {
+    setSearchValue("");
+    if (keyword) {
+      applyImmediateUpdate({ keyword: "" }, "search");
+    }
+    searchInputRef.current?.focus();
   }
 
   function clearFilters() {
-    if (isBlockingControls()) {
-      return;
-    }
-
     setSearchValue("");
-    setPriceRangeValue("all");
     const emptyAttributeSelections = Object.fromEntries(
       attributeFilterConfigs.map((config) => [config.urlKey, "all"]),
     );
-    setAttributeSelectionsValue(emptyAttributeSelections);
-    setSortValue(ACCOUNT_SORT.latest);
 
     if (
       priceRange === "all" &&
@@ -357,14 +397,6 @@ export function AccountList({
     });
   }
 
-  function replaceFilterUrl(nextFilters: AccountListFilterState) {
-    const query = accountListSearchParams(nextFilters, gameKey).toString();
-
-    router.replace(query ? `${pathname}?${query}` : pathname, {
-      scroll: false,
-    });
-  }
-
   function retryLastLoad() {
     if (loadingRef.current) {
       return;
@@ -375,266 +407,414 @@ export function AccountList({
     void loadPage(failedLoad.page, "retry", failedLoad.replace);
   }
 
-  const isReplaceLoading = loading && loadingMode !== "append";
   const isRetryLoading = loading && loadingMode === "retry";
   const isSkeletonLoading = loading && accounts.length === 0 && !error;
-  const showInlineLoading = !isSkeletonLoading;
-  const controlsDisabled = isReplaceLoading;
+  const isRefreshing = loading && accounts.length > 0 && loadingMode !== "append";
+
+  // Build Active Filter Chips
+  const activeChips: Array<{
+    key: string;
+    label: string;
+    onRemove: () => void;
+    value: string;
+  }> = [];
+
+  if (keyword) {
+    activeChips.push({
+      key: "keyword",
+      label: "关键词",
+      value: keyword,
+      onRemove: () => {
+        setSearchValue("");
+        applyImmediateUpdate({ keyword: "" }, "search");
+      },
+    });
+  }
+
+  if (priceRange !== "all") {
+    activeChips.push({
+      key: "price",
+      label: "价格",
+      value: priceRangeOption(priceRange)?.label ?? priceRange,
+      onRemove: () => applyImmediateUpdate({ priceRange: "all" }),
+    });
+  }
+
+  if (sort !== ACCOUNT_SORT.latest) {
+    activeChips.push({
+      key: "sort",
+      label: "排序",
+      value: sortOptions.find((o) => o.value === sort)?.label ?? sort,
+      onRemove: () => applyImmediateUpdate({ sort: ACCOUNT_SORT.latest }),
+    });
+  }
+
+  for (const config of attributeFilterConfigs) {
+    const selected = attributeSelections[config.urlKey] ?? "all";
+    if (selected !== "all") {
+      const optionLabel =
+        config.options.find((o) => o.value === selected)?.label ?? selected;
+      activeChips.push({
+        key: `attr-${config.urlKey}`,
+        label: config.label,
+        value: optionLabel,
+        onRemove: () =>
+          applyImmediateUpdate({
+            attributeSelections: {
+              ...attributeSelections,
+              [config.urlKey]: "all",
+            },
+          }),
+      });
+    }
+  }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-4">
+    <section className="flex w-full flex-col gap-3">
+      {/* Header Row */}
       <div
-        className={cn("flex flex-col gap-3", compactHeader ? "pt-1" : "pt-2")}
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3",
+          compactHeader ? "pt-0" : "pt-1",
+        )}
       >
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-muted-foreground">
-              <Sparkles size={14} />
-              {eyebrow}
-            </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-normal sm:text-3xl">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <Sparkles className="text-primary" size={12} />
+            {eyebrow}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
               {heading}
             </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge className="rounded-sm px-2 py-1" variant="secondary">
+            <ScrapsBadge mono tone="accent">
               {total} 个账号
-            </Badge>
+            </ScrapsBadge>
+            {isRefreshing ? (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Spinner className="size-3.5" />
+                筛选更新中
+              </span>
+            ) : null}
           </div>
         </div>
 
-        <div className="rounded-md border border-border bg-card p-3 shadow-xs">
-          <FilterControls
-            clearFilters={clearFilters}
-            attributeFilterConfigs={attributeFilterConfigs}
-            attributeSelections={attributeSelectionsValue}
-            controlsDisabled={controlsDisabled}
-            loadingMode={loadingMode}
-            priceRangeValue={priceRangeValue}
-            searchValue={searchValue}
-            setSearchValue={setSearchValue}
-            sortValue={sortValue}
-            showInlineLoading={showInlineLoading}
-            onAttributeRangeChange={handleAttributeRangeChange}
-            onPriceRangeChange={handlePriceRangeChange}
-            onSearch={applyFilters}
-            onSortChange={handleSortChange}
-          />
-        </div>
+        <ScrapsSegmentedControl
+          ariaLabel="账号列表视图"
+          className="hidden md:inline-flex"
+          options={viewModeOptions}
+          value={viewMode}
+          onChange={setViewMode}
+        />
       </div>
 
+      {/* Sentry Query / Facet Filter Panel */}
+      <div className="scraps-panel space-y-2.5 rounded-md p-2.5">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-12">
+          {/* Keyword Debossed Search Input */}
+          <form
+            className="col-span-2 flex gap-1.5 lg:col-span-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleSearchSubmit();
+            }}
+          >
+            <div className="scraps-debossed relative flex h-9 flex-1 items-center rounded-md">
+              <Search
+                className="pointer-events-none ml-2.5 shrink-0 text-muted-foreground"
+                size={14}
+              />
+              <input
+                ref={searchInputRef}
+                aria-label="搜索编号或标题"
+                className="h-full min-w-0 flex-1 bg-transparent px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+                placeholder="搜索编号、标题关键词..."
+                type="text"
+                value={searchValue}
+                onBlur={() => setSearchFocused(false)}
+                onChange={(event) => setSearchValue(event.target.value)}
+                onFocus={() => setSearchFocused(true)}
+              />
+              {searchValue ? (
+                <button
+                  aria-label="清空搜索关键词"
+                  className="mr-1.5 grid size-5 shrink-0 cursor-pointer place-items-center rounded-[4px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  title="清空"
+                  type="button"
+                  onClick={handleClearSearchInput}
+                >
+                  <X size={12} />
+                </button>
+              ) : !searchFocused ? (
+                <ScrapsHotkey className="mr-2 hidden sm:inline-flex">
+                  /
+                </ScrapsHotkey>
+              ) : null}
+            </div>
+            <ScrapsButton
+              className="h-9 px-3"
+              size="sm"
+              title="按关键词搜索账号"
+              type="submit"
+              variant="primary"
+            >
+              <Search size={13} />
+              <span>搜索</span>
+            </ScrapsButton>
+          </form>
+
+          {/* Instant Select Facets */}
+          <div className="lg:col-span-2">
+            <Select
+              value={priceRange}
+              onValueChange={(value) =>
+                applyImmediateUpdate({
+                  priceRange: value as ShopPriceRangeValue,
+                })
+              }
+            >
+              <SelectTrigger
+                aria-label="价格区间"
+                className="scraps-debossed h-9 rounded-md text-xs font-medium"
+                title="选择价格区间"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SHOP_PRICE_RANGES.map((range) => (
+                  <SelectItem key={range.value} value={range.value}>
+                    {range.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <Select
+              value={sort}
+              onValueChange={(value) =>
+                applyImmediateUpdate({ sort: value as SortValue })
+              }
+            >
+              <SelectTrigger
+                aria-label="排序"
+                className="scraps-debossed h-9 rounded-md text-xs font-medium"
+                title="选择账号排序"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sortOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {attributeFilterConfigs.map((config) => (
+            <div className="lg:col-span-2" key={config.attributeKey}>
+              <Select
+                value={attributeSelections[config.urlKey] ?? "all"}
+                onValueChange={(value) =>
+                  applyImmediateUpdate({
+                    attributeSelections: {
+                      ...attributeSelections,
+                      [config.urlKey]: value,
+                    },
+                  })
+                }
+              >
+                <SelectTrigger
+                  aria-label={`${config.label}数量`}
+                  className="scraps-debossed h-9 rounded-md text-xs font-medium"
+                  title={`筛选${config.label}数量`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {config.options.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ))}
+        </div>
+
+        {/* Active Filter Chips Bar */}
+        {activeChips.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                <SlidersHorizontal size={11} />
+                生效筛选 ({activeChips.length})
+              </span>
+              {activeChips.map((chip) => (
+                <ScrapsChip
+                  key={chip.key}
+                  label={chip.label}
+                  value={chip.value}
+                  onRemove={chip.onRemove}
+                />
+              ))}
+            </div>
+            <ScrapsButton
+              size="xs"
+              title="清空全部筛选条件"
+              variant="ghost"
+              onClick={clearFilters}
+            >
+              <RotateCcw size={12} />
+              清空全部
+            </ScrapsButton>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Empty State */}
       {!error && accounts.length === 0 && !loading ? (
-        <Card className="rounded-md shadow-none">
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+        <div className="scraps-panel flex flex-col items-center gap-3 rounded-md px-4 py-12 text-center">
+          <div className="text-sm font-semibold text-foreground">
             暂无符合条件的账号
-          </CardContent>
-        </Card>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            试试放宽价格区间、属性筛选或清空搜索关键词。
+          </p>
+          {activeChips.length > 0 ? (
+            <ScrapsButton size="sm" variant="secondary" onClick={clearFilters}>
+              <RotateCcw size={13} />
+              重置筛选条件
+            </ScrapsButton>
+          ) : null}
+        </div>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {accounts.map((account, index) => (
-          <ProductCard key={account.id} account={account} eager={index < 2} />
-        ))}
-        {isSkeletonLoading
-          ? Array.from({ length: 8 }).map((_, index) => (
-              <Card
+      {/* Account List / Grid + Skeletons */}
+      {isSkeletonLoading ? (
+        <>
+          {viewMode === "list" ? (
+            <div className="scraps-panel hidden overflow-hidden rounded-md md:block">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div
+                  className="flex items-center gap-3 border-b border-border p-3 last:border-b-0"
+                  key={index}
+                >
+                  <Skeleton className="h-14 w-24 shrink-0 rounded-[5px]" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-3 w-1/3" />
+                  </div>
+                  <Skeleton className="h-6 w-20" />
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div
+            className={
+              viewMode === "list"
+                ? "grid grid-cols-1 gap-3 sm:grid-cols-2 md:hidden"
+                : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            }
+          >
+            {Array.from({ length: 8 }).map((_, index) => (
+              <div
+                className="scraps-panel overflow-hidden rounded-md"
                 key={index}
-                className="overflow-hidden rounded-md shadow-none"
               >
-                <Skeleton className="aspect-video rounded-none md:aspect-[4/3]" />
-                <CardContent className="space-y-3 p-3">
-                  <Skeleton className="h-3 w-20" />
+                <Skeleton className="aspect-[16/10] rounded-none" />
+                <div className="space-y-2.5 p-3">
+                  <div className="flex justify-between">
+                    <Skeleton className="h-5 w-20" />
+                    <Skeleton className="h-5 w-12" />
+                  </div>
                   <Skeleton className="h-4 w-full" />
                   <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-7 w-24" />
-                </CardContent>
-              </Card>
-            ))
-          : null}
-      </div>
-
-      {error ? (
-        <LoadErrorState
-          loading={isRetryLoading}
-          message={error}
-          onRetry={retryLastLoad}
-        />
+                  <Skeleton className="h-6 w-24" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : accounts.length > 0 ? (
+        viewMode === "list" ? (
+          <>
+            <div className="scraps-panel hidden overflow-hidden rounded-md md:block">
+              {accounts.map((account, index) => (
+                <ProductListRow
+                  key={account.id}
+                  account={account}
+                  eager={index < 3}
+                />
+              ))}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:hidden">
+              {accounts.map((account, index) => (
+                <ProductCard
+                  key={account.id}
+                  account={account}
+                  eager={index < 2}
+                />
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {accounts.map((account, index) => (
+              <ProductCard
+                key={account.id}
+                account={account}
+                eager={index < 2}
+              />
+            ))}
+          </div>
+        )
       ) : null}
 
+      {/* Error State */}
+      {error ? (
+        <ScrapsCallout title="账号加载失败" tone="danger">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-xs text-muted-foreground">{error}</span>
+            <ScrapsButton
+              disabled={isRetryLoading}
+              size="sm"
+              title="重新加载账号"
+              variant="secondary"
+              onClick={retryLastLoad}
+            >
+              {isRetryLoading ? <Spinner /> : <RefreshCw size={13} />}
+              {isRetryLoading ? "重试中..." : "重新加载"}
+            </ScrapsButton>
+          </div>
+        </ScrapsCallout>
+      ) : null}
+
+      {/* Infinite Scroll Sentinel */}
       <div
         ref={loadMoreRef}
-        className="flex min-h-12 items-center justify-center py-4"
+        className="flex min-h-10 items-center justify-center py-3"
       >
         {loading && accounts.length > 0 && !error ? (
-          <LoadingLine
-            label={loadingMode === "append" ? "正在加载更多" : "正在刷新结果"}
-          />
+          <span className="inline-flex items-center gap-2 font-mono text-xs text-muted-foreground">
+            <Spinner className="size-3.5" />
+            {loadingMode === "append" ? "正在加载更多..." : "正在刷新结果..."}
+          </span>
         ) : accounts.length > 0 && !error && page >= totalPages ? (
-          <span className="text-sm text-muted-foreground">没有更多了</span>
+          <span className="font-mono text-xs text-muted-foreground">
+            — 已展示全部 {total} 个账号 —
+          </span>
         ) : accounts.length > 0 && !error ? (
-          <span className="text-sm text-muted-foreground">下滑加载更多</span>
+          <span className="font-mono text-xs text-muted-foreground">
+            下滑继续加载
+          </span>
         ) : null}
       </div>
     </section>
-  );
-}
-
-function FilterControls({
-  attributeFilterConfigs,
-  attributeSelections,
-  clearFilters,
-  controlsDisabled,
-  loadingMode,
-  onAttributeRangeChange,
-  onPriceRangeChange,
-  onSearch,
-  onSortChange,
-  priceRangeValue,
-  searchValue,
-  setSearchValue,
-  showInlineLoading,
-  sortValue,
-}: {
-  attributeFilterConfigs: readonly ShopAttributeFilterConfig[];
-  attributeSelections: ShopAttributeSelections;
-  clearFilters: () => void;
-  controlsDisabled: boolean;
-  loadingMode: LoadingMode | null;
-  onAttributeRangeChange: (urlKey: string, value: string) => void;
-  onPriceRangeChange: (value: ShopPriceRangeValue) => void;
-  onSearch: () => void;
-  onSortChange: (value: SortValue) => void;
-  priceRangeValue: ShopPriceRangeValue;
-  searchValue: string;
-  setSearchValue: (value: string) => void;
-  showInlineLoading: boolean;
-  sortValue: SortValue;
-}) {
-  const isFilterLoading = loadingMode === "filter";
-  const isResetLoading = loadingMode === "reset";
-  const isSearchLoading = loadingMode === "search";
-  const showFilterLoading = showInlineLoading && isFilterLoading;
-  const showResetLoading = showInlineLoading && isResetLoading;
-  const showSearchLoading = showInlineLoading && isSearchLoading;
-
-  return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-      <form
-        className="col-span-2 min-w-0"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSearch();
-        }}
-      >
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            size={16}
-          />
-          <Input
-            className="h-9 rounded-md bg-background pl-9"
-            placeholder="搜索编号、标题"
-            value={searchValue}
-            onChange={(event) => setSearchValue(event.target.value)}
-          />
-        </div>
-      </form>
-
-      <Select
-        disabled={controlsDisabled}
-        value={priceRangeValue}
-        onValueChange={(value) =>
-          onPriceRangeChange(value as ShopPriceRangeValue)
-        }
-      >
-        <SelectTrigger
-          aria-label="价格区间"
-          className="h-9 rounded-md"
-          title="选择价格区间"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {SHOP_PRICE_RANGES.map((range) => (
-            <SelectItem key={range.value} value={range.value}>
-              {range.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        disabled={controlsDisabled}
-        value={sortValue}
-        onValueChange={(value) => onSortChange(value as SortValue)}
-      >
-        <SelectTrigger
-          aria-label="排序"
-          className="h-9 rounded-md"
-          title="选择账号排序"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {sortOptions.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {attributeFilterConfigs.map((config) => (
-        <Select
-          key={config.attributeKey}
-          disabled={controlsDisabled}
-          value={attributeSelections[config.urlKey] ?? "all"}
-          onValueChange={(value) =>
-            onAttributeRangeChange(config.urlKey, value)
-          }
-        >
-          <SelectTrigger
-            aria-label={`${config.label}数量`}
-            className="h-9 rounded-md"
-            title={`筛选${config.label}数量`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {config.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
-      <div className="col-span-2 grid grid-cols-2 gap-2">
-        <Button
-          className="h-9 rounded-md bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-          disabled={controlsDisabled}
-          title="搜索账号"
-          type="button"
-          onClick={onSearch}
-        >
-          {showSearchLoading ? <Spinner /> : <Search size={15} />}
-          {showSearchLoading ? "搜索中..." : "搜索"}
-        </Button>
-        <Button
-          className="h-9 rounded-md border-border bg-background px-3 text-xs"
-          disabled={controlsDisabled}
-          title="重置账号筛选"
-          type="button"
-          variant="outline"
-          onClick={clearFilters}
-        >
-          {showResetLoading || showFilterLoading ? (
-            <Spinner />
-          ) : (
-            <RotateCcw size={15} />
-          )}
-          {showResetLoading || showFilterLoading ? "加载中..." : "重置"}
-        </Button>
-      </div>
-    </div>
   );
 }
 
@@ -646,49 +826,6 @@ function sameAttributeSelections(
   return configs.every(
     (config) =>
       (first[config.urlKey] ?? "all") === (second[config.urlKey] ?? "all"),
-  );
-}
-
-function LoadErrorState({
-  loading,
-  message,
-  onRetry,
-}: {
-  loading: boolean;
-  message: string;
-  onRetry: () => void;
-}) {
-  return (
-    <Card className="rounded-md border-destructive/30 bg-destructive/5 shadow-none">
-      <CardContent className="flex flex-col items-center gap-3 p-5 text-center sm:flex-row sm:justify-between sm:text-left">
-        <div className="min-w-0">
-          <div className="text-sm font-medium text-destructive">
-            账号加载失败
-          </div>
-          <div className="mt-1 text-sm text-muted-foreground">{message}</div>
-        </div>
-        <Button
-          className="h-9 rounded-md"
-          disabled={loading}
-          title="重新加载账号"
-          type="button"
-          variant="outline"
-          onClick={onRetry}
-        >
-          {loading ? <Spinner /> : <RefreshCw size={16} />}
-          {loading ? "重试中..." : "重新加载"}
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function LoadingLine({ label }: { label: string }) {
-  return (
-    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
-      {label}
-    </span>
   );
 }
 

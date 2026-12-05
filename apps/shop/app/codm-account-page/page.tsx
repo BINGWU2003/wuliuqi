@@ -1,8 +1,5 @@
 import { AccountList } from "@/components/account-list";
-import {
-  accountListSearchParams,
-  parseAccountListFilterState,
-} from "@/lib/shop-filters";
+import { parseAccountListFilterState } from "@/lib/shop-filters";
 import type { ShopSearchParams } from "@/lib/shop-filters";
 import { GAME_KEY } from "@wuliuqi/types";
 
@@ -17,11 +14,10 @@ export default async function CodmAccountPage({
   );
 
   return (
-    <main className="flex flex-col gap-5">
+    <main className="flex flex-col gap-4">
       <AccountList
-        key={accountListSearchParams(initialFilters, GAME_KEY.codm).toString()}
         compactHeader
-        eyebrow="全部在售账号"
+        eyebrow="全部在售账号 · CODM"
         gameKey={GAME_KEY.codm}
         heading="CODM 账号列表"
         initialFilters={initialFilters}

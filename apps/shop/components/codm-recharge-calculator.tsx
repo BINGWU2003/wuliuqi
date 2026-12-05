@@ -1,14 +1,5 @@
 "use client";
 
-import { Badge } from "@wuliuqi/ui/components/badge";
-import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
-import { Input } from "@wuliuqi/ui/components/input";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { cn } from "@wuliuqi/ui/lib/utils";
 import {
@@ -24,6 +15,13 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { ContactOptionsButton } from "@/components/contact-options-button";
+import {
+  ScrapsBadge,
+  ScrapsButton,
+  ScrapsCallout,
+  ScrapsKpiCard,
+} from "@/components/scraps-primitives";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   CODM_DOUBLE_PACKAGES,
   CODM_NORMAL_PACKAGES,
@@ -45,11 +43,11 @@ export function CodmRechargeCalculator() {
   const [currentCpText, setCurrentCpText] = useState("800");
   const [customTargetText, setCustomTargetText] = useState("");
   const [customQuantityText, setCustomQuantityText] = useState("0");
-  const [targetQuantities, setTargetQuantities] = useState<Record<string, number>>(
-    {
-      "mythic-gun-guarantee": 1,
-    },
-  );
+  const [targetQuantities, setTargetQuantities] = useState<
+    Record<string, number>
+  >({
+    "mythic-gun-guarantee": 1,
+  });
   const [mode, setMode] = useState<RechargeMode>("normal");
   const [availableDoubleIds, setAvailableDoubleIds] = useState<string[]>(
     CODM_DOUBLE_PACKAGES.map((pack) => pack.id),
@@ -143,10 +141,10 @@ export function CodmRechargeCalculator() {
   }
 
   async function copyText(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
       toast.success("方案已复制，可以直接发给卖家");
-    } catch {
+    } else {
       toast.error("复制失败，可以手动截图或选择文字复制");
     }
   }
@@ -165,51 +163,82 @@ export function CodmRechargeCalculator() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-4">
+    <main className="flex w-full flex-col gap-4">
+      {/* Header */}
       <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-normal">
-            CODM 充值专区
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <Calculator className="text-primary" size={13} />
+            RECHARGE PLANNER · CODM
+          </div>
+          <h1 className="mt-0.5 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+            CODM 充值计算器
           </h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            输入当前 CP 和多个目标数量，自动计算普通套餐与双倍活动下的充值方案。
+          <p className="mt-1 text-xs leading-5 text-muted-foreground sm:text-sm">
+            输入当前 CP 与转盘/升级目标，自动求解普通套餐与首充双倍活动下的最优组合方案。
           </p>
         </div>
         <ContactOptionsButton className="sm:w-auto" />
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
-        <Card className="rounded-md shadow-none">
-          <CardHeader className="border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Calculator size={18} />
-              充值参数
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-5 p-4">
-            <div className="space-y-2">
-              <label className="text-sm font-semibold" htmlFor="current-cp">
+      {/* Two-Column Workbench */}
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(380px,1.05fr)]">
+        {/* Left: Parameters */}
+        <div className="scraps-panel overflow-hidden rounded-md">
+          <div className="flex items-center justify-between border-b border-border bg-secondary/40 px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-foreground">
+              <Calculator className="text-primary" size={14} />
+              充值参数配置
+            </div>
+            <ScrapsBadge mono tone="neutral">
+              MAX 200,000 CP
+            </ScrapsBadge>
+          </div>
+
+          <div className="space-y-4 p-4">
+            {/* Current CP */}
+            <div className="space-y-1.5">
+              <label
+                className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                htmlFor="current-cp"
+              >
                 当前已有 CP
               </label>
-              <Input
-                className="h-11 rounded-md text-base"
-                id="current-cp"
-                inputMode="numeric"
-                min={0}
-                type="number"
-                value={currentCpText}
-                onChange={(event) => setCurrentCpText(event.target.value)}
-              />
+              <div className="scraps-debossed flex h-10 items-center rounded-md px-3">
+                <input
+                  className="h-full min-w-0 flex-1 bg-transparent font-mono text-base font-semibold text-foreground tabular-nums outline-none"
+                  id="current-cp"
+                  inputMode="numeric"
+                  min={0}
+                  type="number"
+                  value={currentCpText}
+                  onChange={(event) => setCurrentCpText(event.target.value)}
+                />
+                <span className="ml-2 font-mono text-xs font-semibold text-muted-foreground">
+                  CP
+                </span>
+              </div>
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <div className="text-sm font-semibold">目标清单</div>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  按需要调整数量，例如神话枪皮 × 2、传说转盘 × 3。
-                </p>
+            {/* Target List */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    目标清单
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    调整各项数量，例如神话枪皮 × 2、传说转盘 × 3
+                  </p>
+                </div>
+                {totalTargetQuantity > 0 ? (
+                  <ScrapsBadge mono tone="accent">
+                    已选 {totalTargetQuantity} 项
+                  </ScrapsBadge>
+                ) : null}
               </div>
-              <div className="space-y-2">
+
+              <div className="space-y-1.5">
                 {CODM_RECHARGE_TARGETS.map((target) => (
                   <TargetQuantityRow
                     key={target.id}
@@ -221,17 +250,19 @@ export function CodmRechargeCalculator() {
                   />
                 ))}
               </div>
-              <div className="space-y-3 rounded-md border border-border bg-muted/40 p-3">
-                <div className="grid gap-2 sm:grid-cols-[1fr_132px]">
-                  <div className="space-y-2">
+
+              {/* Custom Target */}
+              <div className="space-y-2.5 rounded-md border border-border bg-background/70 p-3">
+                <div className="grid gap-2.5 sm:grid-cols-[1fr_132px]">
+                  <div className="space-y-1.5">
                     <label
-                      className="text-sm font-semibold"
+                      className="text-xs font-semibold text-foreground"
                       htmlFor="custom-target"
                     >
                       自定义目标 CP
                     </label>
-                    <Input
-                      className="h-10 rounded-md"
+                    <input
+                      className="scraps-debossed h-9 w-full rounded-md px-2.5 font-mono text-sm text-foreground tabular-nums outline-none placeholder:text-muted-foreground"
                       id="custom-target"
                       inputMode="numeric"
                       min={0}
@@ -243,9 +274,9 @@ export function CodmRechargeCalculator() {
                       }
                     />
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <label
-                      className="text-sm font-semibold"
+                      className="text-xs font-semibold text-foreground"
                       htmlFor="custom-quantity"
                     >
                       数量
@@ -260,26 +291,29 @@ export function CodmRechargeCalculator() {
                     />
                   </div>
                 </div>
-                <div className="text-xs leading-5 text-muted-foreground">
-                  自定义目标用于临时活动或多个小目标合并计算。
+                <div className="text-[11px] text-muted-foreground">
+                  用于临时活动或多个小目标合并计算。
                 </div>
               </div>
             </div>
 
-            <div className="space-y-3">
-              <div className="text-sm font-semibold">充值模式</div>
+            {/* Recharge Mode */}
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                充值模式
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <ModeButton
                   active={mode === "normal"}
                   description="只使用常规 CP 套餐"
-                  icon={<PackageCheck size={18} />}
+                  icon={<PackageCheck size={16} />}
                   title="普通充值"
                   onClick={() => setMode("normal")}
                 />
                 <ModeButton
                   active={mode === "double"}
                   description="可选首充双倍档位"
-                  icon={<Gift size={18} />}
+                  icon={<Gift size={16} />}
                   title="有双倍活动"
                   onClick={() => setMode("double")}
                 />
@@ -287,11 +321,13 @@ export function CodmRechargeCalculator() {
             </div>
 
             {mode === "double" ? (
-              <div className="space-y-3 rounded-md border border-border bg-muted/40 p-3">
+              <div className="space-y-2.5 rounded-md border border-info-border bg-info-muted/60 p-3">
                 <div>
-                  <div className="text-sm font-semibold">可用双倍档位</div>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                    已经充值过的首充双倍请取消勾选，计算时每个双倍档位最多使用一次。
+                  <div className="text-xs font-semibold text-foreground">
+                    可用首充双倍档位
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                    已用过的首充双倍请取消勾选，每个双倍档位最多计入一次。
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -302,18 +338,27 @@ export function CodmRechargeCalculator() {
                       <button
                         key={pack.id}
                         className={cn(
-                          "flex h-10 items-center justify-center gap-1.5 rounded-md border text-sm font-semibold transition-colors",
+                          "flex h-9 cursor-pointer items-center justify-center gap-1 rounded-md text-xs font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           checked
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-background text-muted-foreground",
+                            ? "scraps-chonk-primary"
+                            : "scraps-chonk-secondary text-muted-foreground",
                         )}
                         type="button"
                         onClick={() => toggleDoublePackage(pack.id)}
                       >
-                        {checked ? <Check size={15} /> : null}
-                        <span>{pack.label}</span>
-                        <span className={cn(checked ? "text-primary-foreground/75" : "text-muted-foreground")}>
-                          {pack.priceRmb}元
+                        {checked ? <Check size={13} /> : null}
+                        <span className="font-mono tabular-nums">
+                          {pack.label}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-mono text-[11px] tabular-nums",
+                            checked
+                              ? "text-primary-foreground/80"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          ¥{pack.priceRmb}
                         </span>
                       </button>
                     );
@@ -322,22 +367,24 @@ export function CodmRechargeCalculator() {
               </div>
             ) : null}
 
-            <div className="rounded-md border border-border bg-background p-3">
-              <div className="text-xs font-semibold uppercase text-muted-foreground">
-                普通套餐
+            {/* Normal Packages Reference */}
+            <div className="rounded-md border border-border bg-background/70 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                常规 CP 套餐价目
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {CODM_NORMAL_PACKAGES.map((pack) => (
-                  <Badge key={pack.id} className="rounded-sm" variant="secondary">
-                    {pack.label} / {pack.priceRmb} 元
-                  </Badge>
+                  <ScrapsBadge key={pack.id} mono tone="neutral">
+                    {pack.label} · ¥{pack.priceRmb}
+                  </ScrapsBadge>
                 ))}
               </div>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
 
-        <section className="space-y-4">
+        {/* Right: Metrics Summary & Recommended Plans */}
+        <section className="space-y-3">
           <SummaryCard
             currentCp={currentCp}
             needCp={result?.needCp ?? 0}
@@ -348,31 +395,41 @@ export function CodmRechargeCalculator() {
           />
 
           {!hasValidTarget ? (
-            <Card className="rounded-md shadow-none">
-              <CardContent className="p-5 text-sm text-muted-foreground">
-                请至少选择一个目标数量，或填写自定义目标 CP 和数量。
-              </CardContent>
-            </Card>
+            <div className="scraps-panel rounded-md p-6 text-center text-sm text-muted-foreground">
+              请至少选择一个目标数量，或填写自定义目标 CP 和数量。
+            </div>
           ) : result?.satisfied ? (
-            <Card className="rounded-md border-emerald-200 bg-emerald-50/70 shadow-none dark:border-emerald-900/70 dark:bg-emerald-950/30">
-              <CardContent className="space-y-4 p-5">
-                <div>
-                  <div className="font-semibold text-emerald-800 dark:text-emerald-200">
-                    当前 CP 已满足目标
-                  </div>
-                  <p className="mt-1 text-sm leading-6 text-emerald-800/80 dark:text-emerald-100/80">
-                    现在已有 {currentCp} CP，目标需要 {targetCp} CP，暂不需要继续充值。
-                  </p>
-                </div>
-                <Button className="h-10 rounded-md" type="button" onClick={copySatisfiedResult}>
-                  <Copy size={16} />
-                  复制结果
-                </Button>
-              </CardContent>
-            </Card>
+            <ScrapsCallout title="当前 CP 已满足目标" tone="success">
+              <div className="space-y-3">
+                <p className="text-xs leading-6 sm:text-sm">
+                  现在已有{" "}
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {currentCp} CP
+                  </strong>
+                  ，目标需要{" "}
+                  <strong className="font-mono font-semibold tabular-nums">
+                    {targetCp} CP
+                  </strong>
+                  ，暂不需要继续充值。
+                </p>
+                <ScrapsButton
+                  size="sm"
+                  variant="primary"
+                  onClick={() => void copySatisfiedResult()}
+                >
+                  <Copy size={14} />
+                  复制当前结果
+                </ScrapsButton>
+              </div>
+            </ScrapsCallout>
           ) : (
-            result?.plans.map((plan) => (
-              <PlanCard key={plan.id} plan={plan} onCopy={copyText} />
+            result?.plans.map((plan, index) => (
+              <PlanCard
+                key={plan.id}
+                plan={plan}
+                recommended={index === 0}
+                onCopy={copyText}
+              />
             ))
           )}
         </section>
@@ -397,22 +454,20 @@ function ModeButton({
   return (
     <button
       className={cn(
-        "rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
-        active
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border bg-background hover:bg-accent",
+        "cursor-pointer rounded-md p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        active ? "scraps-chonk-primary" : "scraps-chonk-secondary",
       )}
       type="button"
       onClick={onClick}
     >
-      <span className="flex items-center gap-2 text-sm font-semibold">
+      <span className="flex items-center gap-1.5 text-sm font-semibold">
         {icon}
         {title}
       </span>
       <span
         className={cn(
-          "mt-1 block text-xs leading-5",
-          active ? "text-primary-foreground/80" : "text-muted-foreground",
+          "mt-1 block text-[11px] leading-4",
+          active ? "text-primary-foreground/85" : "text-muted-foreground",
         )}
       >
         {description}
@@ -430,18 +485,28 @@ function TargetQuantityRow({
   quantity: number;
   target: RechargeTarget;
 }) {
+  const active = quantity > 0;
+
   return (
     <div
       className={cn(
-        "grid gap-3 rounded-md border border-border bg-background p-3 sm:grid-cols-[1fr_132px]",
-        quantity > 0 && "border-primary/50 bg-primary/5",
+        "grid items-center gap-2.5 rounded-md border px-3 py-2 transition-colors sm:grid-cols-[1fr_126px]",
+        active
+          ? "border-info-border bg-info-muted/50"
+          : "border-border bg-background/60",
       )}
     >
       <div className="min-w-0">
-        <div className="truncate text-sm font-semibold">{target.label}</div>
-        <div className="mt-1 text-xs text-muted-foreground">
+        <div className="truncate text-sm font-semibold text-foreground">
+          {target.label}
+        </div>
+        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
           {target.cp} CP / 个
-          {quantity > 0 ? `，小计 ${target.cp * quantity} CP` : ""}
+          {active ? (
+            <span className="ml-1.5 font-semibold text-accent-content">
+              · 小计 {target.cp * quantity} CP
+            </span>
+          ) : null}
         </div>
       </div>
       <QuantityStepper
@@ -465,20 +530,20 @@ function QuantityStepper({
   quantity: number;
 }) {
   return (
-    <div className="grid grid-cols-[36px_1fr_36px] items-center rounded-md border border-input bg-background">
+    <div className="grid grid-cols-[32px_1fr_32px] items-center overflow-hidden rounded-md border border-border-strong bg-surface shadow-[0_1px_0_0_var(--chonk-neutral)]">
       <button
         aria-label={`${ariaLabel}减少`}
-        className="grid h-9 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        className="grid h-8 cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
         disabled={quantity <= 0}
         title="减少"
         type="button"
         onClick={() => onChange(quantity - 1)}
       >
-        <Minus size={16} />
+        <Minus size={14} />
       </button>
       <input
         aria-label={ariaLabel}
-        className="h-9 min-w-0 border-x border-input bg-transparent text-center text-sm font-semibold outline-none"
+        className="h-8 min-w-0 border-x border-border bg-background/70 text-center font-mono text-xs font-semibold text-foreground tabular-nums outline-none"
         id={id}
         inputMode="numeric"
         max={maxTargetQuantity}
@@ -489,13 +554,13 @@ function QuantityStepper({
       />
       <button
         aria-label={`${ariaLabel}增加`}
-        className="grid h-9 place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        className="grid h-8 cursor-pointer place-items-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
         disabled={quantity >= maxTargetQuantity}
         title="增加"
         type="button"
         onClick={() => onChange(quantity + 1)}
       >
-        <Plus size={16} />
+        <Plus size={14} />
       </button>
     </div>
   );
@@ -517,80 +582,104 @@ function SummaryCard({
   valid: boolean;
 }) {
   return (
-    <Card className="rounded-md shadow-none">
-      <CardContent className="space-y-3 p-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Metric label="当前已有" value={`${currentCp} CP`} />
-          <Metric
-            label="已选目标"
-            value={valid ? `${targetItems.length} 项 / ${totalTargetQuantity} 个` : "-"}
-          />
-          <Metric label="目标合计" value={valid ? `${targetCp} CP` : "-"} />
-          <Metric label="还差" value={valid ? `${needCp} CP` : "-"} />
+    <div className="scraps-panel space-y-3 rounded-md p-3.5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ScrapsKpiCard label="当前已有" value={`${currentCp} CP`} />
+        <ScrapsKpiCard
+          label="已选目标"
+          value={
+            valid ? `${targetItems.length} 项 / ${totalTargetQuantity} 个` : "-"
+          }
+        />
+        <ScrapsKpiCard
+          label="目标合计"
+          value={valid ? `${targetCp} CP` : "-"}
+        />
+        <ScrapsKpiCard
+          accent={valid && needCp > 0}
+          label="还差缺口"
+          value={valid ? `${needCp} CP` : "-"}
+        />
+      </div>
+
+      {valid ? (
+        <div className="divide-y divide-border rounded-[5px] border border-border bg-background/70">
+          {targetItems.map((item) => (
+            <div
+              className="flex items-center justify-between gap-3 px-3 py-1.5 text-xs"
+              key={item.id}
+            >
+              <span className="min-w-0 truncate text-muted-foreground">
+                {item.label} × {item.quantity}
+              </span>
+              <span className="shrink-0 font-mono font-semibold text-foreground tabular-nums">
+                {item.totalCp} CP
+              </span>
+            </div>
+          ))}
         </div>
-        {valid ? (
-          <div className="space-y-1 rounded-md border border-border bg-muted/40 p-3">
-            {targetItems.map((item) => (
-              <div
-                className="flex items-center justify-between gap-3 text-sm"
-                key={item.id}
-              >
-                <span className="min-w-0 truncate text-muted-foreground">
-                  {item.label} × {item.quantity}
-                </span>
-                <span className="shrink-0 font-semibold">{item.totalCp} CP</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+      ) : null}
+    </div>
   );
 }
 
 function PlanCard({
   onCopy,
   plan,
+  recommended = false,
 }: {
   onCopy: (text: string) => Promise<void>;
   plan: RechargePlan;
+  recommended?: boolean;
 }) {
   const doubleUses = formatPackageUses(plan.uses, "double");
 
   return (
-    <Card className="rounded-md shadow-none">
-      <CardHeader className="space-y-3 border-b border-border">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles size={18} />
+    <div
+      className={cn(
+        "scraps-panel overflow-hidden rounded-md",
+        recommended && "border-primary/60",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-border bg-secondary/40 px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+              <Sparkles className="text-primary" size={15} />
               {plan.title}
-            </CardTitle>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              {plan.description}
-            </p>
+            </h2>
+            {recommended ? (
+              <ScrapsBadge tone="accent">推荐方案</ScrapsBadge>
+            ) : null}
           </div>
-          <Button
-            className="h-9 shrink-0 rounded-md"
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => onCopy(buildRechargePlanText(plan))}
-          >
-            <Copy size={15} />
-            复制
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4 p-4">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Metric label="预计金额" value={`${plan.priceRmb} 元`} />
-          <Metric label="共获得" value={`${plan.gainedCp} CP`} />
-          <Metric label="充值后" value={`${plan.finalCp} CP`} />
-          <Metric label="预计剩余" value={`${plan.overflowCp} CP`} />
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {plan.description}
+          </p>
         </div>
 
-        <div className="space-y-2 rounded-md border border-border bg-muted/40 p-3">
+        <ScrapsButton
+          size="sm"
+          variant={recommended ? "primary" : "secondary"}
+          onClick={() => void onCopy(buildRechargePlanText(plan))}
+        >
+          <Copy size={13} />
+          复制方案
+        </ScrapsButton>
+      </div>
+
+      <div className="space-y-3 p-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <ScrapsKpiCard
+            accent
+            label="预计金额"
+            value={`¥${plan.priceRmb}`}
+          />
+          <ScrapsKpiCard label="共获得" value={`${plan.gainedCp} CP`} />
+          <ScrapsKpiCard label="充值后" value={`${plan.finalCp} CP`} />
+          <ScrapsKpiCard label="预计剩余" value={`${plan.overflowCp} CP`} />
+        </div>
+
+        <div className="space-y-1.5 rounded-[5px] border border-border bg-background/70 p-3">
           {doubleUses !== "无" || plan.kind !== "normal" ? (
             <PlanLine label="双倍套餐" value={doubleUses} />
           ) : null}
@@ -601,29 +690,22 @@ function PlanCard({
         </div>
 
         {plan.excludedDoubleLabels.length > 0 ? (
-          <div className="text-xs leading-5 text-muted-foreground">
+          <div className="font-mono text-[11px] leading-5 text-muted-foreground">
             已排除双倍档位：{plan.excludedDoubleLabels.join("，")}
           </div>
         ) : null}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-md border border-border bg-background p-3">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="mt-1 truncate text-sm font-semibold">{value}</div>
+      </div>
     </div>
   );
 }
 
 function PlanLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid gap-1 text-sm sm:grid-cols-[80px_1fr]">
+    <div className="grid gap-1 text-xs sm:grid-cols-[76px_1fr] sm:text-sm">
       <div className="font-semibold text-muted-foreground">{label}</div>
-      <div className="font-medium">{value}</div>
+      <div className="font-mono font-medium text-foreground tabular-nums">
+        {value}
+      </div>
     </div>
   );
 }

@@ -8,13 +8,18 @@ import { ShopFrame } from "@/components/shop-frame";
 import { PostHogProvider } from "@/components/posthog-provider";
 import "./globals.css";
 
-const geistSans = localFont({
-  src: "./fonts/GeistVF.woff",
-  variable: "--font-geist-sans",
+const rubik = localFont({
+  src: "./fonts/RubikVF.woff2",
+  weight: "300 900",
+  variable: "--font-rubik",
+  display: "swap",
 });
-const geistMono = localFont({
-  src: "./fonts/GeistMonoVF.woff",
-  variable: "--font-geist-mono",
+
+const robotoMono = localFont({
+  src: "./fonts/RobotoMonoVF.woff2",
+  weight: "100 700",
+  variable: "--font-roboto-mono",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -37,7 +42,7 @@ export default function RootLayout({
         </Script>
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
+        className={`${rubik.variable} ${robotoMono.variable} font-sans antialiased`}
       >
         <PostHogProvider>
           <ShopFrame>{children}</ShopFrame>
