@@ -86,7 +86,7 @@ pnpm --filter @wuliuqi/rag-db seed
 
 ### 主业务 PostgreSQL
 
-`shop` 和 `admin` 都读取 `DATABASE_URL`，并通过 `DATABASE_POOL_SIZE` 控制每个 Node 进程的 Prisma 主库连接池大小。普通 Node/Docker 生产环境默认值是 `5`，Vercel 环境默认值是 `1`。
+`shop` 和 `admin` 都读取 `DATABASE_URL`，并通过 `DATABASE_POOL_SIZE` 控制每个 Node 进程的 Prisma 主库连接池大小。普通 Node 生产环境默认值是 `5`，Vercel 环境默认值是 `1`。
 
 如果主业务库使用 Supabase，推荐填写 **Connection Pooling / Transaction pooler** 连接串，也就是 pooler host 的 `6543` 端口：
 
@@ -96,11 +96,11 @@ DATABASE_POOL_SIZE="5"
 DATABASE_POOL_TIMEOUT="20"
 ```
 
-如果 Supabase pooler 显示 `pool_size: 15`，同时部署 `shop` 和 `admin` 时，Docker 单副本建议先保持 `DATABASE_POOL_SIZE=5`，两边合计约 10 条连接，避免 Prisma 默认池大小叠加后触发 `EMAXCONNSESSION`。如果以后增加副本数，需要按 `应用数 * 副本数 * DATABASE_POOL_SIZE` 重新下调。
+如果 Supabase pooler 显示 `pool_size: 15`，且 `shop` 和 `admin` 各运行一个 Node 进程，可以先设置 `DATABASE_POOL_SIZE=5`，两个进程合计最多使用 10 条连接。增加进程时，需要按各应用的进程数和连接池大小重新计算连接总数，避免触发 `EMAXCONNSESSION`。
 
 ### Vercel 部署
 
-Vercel 上不要使用 Docker Compose 里的环境变量配置，需要在 Vercel Project Settings 的 Environment Variables 中设置：
+在 Vercel 项目的 Settings → Environment Variables 中设置以下变量。
 
 ```env
 DATABASE_URL="postgresql://USER:PASSWORD@HOST:6543/DATABASE_NAME?sslmode=require&pgbouncer=true"
