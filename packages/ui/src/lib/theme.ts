@@ -1,9 +1,16 @@
 export type Theme = "light" | "dark";
+export type ThemePreference = Theme | "system";
 
 const DARK_THEME_QUERY = "(prefers-color-scheme: dark)";
 
 function isTheme(value: string | null | undefined): value is Theme {
   return value === "light" || value === "dark";
+}
+
+export function isThemePreference(
+  value: string | null | undefined,
+): value is ThemePreference {
+  return value === "light" || value === "dark" || value === "system";
 }
 
 export function getSystemTheme(): Theme {
@@ -12,6 +19,20 @@ export function getSystemTheme(): Theme {
   }
 
   return window.matchMedia(DARK_THEME_QUERY).matches ? "dark" : "light";
+}
+
+export function getThemePreference(storageKey: string): ThemePreference {
+  if (typeof window === "undefined") {
+    return "system";
+  }
+
+  const storedTheme = window.localStorage.getItem(storageKey);
+
+  return isThemePreference(storedTheme) ? storedTheme : "system";
+}
+
+export function resolveTheme(preference: ThemePreference): Theme {
+  return preference === "system" ? getSystemTheme() : preference;
 }
 
 export function getPreferredTheme(storageKey: string): Theme {
@@ -47,12 +68,43 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
 
-export function persistTheme(storageKey: string, theme: Theme) {
+export function persistTheme(storageKey: string, theme: ThemePreference) {
   if (typeof window === "undefined") {
     return;
   }
 
   window.localStorage.setItem(storageKey, theme);
+}
+
+export function setThemePreference(
+  storageKey: string,
+  preference: ThemePreference,
+): Theme {
+  const resolved = resolveTheme(preference);
+
+  applyTheme(resolved);
+  persistTheme(storageKey, preference);
+
+  return resolved;
+}
+
+export function subscribeSystemTheme(
+  onChange: (theme: Theme) => void,
+): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+
+  const mediaQuery = window.matchMedia(DARK_THEME_QUERY);
+  const handleChange = (event: MediaQueryListEvent) => {
+    onChange(event.matches ? "dark" : "light");
+  };
+
+  mediaQuery.addEventListener("change", handleChange);
+
+  return () => {
+    mediaQuery.removeEventListener("change", handleChange);
+  };
 }
 
 export function getThemeInitScript(storageKey: string) {

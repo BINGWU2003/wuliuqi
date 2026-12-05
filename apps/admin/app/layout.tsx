@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
-import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { Toaster } from "@wuliuqi/ui/components/sonner";
 import { TooltipProvider } from "@wuliuqi/ui/components/tooltip";
 import { getThemeInitScript } from "@wuliuqi/ui/lib/theme";
@@ -17,8 +16,8 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "五六七管理端",
-  description: "CODM 账号、邮箱、轮播图和计数器运营管理",
+  title: "五六七 Studio · 运营管理工作台",
+  description: "CODM 与三国杀账号、邮箱、知识库、轮播图与运营数据分析工作台",
 };
 
 export default function RootLayout({
@@ -36,12 +35,10 @@ export default function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased`}
       >
-        <AntdRegistry>
-          <TooltipProvider delayDuration={300} skipDelayDuration={100}>
-            {children}
-          </TooltipProvider>
-        </AntdRegistry>
-        <Toaster />
+        <TooltipProvider delayDuration={250} skipDelayDuration={100}>
+          {children}
+        </TooltipProvider>
+        <Toaster position="bottom-right" />
       </body>
     </html>
   );

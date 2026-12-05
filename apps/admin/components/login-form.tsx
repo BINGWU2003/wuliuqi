@@ -1,16 +1,10 @@
 "use client";
 
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
 import { Input } from "@wuliuqi/ui/components/input";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { toast } from "@wuliuqi/ui/components/sonner";
-import { ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { login } from "@/lib/client-api";
@@ -44,45 +38,73 @@ export function LoginForm() {
   }
 
   return (
-    <Card className="w-full max-w-sm rounded-md shadow-none">
-      <CardHeader className="border-b border-border">
-        <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-          <ShieldCheck size={16} />
-          管理员登录
+    <div className="w-full max-w-[380px] space-y-5">
+      <div className="flex flex-col items-center gap-2.5 text-center">
+        <span className="grid size-10 place-items-center rounded-md border border-brand-border bg-brand font-mono text-sm font-semibold text-brand-foreground">
+          567
+        </span>
+        <div className="space-y-1">
+          <h1 className="text-xl font-medium tracking-tight text-foreground">
+            五六七 Studio
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            登录运营管理工作台以管理账号、邮箱与分析数据
+          </p>
         </div>
-        <CardTitle className="text-xl">五六七管理端</CardTitle>
-      </CardHeader>
-      <CardContent className="pt-4">
-        <form className="space-y-3" onSubmit={handleSubmit}>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">邮箱</span>
-            <Input
-              autoComplete="email"
+      </div>
+
+      <div className="overflow-hidden rounded-md border border-border bg-card shadow-sm">
+        <div className="flex items-center gap-2 border-b border-border bg-surface-subtle/50 px-5 py-3 text-xs font-medium text-muted-foreground">
+          <ShieldCheck className="size-3.5 text-brand-accent" />
+          <span>管理员身份验证</span>
+        </div>
+        <div className="p-5">
+          <form className="space-y-3.5" onSubmit={handleSubmit}>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-foreground">
+                管理员邮箱
+              </span>
+              <Input
+                autoComplete="email"
+                className="h-9 bg-background font-mono text-xs"
+                disabled={loading}
+                inputMode="email"
+                placeholder="admin@example.com"
+                required
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-foreground">密码</span>
+              <Input
+                autoComplete="current-password"
+                className="h-9 bg-background text-xs"
+                disabled={loading}
+                placeholder="输入登录密码"
+                required
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+            <Button
+              className="mt-1 h-9 w-full text-xs font-medium"
               disabled={loading}
-              inputMode="email"
-              required
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">密码</span>
-            <Input
-              autoComplete="current-password"
-              disabled={loading}
-              required
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          <Button className="w-full" disabled={loading} type="submit">
-            {loading ? <Spinner /> : null}
-            {loading ? "登录中..." : "登录"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+              type="submit"
+              variant="brand"
+            >
+              {loading ? (
+                <Spinner className="size-3.5" />
+              ) : (
+                <ArrowRight className="size-3.5" />
+              )}
+              {loading ? "正在验证..." : "进入工作台"}
+            </Button>
+          </form>
+        </div>
+      </div>
+    </div>
   );
 }

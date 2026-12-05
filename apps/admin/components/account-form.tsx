@@ -18,12 +18,6 @@ import type {
 } from "@wuliuqi/types";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
 import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
@@ -41,7 +35,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ImageUploader } from "@/components/image-uploader";
 import { RichTextEditor } from "@/components/rich-text-editor";
-import { EmailBindStatusBadge } from "@/components/status-badge";
+import {
+  EmailBindStatusBadge,
+  StudioStatusBadge,
+} from "@/components/status-badge";
+import {
+  StudioPageHeader,
+  StudioSectionPanel,
+} from "@/components/studio-primitives";
 import {
   createAccount,
   fetchAccount,
@@ -288,80 +289,64 @@ export function AccountForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={handleSubmit}>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          {!isModal ? (
-            <Button asChild size="sm" variant="ghost">
-              <Link href="/accounts">
-                <ArrowLeft size={16} />
-                返回账号列表
-              </Link>
-            </Button>
-          ) : null}
-          <h1
-            className={
-              isModal ? "text-xl font-bold" : "mt-2 text-2xl font-bold"
-            }
-          >
-            {formTitle}
-          </h1>
+    <form
+      className={isModal ? "flex min-h-full flex-col gap-4" : "space-y-4"}
+      onSubmit={handleSubmit}
+    >
+      {!isModal ? (
+        <StudioPageHeader
+          actions={
+            <>
+              <Button asChild size="sm" variant="outline">
+                <Link href="/accounts">
+                  <ArrowLeft className="size-3.5" />
+                  返回列表
+                </Link>
+              </Button>
+              {isReadOnly ? (
+                <StudioStatusBadge tone="neutral">只读</StudioStatusBadge>
+              ) : (
+                <Button
+                  disabled={saving || imageUploading || loadFailed}
+                  size="sm"
+                  type="submit"
+                  variant="brand"
+                >
+                  {saving ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Save className="size-3.5" />
+                  )}
+                  {saving ? "保存中..." : "保存账号"}
+                </Button>
+              )}
+            </>
+          }
+          description="维护账号基础资料、自定义属性、商品图片与详情描述"
+          title={formTitle}
+        />
+      ) : isReadOnly ? (
+        <div className="flex items-center justify-between rounded-md border border-border bg-surface-subtle/60 px-3 py-2 text-xs text-muted-foreground">
+          <span>当前账号处于只读状态（已售或查看模式），不可编辑</span>
+          <StudioStatusBadge tone="neutral">只读</StudioStatusBadge>
         </div>
-        {isReadOnly ? (
-          <Badge className="rounded-sm" variant="secondary">
-            只读
-          </Badge>
-        ) : (
-          <Button
-            className="w-full sm:w-auto"
-            disabled={saving || imageUploading || loadFailed}
-            type="submit"
-          >
-            {saving ? <Spinner /> : <Save size={16} />}
-            {saving ? "保存中..." : "保存账号"}
-          </Button>
-        )}
-      </div>
+      ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="order-2 space-y-4 lg:order-1">
-          <Card className="rounded-md shadow-none">
-            <CardHeader className="border-b border-border">
-              <CardTitle className="text-base">商品图片</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <ImageUploader
-                disabled={isReadOnly}
-                folder={`${gameKey}-accounts/`}
-                images={form.images}
-                maxCount={10}
-                onUploadingChange={setImageUploading}
-                onChange={(images) => updateForm({ images })}
-              />
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-md shadow-none">
-            <CardHeader className="border-b border-border">
-              <CardTitle className="text-base">账号描述</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <RichTextEditor
-                readOnly={isReadOnly}
-                value={form.description}
-                onChange={(description) => updateForm({ description })}
-              />
-            </CardContent>
-          </Card>
-        </div>
-
-        <Card className="order-1 h-fit rounded-md shadow-none lg:order-2">
-          <CardHeader className="border-b border-border">
-            <CardTitle className="text-base">基础信息</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-4">
+      <div
+        className={
+          isModal
+            ? "flex-1 space-y-4"
+            : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"
+        }
+      >
+        <StudioSectionPanel
+          bodyClassName="space-y-3"
+          className={isModal ? "" : "order-1 h-fit lg:order-2"}
+          title="基础信息"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">游戏</span>
+              <span className="text-xs font-medium text-foreground">游戏</span>
               <Select
                 disabled={Boolean(accountId) || lockGame || isReadOnly}
                 value={gameKey}
@@ -371,7 +356,7 @@ export function AccountForm({
                   setEmailOptions([]);
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger className="h-8 bg-background text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -384,8 +369,9 @@ export function AccountForm({
               </Select>
             </label>
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">序列号</span>
+              <span className="text-xs font-medium text-foreground">序列号</span>
               <Input
+                className="h-8 bg-background font-mono text-xs tabular-nums"
                 disabled={isReadOnly}
                 placeholder="留空自动生成"
                 value={form.serialNumber}
@@ -394,18 +380,24 @@ export function AccountForm({
                 }
               />
             </label>
+          </div>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-foreground">标题</span>
+            <Input
+              className="h-8 bg-background text-xs"
+              disabled={isReadOnly}
+              required
+              value={form.title}
+              onChange={(event) => updateForm({ title: event.target.value })}
+            />
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-3">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">标题</span>
+              <span className="text-xs font-medium text-foreground">标价</span>
               <Input
-                disabled={isReadOnly}
-                required
-                value={form.title}
-                onChange={(event) => updateForm({ title: event.target.value })}
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium">标价</span>
-              <Input
+                className="h-8 bg-background font-mono text-xs tabular-nums"
                 disabled={isReadOnly}
                 min={0}
                 required
@@ -418,8 +410,9 @@ export function AccountForm({
               />
             </label>
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">成本价</span>
+              <span className="text-xs font-medium text-foreground">成本价</span>
               <Input
+                className="h-8 bg-background font-mono text-xs tabular-nums"
                 disabled={isReadOnly}
                 min={0}
                 required
@@ -432,7 +425,7 @@ export function AccountForm({
               />
             </label>
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">状态</span>
+              <span className="text-xs font-medium text-foreground">状态</span>
               <Select
                 disabled={isReadOnly}
                 value={String(form.status)}
@@ -445,7 +438,7 @@ export function AccountForm({
                   })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger className="h-8 bg-background text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -461,117 +454,203 @@ export function AccountForm({
                 </SelectContent>
               </Select>
             </label>
-            {isSoldAccount ? (
-              <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium">成交价</span>
-                  <Input disabled value={formatPrice(form.soldPrice)} />
-                </label>
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium">利润</span>
-                  <Input
-                    disabled
-                    value={formatPrice(form.soldPrice - form.costPrice)}
-                  />
-                </label>
-                <label className="block space-y-1.5 sm:col-span-2">
-                  <span className="text-sm font-medium">售出时间</span>
-                  <Input
-                    disabled
-                    value={form.soldAt ? formatDate(form.soldAt) : "-"}
-                  />
-                </label>
+          </div>
+
+          {isSoldAccount ? (
+            <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  成交价
+                </span>
+                <Input
+                  className="h-8 font-mono text-xs tabular-nums"
+                  disabled
+                  value={formatPrice(form.soldPrice)}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  利润
+                </span>
+                <Input
+                  className="h-8 font-mono text-xs tabular-nums"
+                  disabled
+                  value={formatPrice(form.soldPrice - form.costPrice)}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  售出时间
+                </span>
+                <Input
+                  className="h-8 font-mono text-xs tabular-nums"
+                  disabled
+                  value={form.soldAt ? formatDate(form.soldAt) : "—"}
+                />
+              </label>
+            </div>
+          ) : null}
+
+          {attributesLoading ? (
+            <div className="space-y-2 border-t border-border pt-3">
+              <Skeleton className="h-4 w-20" />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-full" />
               </div>
-            ) : null}
-            {attributesLoading ? (
-              <div className="space-y-2 border-t border-border pt-3">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
+            </div>
+          ) : visibleAttributeDefinitions.length > 0 ? (
+            <div className="space-y-2.5 border-t border-border pt-3">
+              <div className="text-xs font-medium text-muted-foreground">
+                自定义属性
               </div>
-            ) : visibleAttributeDefinitions.length > 0 ? (
-              <div className="space-y-3 border-t border-border pt-3">
-                <div className="text-sm font-medium">自定义属性</div>
+              <div className="grid gap-3 sm:grid-cols-2">
                 {visibleAttributeDefinitions.map((definition) => (
                   <AttributeField
                     definition={definition}
+                    disabled={isReadOnly}
                     key={definition.attrKey}
                     value={form.attributes[definition.attrKey]}
-                    disabled={isReadOnly}
                     onChange={(value) =>
                       updateAttribute(definition.attrKey, value)
                     }
                   />
                 ))}
               </div>
-            ) : null}
+            </div>
+          ) : null}
+
+          <label className="block space-y-1.5 border-t border-border pt-3">
+            <span className="text-xs font-medium text-foreground">闲鱼链接</span>
+            <Input
+              className="h-8 bg-background font-mono text-xs"
+              disabled={isReadOnly}
+              placeholder="https://..."
+              value={form.xianyuUrl}
+              onChange={(event) =>
+                updateForm({ xianyuUrl: event.target.value })
+              }
+            />
+          </label>
+
+          <div className="space-y-2">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">闲鱼链接</span>
+              <span className="text-xs font-medium text-foreground">
+                绑定邮箱
+              </span>
               <Input
+                className="h-8 bg-background font-mono text-xs"
                 disabled={isReadOnly}
-                placeholder="https://..."
-                value={form.xianyuUrl}
-                onChange={(event) =>
-                  updateForm({ xianyuUrl: event.target.value })
-                }
+                required
+                value={form.email}
+                onChange={(event) => updateForm({ email: event.target.value })}
               />
             </label>
-            <div className="space-y-2">
-              <label className="block space-y-1.5">
-                <span className="text-sm font-medium">绑定邮箱</span>
+            {!isReadOnly ? (
+              <div className="flex gap-1.5">
                 <Input
-                  disabled={isReadOnly}
-                  required
-                  value={form.email}
-                  onChange={(event) =>
-                    updateForm({ email: event.target.value })
-                  }
-                />
-              </label>
-              {!isReadOnly ? (
-              <div className="flex gap-2">
-                <Input
-                  className="min-w-0"
-                  placeholder="搜索邮箱"
+                  className="h-8 min-w-0 bg-background font-mono text-xs"
+                  placeholder="搜索已有邮箱..."
                   value={emailKeyword}
                   onChange={(event) => setEmailKeyword(event.target.value)}
                 />
                 <Button
-                  className="bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-                  disabled={searchingEmails}
                   aria-label="搜索邮箱"
+                  className="h-8 shrink-0 px-3 text-xs"
+                  disabled={searchingEmails}
+                  size="sm"
                   title="搜索邮箱"
                   type="button"
+                  variant="secondary"
                   onClick={searchEmails}
                 >
-                  {searchingEmails ? <Spinner /> : <Search size={16} />}
+                  {searchingEmails ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Search className="size-3.5" />
+                  )}
+                  搜索
                 </Button>
               </div>
-              ) : null}
-              {!isReadOnly && emailOptions.length > 0 ? (
-                <div className="max-h-56 overflow-y-auto rounded-md border border-border">
-                  {emailOptions.map((email) => (
-                    <button
-                      key={email.id}
-                      className="flex w-full items-center justify-between gap-2 border-b border-border px-3 py-2 text-left text-sm last:border-b-0 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={email.bindStatus === EMAIL_BIND_STATUS.bound}
-                      type="button"
-                      onClick={() => updateForm({ email: email.email })}
-                    >
-                      <span className="min-w-0 truncate">{email.email}</span>
-                      <EmailBindStatusBadge bindStatus={email.bindStatus} />
-                    </button>
-                  ))}
-                </div>
-              ) : !isReadOnly ? (
-                <Badge className="rounded-sm font-normal" variant="secondary">
-                  可直接输入邮箱，也可搜索后选择未绑定邮箱
-                </Badge>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
+            ) : null}
+            {!isReadOnly && emailOptions.length > 0 ? (
+              <div className="studio-scrollbar max-h-48 overflow-y-auto rounded-md border border-border bg-background">
+                {emailOptions.map((email) => (
+                  <button
+                    className="flex w-full items-center justify-between gap-2 border-b border-border/70 px-3 py-1.5 text-left text-xs last:border-b-0 hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={email.bindStatus === EMAIL_BIND_STATUS.bound}
+                    key={email.id}
+                    type="button"
+                    onClick={() => updateForm({ email: email.email })}
+                  >
+                    <span className="min-w-0 truncate font-mono">
+                      {email.email}
+                    </span>
+                    <EmailBindStatusBadge bindStatus={email.bindStatus} />
+                  </button>
+                ))}
+              </div>
+            ) : !isReadOnly ? (
+              <p className="text-[11px] text-muted-foreground">
+                可直接输入邮箱，也可通过上方搜索框选择未绑定邮箱
+              </p>
+            ) : null}
+          </div>
+        </StudioSectionPanel>
+
+        <div className={isModal ? "space-y-4" : "order-2 space-y-4 lg:order-1"}>
+          <StudioSectionPanel
+            description="最多上传 10 张，点击缩略图支持大图预览与水印下载"
+            title="商品图片"
+          >
+            <ImageUploader
+              disabled={isReadOnly}
+              folder={`${gameKey}-accounts/`}
+              images={form.images}
+              maxCount={10}
+              onChange={(images) => updateForm({ images })}
+              onUploadingChange={setImageUploading}
+            />
+          </StudioSectionPanel>
+
+          <StudioSectionPanel title="账号描述">
+            <RichTextEditor
+              readOnly={isReadOnly}
+              value={form.description}
+              onChange={(description) => updateForm({ description })}
+            />
+          </StudioSectionPanel>
+        </div>
       </div>
+
+      {isModal ? (
+        <div className="sticky -bottom-4 -mx-4 mt-auto flex items-center justify-end gap-2 border-t border-border bg-sidebar/95 px-4 py-3 backdrop-blur sm:-bottom-5 sm:-mx-5 sm:px-5">
+          <Button
+            disabled={saving || imageUploading}
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => router.back()}
+          >
+            {isReadOnly ? "关闭" : "取消"}
+          </Button>
+          {!isReadOnly ? (
+            <Button
+              disabled={saving || imageUploading || loadFailed}
+              size="sm"
+              type="submit"
+              variant="brand"
+            >
+              {saving ? (
+                <Spinner className="size-3.5" />
+              ) : (
+                <Save className="size-3.5" />
+              )}
+              {saving ? "保存中..." : "保存账号"}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </form>
   );
 }
@@ -644,10 +723,13 @@ function AttributeField({
 
     return (
       <label className="block space-y-1.5">
-        <span className="flex items-center gap-2 text-sm font-medium">
+        <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
           {definition.label}
           {!definition.enabled ? (
-            <Badge className="rounded-sm" variant="secondary">
+            <Badge
+              className="rounded-sm px-1.5 py-0 text-[10px]"
+              variant="secondary"
+            >
               已停用
             </Badge>
           ) : null}
@@ -659,7 +741,7 @@ function AttributeField({
             onChange(nextValue === EMPTY_SELECT_VALUE ? undefined : nextValue)
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="h-8 bg-background text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -682,18 +764,22 @@ function AttributeField({
 
   return (
     <label className="block space-y-1.5">
-      <span className="flex items-center gap-2 text-sm font-medium">
+      <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
         <span>
           {definition.label}
           {definition.unit ? `（${definition.unit}）` : ""}
         </span>
         {!definition.enabled ? (
-          <Badge className="rounded-sm" variant="secondary">
+          <Badge
+            className="rounded-sm px-1.5 py-0 text-[10px]"
+            variant="secondary"
+          >
             已停用
           </Badge>
         ) : null}
       </span>
       <Input
+        className="h-8 bg-background font-mono text-xs tabular-nums"
         disabled={disabled}
         min={0}
         step={1}
@@ -712,48 +798,33 @@ function AttributeField({
 function AccountFormSkeleton({ isModal }: { isModal: boolean }) {
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-2">
-          {!isModal ? <Skeleton className="h-8 w-32" /> : null}
-          <Skeleton className={isModal ? "h-7 w-28" : "h-8 w-32"} />
+      {!isModal ? (
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-32" />
+            <Skeleton className="h-3.5 w-52" />
+          </div>
+          <Skeleton className="h-8 w-24" />
         </div>
-        <Skeleton className="h-9 w-full sm:w-28" />
+      ) : null}
+      <div className="rounded-md border border-border bg-card p-4 space-y-3">
+        <Skeleton className="h-4 w-20" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div className="space-y-1.5" key={index}>
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-8 w-full" />
+            </div>
+          ))}
+        </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="order-2 space-y-4 lg:order-1">
-          <Card className="rounded-md shadow-none">
-            <CardHeader className="border-b border-border">
-              <Skeleton className="h-4 w-20" />
-            </CardHeader>
-            <CardContent className="grid grid-cols-2 gap-2 pt-4 sm:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="aspect-square" />
-              ))}
-            </CardContent>
-          </Card>
-          <Card className="rounded-md shadow-none">
-            <CardHeader className="border-b border-border">
-              <Skeleton className="h-4 w-20" />
-            </CardHeader>
-            <CardContent className="space-y-3 pt-4">
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-24 w-full" />
-            </CardContent>
-          </Card>
+      <div className="rounded-md border border-border bg-card p-4 space-y-3">
+        <Skeleton className="h-4 w-20" />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton className="aspect-square" key={index} />
+          ))}
         </div>
-        <Card className="order-1 h-fit rounded-md shadow-none lg:order-2">
-          <CardHeader className="border-b border-border">
-            <Skeleton className="h-4 w-20" />
-          </CardHeader>
-          <CardContent className="space-y-3 pt-4">
-            {Array.from({ length: 7 }).map((_, index) => (
-              <div key={index} className="space-y-1.5">
-                <Skeleton className="h-3 w-16" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
       </div>
     </div>
   );

@@ -12,37 +12,31 @@ import {
   DEFAULT_GAME_KEY,
   GAME_KEY,
 } from "@wuliuqi/types";
-import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wuliuqi/ui/components/select";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import {
   CircleDollarSign,
+  Gamepad2,
   PackageCheck,
   PackageMinus,
   PackageSearch,
   PackageX,
   RefreshCw,
   Store,
+  Swords,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AccountStatusBadge } from "@/components/status-badge";
+import {
+  CopyableText,
+  StudioPageHeader,
+  StudioSectionPanel,
+  StudioSegmentedControl,
+} from "@/components/studio-primitives";
 import { fetchAccountStatistics } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -51,11 +45,17 @@ type Metric = {
   label: string;
   value: string;
   detail: string;
-  icon: typeof PackageSearch;
+  icon: LucideIcon;
+  accent?: "brand" | "default";
 };
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
+
+const gameOptions: Array<{
+  label: string;
+  value: GameKey;
+  icon: typeof Gamepad2;
+}> = [
+  { label: "CODM", value: GAME_KEY.codm, icon: Gamepad2 },
+  { label: "三国杀", value: GAME_KEY.sanguosha, icon: Swords },
 ];
 
 export function StatisticsPage() {
@@ -67,26 +67,29 @@ export function StatisticsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const loadStatistics = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+  const loadStatistics = useCallback(
+    async (refresh = false) => {
+      if (refresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
 
-    setError("");
+      setError("");
 
-    try {
-      setStatistics(await fetchAccountStatistics(gameKey));
-    } catch (loadError) {
-      const message = errorMessage(loadError, "加载统计失败");
-      setError(message);
-      toast.error(message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [gameKey]);
+      try {
+        setStatistics(await fetchAccountStatistics(gameKey));
+      } catch (loadError) {
+        const message = errorMessage(loadError, "加载统计失败");
+        setError(message);
+        toast.error(message);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [gameKey],
+  );
 
   useEffect(() => {
     void loadStatistics();
@@ -98,48 +101,40 @@ export function StatisticsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal">业务统计</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            查看账号库存、销售金额和重点运营列表。
-          </p>
-        </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <Select
-            value={gameKey}
-            onValueChange={(value) => setGameKey(value as GameKey)}
-          >
-            <SelectTrigger className="w-full sm:w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            className="w-full sm:w-auto"
-            disabled={refreshing}
-            type="button"
-            variant="outline"
-            onClick={() => void loadStatistics(true)}
-          >
-            {refreshing ? <Spinner /> : <RefreshCw size={16} />}
-            {refreshing ? "刷新中..." : "刷新"}
-          </Button>
-        </div>
-      </div>
+      <StudioPageHeader
+        actions={
+          <>
+            <StudioSegmentedControl
+              ariaLabel="选择游戏"
+              options={gameOptions}
+              value={gameKey}
+              onChange={setGameKey}
+            />
+            <Button
+              className="h-8 gap-1.5 text-xs"
+              disabled={refreshing}
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={() => void loadStatistics(true)}
+            >
+              {refreshing ? (
+                <Spinner className="size-3.5" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {refreshing ? "刷新中..." : "刷新"}
+            </Button>
+          </>
+        }
+        description="按游戏汇总账号库存结构、销售营收、成本利润及重点运营列表"
+        title="业务统计"
+      />
 
       {error ? (
-        <Card className="rounded-md border-destructive/30 bg-destructive/5 shadow-none">
-          <CardContent className="p-4 text-sm text-destructive">
-            {error}
-          </CardContent>
-        </Card>
+        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          {error}
+        </div>
       ) : null}
 
       {statistics ? <StatisticsContent statistics={statistics} /> : null}
@@ -164,6 +159,7 @@ function StatisticsContent({
       value: String(statistics.summary.listedCount),
       detail: `标价 ${formatPrice(statistics.summary.listedValue)}`,
       icon: Store,
+      accent: "brand",
     },
     {
       label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
@@ -200,11 +196,12 @@ function StatisticsContent({
       value: formatPrice(statistics.summary.soldProfit),
       detail: "成交价减成本",
       icon: PackageX,
+      accent: "brand",
     },
   ];
 
   return (
-    <>
+    <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => (
           <MetricCard key={metric.label} metric={metric} />
@@ -235,21 +232,21 @@ function StatisticsContent({
       <div className="grid gap-3 xl:grid-cols-3">
         <AccountListCard
           accounts={statistics.recentSold}
-          description="已售账号按最近更新时间倒序排列。"
+          description="已售账号按最近更新时间倒序排列"
           title="最近售出"
         />
         <AccountListCard
           accounts={statistics.highValueAvailable}
-          description="已上架和已下架账号按标价从高到低排列。"
+          description="已上架和已下架账号按标价从高到低排列"
           title="高价未售"
         />
         <AccountListCard
           accounts={statistics.staleListed}
-          description="已上架账号按最近更新时间正序排列。"
+          description="已上架账号按最近更新时间正序排列"
           title="长期未更新"
         />
       </div>
-    </>
+    </div>
   );
 }
 
@@ -257,22 +254,28 @@ function MetricCard({ metric }: { metric: Metric }) {
   const Icon = metric.icon;
 
   return (
-    <Card className="rounded-md shadow-none">
-      <CardContent className="flex items-start gap-3 p-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent text-foreground">
-          <Icon size={20} />
+    <div className="rounded-md border border-border bg-card p-4 transition-colors hover:border-border-strong">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          {metric.label}
         </span>
-        <div className="min-w-0">
-          <div className="text-sm text-muted-foreground">{metric.label}</div>
-          <div className="mt-1 truncate text-2xl font-bold tracking-normal">
-            {metric.value}
-          </div>
-          <div className="mt-1 text-xs text-muted-foreground">
-            {metric.detail}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+        <span className="grid size-7 shrink-0 place-items-center rounded-sm border border-border bg-surface-subtle text-muted-foreground">
+          <Icon className="size-3.5" />
+        </span>
+      </div>
+      <div
+        className={
+          metric.accent === "brand"
+            ? "mt-2 truncate font-mono text-2xl font-medium tracking-tight tabular-nums text-brand-accent"
+            : "mt-2 truncate font-mono text-2xl font-medium tracking-tight tabular-nums text-foreground"
+        }
+      >
+        {metric.value}
+      </div>
+      <div className="mt-1 truncate font-mono text-[11px] tabular-nums text-muted-foreground">
+        {metric.detail}
+      </div>
+    </div>
   );
 }
 
@@ -290,33 +293,30 @@ function DistributionCard({
   const maxValue = Math.max(0, ...rows.map(value));
 
   return (
-    <Card className="rounded-md shadow-none">
-      <CardHeader className="border-b border-border">
-        <CardTitle className="text-base">状态{label}分布</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 pt-4">
-        {rows.map((row) => {
-          const rowValue = value(row);
-          const width =
-            maxValue > 0 ? Math.max(4, (rowValue / maxValue) * 100) : 0;
+    <StudioSectionPanel bodyClassName="space-y-3" title={`状态${label}分布`}>
+      {rows.map((row) => {
+        const rowValue = value(row);
+        const width =
+          maxValue > 0 ? Math.max(3, (rowValue / maxValue) * 100) : 0;
 
-          return (
-            <div className="space-y-1.5" key={`${label}-${row.status}`}>
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-medium">{row.label}</span>
-                <span className="text-muted-foreground">{valueLabel(row)}</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${width}%` }}
-                />
-              </div>
+        return (
+          <div className="space-y-1.5" key={`${label}-${row.status}`}>
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="font-medium text-foreground">{row.label}</span>
+              <span className="font-mono tabular-nums text-muted-foreground">
+                {valueLabel(row)}
+              </span>
             </div>
-          );
-        })}
-      </CardContent>
-    </Card>
+            <div className="h-1.5 overflow-hidden rounded-full bg-surface-subtle">
+              <div
+                className="h-full rounded-full bg-brand-accent transition-[width] duration-300"
+                style={{ width: `${width}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </StudioSectionPanel>
   );
 }
 
@@ -330,72 +330,74 @@ function AccountListCard({
   title: string;
 }) {
   return (
-    <Card className="rounded-md shadow-none">
-      <CardHeader className="border-b border-border">
-        <CardTitle className="text-base">{title}</CardTitle>
-        <CardDescription className="leading-5">{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3 pt-4">
-        {accounts.length === 0 ? (
-          <div className="rounded-md border border-dashed border-border px-3 py-8 text-center text-sm text-muted-foreground">
-            暂无数据
-          </div>
-        ) : (
-          accounts.map((account) => (
-            <div
-              className="rounded-md border border-border p-3"
-              key={account.id}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">
-                    {account.title}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <Badge className="rounded-sm" variant="secondary">
-                      {account.serialNumber}
-                    </Badge>
-                    <AccountStatusBadge status={account.status} />
-                  </div>
+    <StudioSectionPanel
+      bodyClassName="divide-y divide-border/70 p-0"
+      description={description}
+      title={title}
+    >
+      {accounts.length === 0 ? (
+        <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+          暂无数据
+        </div>
+      ) : (
+        accounts.map((account) => (
+          <div
+            className="px-4 py-3 transition-colors hover:bg-surface-hover/50"
+            key={account.id}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-medium text-foreground">
+                  {account.title}
                 </div>
-                <div className="shrink-0 text-right font-mono text-sm font-semibold text-price">
-                  {formatPrice(
-                    account.status === ACCOUNT_STATUS.sold
-                      ? (account.soldPrice ?? 0)
-                      : account.price,
-                  )}
-                  <div className="mt-1 text-[11px] font-normal text-muted-foreground">
-                    {account.status === ACCOUNT_STATUS.sold
-                      ? `利润 ${formatPrice(account.profit ?? 0)}`
-                      : `成本 ${formatPrice(account.costPrice)}`}
-                  </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <CopyableText
+                    className="rounded-sm border border-border bg-surface-subtle px-1.5 text-[11px] text-foreground"
+                    label="序列号"
+                    value={account.serialNumber}
+                  />
+                  <AccountStatusBadge status={account.status} />
                 </div>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                <span>更新 {formatDate(account.updatedAt)}</span>
-                {account.status === ACCOUNT_STATUS.sold ? (
-                  <Link
-                    className="font-medium text-foreground hover:underline"
-                    href={`/accounts/${account.id}/edit?game_key=${account.gameKey}&mode=view`}
-                    scroll={false}
-                  >
-                    查看
-                  </Link>
-                ) : (
-                  <Link
-                    className="font-medium text-foreground hover:underline"
-                    href={`/accounts/${account.id}/edit?game_key=${account.gameKey}`}
-                    scroll={false}
-                  >
-                    编辑
-                  </Link>
+              <div className="shrink-0 text-right font-mono text-[13px] font-medium tabular-nums text-price">
+                {formatPrice(
+                  account.status === ACCOUNT_STATUS.sold
+                    ? (account.soldPrice ?? 0)
+                    : account.price,
                 )}
+                <div className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                  {account.status === ACCOUNT_STATUS.sold
+                    ? `利润 ${formatPrice(account.profit ?? 0)}`
+                    : `成本 ${formatPrice(account.costPrice)}`}
+                </div>
               </div>
             </div>
-          ))
-        )}
-      </CardContent>
-    </Card>
+            <div className="mt-2 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+              <span className="font-mono tabular-nums">
+                更新 {formatDate(account.updatedAt)}
+              </span>
+              {account.status === ACCOUNT_STATUS.sold ? (
+                <Link
+                  className="font-medium text-brand-accent hover:underline"
+                  href={`/accounts/${account.id}/edit?game_key=${account.gameKey}&mode=view`}
+                  scroll={false}
+                >
+                  查看
+                </Link>
+              ) : (
+                <Link
+                  className="font-medium text-brand-accent hover:underline"
+                  href={`/accounts/${account.id}/edit?game_key=${account.gameKey}`}
+                  scroll={false}
+                >
+                  编辑
+                </Link>
+              )}
+            </div>
+          </div>
+        ))
+      )}
+    </StudioSectionPanel>
   );
 }
 
@@ -404,25 +406,25 @@ function StatisticsSkeleton() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-2">
-          <Skeleton className="h-8 w-28" />
-          <Skeleton className="h-4 w-64" />
+          <Skeleton className="h-6 w-28" />
+          <Skeleton className="h-3.5 w-64" />
         </div>
-        <Skeleton className="h-9 w-full sm:w-24" />
+        <Skeleton className="h-8 w-44" />
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 8 }).map((_, index) => (
-          <Skeleton className="h-28" key={index} />
+          <Skeleton className="h-24" key={index} />
         ))}
       </div>
       <div className="grid gap-3 lg:grid-cols-3">
-        <Skeleton className="h-52" />
-        <Skeleton className="h-52" />
-        <Skeleton className="h-52" />
+        <Skeleton className="h-48" />
+        <Skeleton className="h-48" />
+        <Skeleton className="h-48" />
       </div>
       <div className="grid gap-3 xl:grid-cols-3">
-        <Skeleton className="h-72" />
-        <Skeleton className="h-72" />
-        <Skeleton className="h-72" />
+        <Skeleton className="h-64" />
+        <Skeleton className="h-64" />
+        <Skeleton className="h-64" />
       </div>
     </div>
   );

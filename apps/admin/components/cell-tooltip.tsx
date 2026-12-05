@@ -9,9 +9,9 @@ import {
 import { cn } from "@wuliuqi/ui/lib/utils";
 
 export const TABLE_ACTION_HEAD_CLASS =
-  "sticky right-0 z-30 min-w-44 bg-card text-right whitespace-nowrap shadow-[-1px_0_0_var(--border)]";
+  "sticky right-0 z-30 min-w-44 bg-surface-subtle text-right whitespace-nowrap shadow-[-1px_0_0_var(--border)]";
 export const TABLE_ACTION_CELL_CLASS =
-  "sticky right-0 z-10 min-w-44 bg-card shadow-[-1px_0_0_var(--border)]";
+  "sticky right-0 z-10 min-w-44 bg-card transition-colors group-hover/row:bg-surface-hover shadow-[-1px_0_0_var(--border)]";
 
 type CellTooltipProps = {
   asChild?: boolean;

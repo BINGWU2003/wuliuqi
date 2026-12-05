@@ -69,12 +69,12 @@ export function ImageUploader({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {images.map((image, index) => (
           <div
+            className="group relative aspect-square overflow-hidden rounded-md border border-border bg-surface-subtle"
             key={`${image}-${index}`}
-            className="group relative aspect-square overflow-hidden rounded-md border border-border bg-muted"
           >
             <button
               aria-label={`预览第 ${index + 1} 张图片`}
@@ -89,44 +89,54 @@ export function ImageUploader({
               <Image
                 fill
                 alt="上传图片"
-                className="object-cover"
+                className="object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                 sizes="160px"
                 src={image}
                 unoptimized
               />
             </button>
-            <Button
-              aria-label="删除图片"
-              className="absolute right-1 top-1 size-8 bg-background/90 sm:opacity-0 sm:group-hover:opacity-100"
-              disabled={disabled}
-              size="icon"
-              title="删除图片"
-              type="button"
-              variant="ghost"
-              onClick={(event) => {
-                event.stopPropagation();
-                onChange(images.filter((_, itemIndex) => itemIndex !== index));
-              }}
-            >
-              <Trash2 size={15} />
-            </Button>
+            <span className="pointer-events-none absolute bottom-1 left-1 rounded-sm bg-black/65 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-white">
+              {index + 1}
+            </span>
+            {!disabled ? (
+              <Button
+                aria-label="删除图片"
+                className="absolute right-1 top-1 size-7 border border-border/80 bg-card/90 text-muted-foreground hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
+                disabled={disabled}
+                size="icon-sm"
+                title="删除图片"
+                type="button"
+                variant="ghost"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onChange(
+                    images.filter((_, itemIndex) => itemIndex !== index),
+                  );
+                }}
+              >
+                <Trash2 className="size-3.5" />
+              </Button>
+            ) : null}
           </div>
         ))}
         {!disabled && images.length < maxCount ? (
           <button
             aria-label="添加图片"
-            className="flex aspect-square flex-col items-center justify-center gap-2 rounded-md border border-dashed border-input bg-background text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex aspect-square flex-col items-center justify-center gap-1.5 rounded-md border border-dashed border-border-strong bg-surface-subtle/40 text-xs font-medium text-muted-foreground transition-colors hover:border-brand-border hover:bg-surface-hover/50 hover:text-foreground"
             disabled={uploading || disabled}
             title="添加图片"
             type="button"
             onClick={() => inputRef.current?.click()}
           >
             {uploading ? (
-              <Spinner className="size-5" />
+              <Spinner className="size-4" />
             ) : (
-              <ImagePlus size={22} />
+              <ImagePlus className="size-5" />
             )}
-            {uploading ? "上传中..." : "添加图片"}
+            <span>{uploading ? "上传中..." : "添加图片"}</span>
+            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+              {images.length}/{maxCount}
+            </span>
           </button>
         ) : null}
       </div>

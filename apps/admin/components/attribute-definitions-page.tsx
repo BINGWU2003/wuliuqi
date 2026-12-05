@@ -19,18 +19,6 @@ import {
 } from "@wuliuqi/ui/components/alert-dialog";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@wuliuqi/ui/components/dialog";
 import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
@@ -39,10 +27,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wuliuqi/ui/components/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@wuliuqi/ui/components/sheet";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { toast } from "@wuliuqi/ui/components/sonner";
-import { preventOutsideDismiss } from "@wuliuqi/ui/lib/modal-interactions";
 import {
   Table,
   TableBody,
@@ -51,7 +44,20 @@ import {
   TableHeader,
   TableRow,
 } from "@wuliuqi/ui/components/table";
-import { Edit, Eraser, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { preventOutsideDismiss } from "@wuliuqi/ui/lib/modal-interactions";
+import {
+  AlertTriangle,
+  Edit,
+  Eraser,
+  Gamepad2,
+  Plus,
+  RefreshCw,
+  Save,
+  SlidersHorizontal,
+  Swords,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CellTooltip,
@@ -59,6 +65,13 @@ import {
   TABLE_ACTION_HEAD_CLASS,
 } from "@/components/cell-tooltip";
 import { LoadingButton } from "@/components/loading-button";
+import { StudioStatusBadge } from "@/components/status-badge";
+import {
+  CopyableText,
+  StudioEmptyState,
+  StudioPageHeader,
+  StudioSegmentedControl,
+} from "@/components/studio-primitives";
 import {
   clearAttributeDefinitionValues,
   createAttributeDefinition,
@@ -88,7 +101,6 @@ type AttributeDefinitionFormProps = {
   form: AttributeFormState;
   identityLocked: boolean;
   saving: boolean;
-  showCancel: boolean;
   addOption: () => void;
   onCancel: () => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
@@ -106,9 +118,14 @@ const emptyForm: AttributeFormState = {
   sortOrder: 0,
   options: [],
 };
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
+
+const gameOptions: Array<{
+  label: string;
+  value: GameKey;
+  icon: typeof Gamepad2;
+}> = [
+  { label: "CODM", value: GAME_KEY.codm, icon: Gamepad2 },
+  { label: "三国杀", value: GAME_KEY.sanguosha, icon: Swords },
 ];
 
 export function AttributeDefinitionsPage() {
@@ -138,6 +155,8 @@ export function AttributeDefinitionsPage() {
     [definitions, form.id],
   );
   const identityLocked = (editingDefinition?.usageCount ?? 0) > 0;
+  const gameLabel =
+    gameOptions.find((game) => game.value === gameKey)?.label ?? "CODM";
 
   const loadDefinitions = useCallback(async () => {
     setLoading(true);
@@ -317,216 +336,221 @@ export function AttributeDefinitionsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal">属性配置</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            共 {definitions.length} 个
-            {gameOptions.find((game) => game.value === gameKey)?.label}属性
-          </p>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-          <Select
+      <StudioPageHeader
+        actions={
+          <Button
+            disabled={loading}
+            size="sm"
+            type="button"
+            variant="brand"
+            onClick={openCreateForm}
+          >
+            <Plus className="size-3.5" />
+            新建属性
+          </Button>
+        }
+        badge={
+          <span className="inline-flex h-5 items-center rounded-sm border border-border bg-surface-subtle px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {definitions.length} 项
+          </span>
+        }
+        description="按游戏定义账号结构化属性字段、选项集合与展示排序"
+        title="属性定义"
+      />
+
+      <div className="overflow-hidden rounded-md border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-subtle/40 px-3 py-2.5">
+          <StudioSegmentedControl
+            ariaLabel="选择游戏"
+            options={gameOptions}
             value={gameKey}
-            onValueChange={(value) => {
-              setGameKey(value as GameKey);
+            onChange={(nextGame) => {
+              setGameKey(nextGame);
               resetForm();
               setFormOpen(false);
             }}
-          >
-            <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            className="w-full sm:w-auto"
-            disabled={loading}
-            type="button"
-            onClick={openCreateForm}
-          >
-            <Plus size={16} />
-            新建属性
-          </Button>
+          />
           <LoadingButton
-            className="w-full sm:w-auto"
+            className="h-8 text-xs text-muted-foreground hover:text-foreground"
             loading={loading}
             loadingLabel="刷新中..."
+            size="sm"
             type="button"
             variant="outline"
             onClick={() => void loadDefinitions()}
           >
-            <RefreshCw size={16} />
+            <RefreshCw className="size-3.5" />
             刷新
           </LoadingButton>
         </div>
-      </div>
 
-      <div className="grid gap-3 lg:hidden">
-        {loading ? <MobileAttributeSkeletonCards /> : null}
-        {!loading && sortedDefinitions.length === 0 ? (
-          <div className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-            暂无属性配置
-          </div>
-        ) : null}
-        {!loading
-          ? sortedDefinitions.map((definition) => (
-              <MobileAttributeCard
-                confirmPending={confirmPending}
-                definition={definition}
-                key={definition.id}
-                onClear={() => setConfirmTarget({ type: "clear", definition })}
-                onDelete={() =>
-                  setConfirmTarget({ type: "delete", definition })
-                }
-                onEdit={() => editDefinition(definition)}
-              />
-            ))
-          : null}
-      </div>
+        {/* Mobile Cards */}
+        <div className="divide-y divide-border lg:hidden">
+          {loading ? <MobileAttributeSkeletonCards /> : null}
+          {!loading && sortedDefinitions.length === 0 ? (
+            <StudioEmptyState
+              icon={SlidersHorizontal}
+              title={`暂无 ${gameLabel} 属性配置`}
+            />
+          ) : null}
+          {!loading
+            ? sortedDefinitions.map((definition) => (
+                <MobileAttributeCard
+                  confirmPending={confirmPending}
+                  definition={definition}
+                  key={definition.id}
+                  onClear={() =>
+                    setConfirmTarget({ type: "clear", definition })
+                  }
+                  onDelete={() =>
+                    setConfirmTarget({ type: "delete", definition })
+                  }
+                  onEdit={() => editDefinition(definition)}
+                />
+              ))
+            : null}
+        </div>
 
-      <div className="hidden lg:block">
-        <Card className="overflow-hidden rounded-md shadow-none">
-          <CardHeader className="border-b border-border">
-            <CardTitle className="text-base">游戏属性</CardTitle>
-          </CardHeader>
-          <div className="overflow-auto">
-            <Table className="min-w-[1080px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="min-w-56 whitespace-nowrap">
-                    属性
-                  </TableHead>
-                  <TableHead className="min-w-24 whitespace-nowrap">
-                    类型
-                  </TableHead>
-                  <TableHead className="min-w-72 whitespace-nowrap">
-                    选项/单位
-                  </TableHead>
-                  <TableHead className="min-w-24 whitespace-nowrap">
-                    状态
-                  </TableHead>
-                  <TableHead className="min-w-24 whitespace-nowrap">
-                    使用账号
-                  </TableHead>
-                  <TableHead className="min-w-20 whitespace-nowrap">
-                    排序
-                  </TableHead>
-                  <TableHead className={TABLE_ACTION_HEAD_CLASS}>
-                    操作
-                  </TableHead>
+        {/* Desktop Table */}
+        <div className="studio-scrollbar hidden overflow-auto lg:block">
+          <Table className="min-w-[1060px]">
+            <TableHeader>
+              <TableRow className="bg-surface-subtle hover:bg-surface-subtle">
+                <TableHead className="h-9 min-w-56 text-[11px] font-medium normal-case whitespace-nowrap">
+                  属性
+                </TableHead>
+                <TableHead className="h-9 min-w-24 text-[11px] font-medium normal-case whitespace-nowrap">
+                  类型
+                </TableHead>
+                <TableHead className="h-9 min-w-72 text-[11px] font-medium normal-case whitespace-nowrap">
+                  选项 / 单位
+                </TableHead>
+                <TableHead className="h-9 min-w-24 text-[11px] font-medium normal-case whitespace-nowrap">
+                  状态
+                </TableHead>
+                <TableHead className="h-9 min-w-24 text-right text-[11px] font-medium normal-case whitespace-nowrap">
+                  使用账号
+                </TableHead>
+                <TableHead className="h-9 min-w-20 text-right text-[11px] font-medium normal-case whitespace-nowrap">
+                  排序
+                </TableHead>
+                <TableHead
+                  className={`${TABLE_ACTION_HEAD_CLASS} h-9 text-[11px] font-medium normal-case`}
+                >
+                  操作
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading ? <AttributeSkeletonRows /> : null}
+              {!loading && sortedDefinitions.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={7}>
+                    <StudioEmptyState
+                      icon={SlidersHorizontal}
+                      title={`暂无 ${gameLabel} 属性配置`}
+                    />
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading ? <AttributeSkeletonRows /> : null}
-                {!loading && sortedDefinitions.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      className="py-10 text-center text-muted-foreground"
-                      colSpan={7}
-                    >
-                      暂无属性配置
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-                {!loading
-                  ? sortedDefinitions.map((definition) => {
-                      const optionSummary =
-                        getAttributeDefinitionOptionSummary(definition);
-                      const usageCount = definition.usageCount ?? 0;
+              ) : null}
+              {!loading
+                ? sortedDefinitions.map((definition) => {
+                    const optionSummary =
+                      getAttributeDefinitionOptionSummary(definition);
+                    const usageCount = definition.usageCount ?? 0;
 
-                      return (
-                        <TableRow key={definition.id}>
-                          <TableCell className="max-w-56">
+                    return (
+                      <TableRow
+                        className="group/row hover:bg-surface-hover/70"
+                        key={definition.id}
+                      >
+                        <TableCell className="max-w-56 py-2">
+                          <CellTooltip
+                            className="text-[13px] font-medium text-foreground"
+                            content={definition.label}
+                          >
+                            {definition.label}
+                          </CellTooltip>
+                          <div className="mt-0.5">
+                            <CopyableText
+                              className="text-[11px] text-muted-foreground"
+                              label="属性标识"
+                              value={definition.attrKey}
+                            />
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-2 whitespace-nowrap">
+                          <Badge
+                            className="rounded-sm border-border bg-surface-subtle text-[11px] font-normal text-muted-foreground"
+                            variant="outline"
+                          >
+                            {definition.type === "number" ? "数字" : "下拉"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="max-w-72 py-2 text-xs">
+                          {definition.type === "number" ? (
                             <CellTooltip
-                              className="font-medium"
-                              content={definition.label}
+                              className="text-muted-foreground"
+                              content={optionSummary}
                             >
-                              {definition.label}
+                              {optionSummary}
                             </CellTooltip>
-                            <div className="mt-1 text-xs text-muted-foreground">
-                              <CellTooltip content={definition.attrKey}>
-                                {definition.attrKey}
-                              </CellTooltip>
-                            </div>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <CellTooltip
-                              content={
-                                definition.type === "number" ? "数字" : "下拉"
-                              }
+                          ) : (
+                            <CellTooltip asChild content={optionSummary}>
+                              <div className="flex max-w-72 flex-nowrap gap-1 overflow-hidden">
+                                {definition.options.length > 0 ? (
+                                  definition.options.map((option) => (
+                                    <Badge
+                                      className="shrink-0 rounded-sm border-border bg-surface-subtle px-1.5 py-0 text-[11px] font-normal text-foreground"
+                                      key={option.value}
+                                      variant="outline"
+                                    >
+                                      {option.label}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="font-mono text-muted-foreground/60">
+                                    —
+                                  </span>
+                                )}
+                              </div>
+                            </CellTooltip>
+                          )}
+                        </TableCell>
+                        <TableCell className="py-2">
+                          <StudioStatusBadge
+                            tone={definition.enabled ? "emerald" : "neutral"}
+                          >
+                            {definition.enabled ? "启用" : "停用"}
+                          </StudioStatusBadge>
+                        </TableCell>
+                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums text-muted-foreground whitespace-nowrap">
+                          <CellTooltip content={`${usageCount} 个账号`}>
+                            {usageCount}
+                          </CellTooltip>
+                        </TableCell>
+                        <TableCell className="py-2 text-right font-mono text-xs tabular-nums text-muted-foreground whitespace-nowrap">
+                          <CellTooltip content={definition.sortOrder}>
+                            {definition.sortOrder}
+                          </CellTooltip>
+                        </TableCell>
+                        <TableCell className={`${TABLE_ACTION_CELL_CLASS} py-2`}>
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                              size="xs"
+                              type="button"
+                              variant="ghost"
+                              onClick={() => editDefinition(definition)}
                             >
-                              {definition.type === "number" ? "数字" : "下拉"}
-                            </CellTooltip>
-                          </TableCell>
-                          <TableCell className="max-w-72">
-                            {definition.type === "number" ? (
-                              <CellTooltip content={optionSummary}>
-                                {optionSummary}
-                              </CellTooltip>
-                            ) : (
-                              <CellTooltip asChild content={optionSummary}>
-                                <div className="flex max-w-72 flex-nowrap gap-1 overflow-hidden">
-                                  {definition.options.length > 0 ? (
-                                    definition.options.map((option) => (
-                                      <Badge
-                                        className="shrink-0 rounded-sm font-normal"
-                                        key={option.value}
-                                        variant="secondary"
-                                      >
-                                        {option.label}
-                                      </Badge>
-                                    ))
-                                  ) : (
-                                    <span className="text-muted-foreground">
-                                      -
-                                    </span>
-                                  )}
-                                </div>
-                              </CellTooltip>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge
-                              className="rounded-sm"
-                              variant={
-                                definition.enabled ? "default" : "secondary"
-                              }
-                            >
-                              {definition.enabled ? "启用" : "停用"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <CellTooltip content={`${usageCount} 个账号`}>
-                              {usageCount}
-                            </CellTooltip>
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap">
-                            <CellTooltip content={definition.sortOrder}>
-                              {definition.sortOrder}
-                            </CellTooltip>
-                          </TableCell>
-                          <TableCell className={TABLE_ACTION_CELL_CLASS}>
-                            <div className="flex justify-end gap-1">
+                              <Edit className="size-3.5" />
+                              编辑
+                            </Button>
+                            {usageCount > 0 ? (
                               <Button
-                                size="sm"
-                                type="button"
-                                variant="ghost"
-                                onClick={() => editDefinition(definition)}
-                              >
-                                <Edit size={15} />
-                                编辑
-                              </Button>
-                              {usageCount > 0 ? (
-                              <Button
+                                className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-amber-600 dark:hover:text-amber-400"
                                 disabled={confirmPending}
-                                size="sm"
+                                size="xs"
                                 title={`清空 ${usageCount} 个账号中的该属性值`}
                                 type="button"
                                 variant="ghost"
@@ -537,101 +561,94 @@ export function AttributeDefinitionsPage() {
                                   })
                                 }
                               >
-                                <Eraser size={15} />
+                                <Eraser className="size-3.5" />
                                 清空值
                               </Button>
-                              ) : null}
-                              <Button
-                                disabled={usageCount > 0 || confirmPending}
-                                size="sm"
-                                title={
-                                  usageCount > 0
-                                    ? `已有 ${usageCount} 个账号使用该属性，不能删除`
-                                    : "删除属性配置"
-                                }
-                                type="button"
-                                variant="ghost"
-                                onClick={() =>
-                                  setConfirmTarget({
-                                    type: "delete",
-                                    definition,
-                                  })
-                                }
-                              >
-                                <Trash2 size={15} />
-                                删除
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  : null}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
+                            ) : null}
+                            <Button
+                              aria-label={`删除属性 ${definition.label}`}
+                              className="size-7 p-0 text-muted-foreground hover:text-destructive"
+                              disabled={usageCount > 0 || confirmPending}
+                              size="icon-sm"
+                              title={
+                                usageCount > 0
+                                  ? `已有 ${usageCount} 个账号使用该属性，不能删除`
+                                  : "删除属性配置"
+                              }
+                              type="button"
+                              variant="ghost"
+                              onClick={() =>
+                                setConfirmTarget({
+                                  type: "delete",
+                                  definition,
+                                })
+                              }
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                : null}
+            </TableBody>
+          </Table>
+        </div>
       </div>
-      <Dialog open={formOpen} onOpenChange={handleFormOpenChange}>
-        <DialogContent
-          className="h-[100dvh] w-screen max-w-none gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:max-w-6xl sm:rounded-md sm:border"
+
+      {/* Right Slide-Over Sheet Drawer */}
+      <Sheet open={formOpen} onOpenChange={handleFormOpenChange}>
+        <SheetContent
+          className="flex h-[100dvh] w-full max-w-none flex-col gap-0 border-l border-border bg-background p-0 sm:max-w-lg"
+          side="right"
           onFocusOutside={preventOutsideDismiss}
           onInteractOutside={preventOutsideDismiss}
           onPointerDownOutside={preventOutsideDismiss}
         >
-          <DialogTitle className="sr-only">
-            {form.id ? "编辑属性" : "新建属性"}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            配置当前游戏的属性名称、类型、选项、状态和排序。
-          </DialogDescription>
-          <div className="flex h-12 shrink-0 items-center justify-end border-b border-border bg-background/95 px-3 backdrop-blur">
+          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2">
+              <SheetTitle className="truncate text-sm font-medium text-foreground">
+                {form.id ? "编辑属性" : "新建属性"}
+              </SheetTitle>
+              <Badge
+                className="rounded-sm border-border bg-surface-subtle font-mono text-[11px] font-normal text-muted-foreground"
+                variant="outline"
+              >
+                {gameLabel}
+              </Badge>
+            </div>
+            <SheetDescription className="sr-only">
+              配置当前游戏的属性名称、类型、选项、状态和排序。
+            </SheetDescription>
             <Button
               aria-label="关闭属性编辑"
-              className="size-9 rounded-md"
+              className="size-8 text-muted-foreground hover:text-foreground"
               disabled={saving}
-              size="icon"
+              size="icon-sm"
               title={saving ? "保存中，暂不能关闭" : "关闭属性编辑"}
               type="button"
               variant="ghost"
               onClick={closeForm}
             >
-              <X size={18} />
+              <X className="size-4" />
             </Button>
           </div>
-          <div className="h-[calc(100%-3rem)] overflow-y-auto p-3 sm:p-5">
-            <div className="mx-auto max-w-2xl space-y-4">
-              <div>
-                <h1 className="text-xl font-bold">
-                  {form.id ? "编辑属性" : "新建属性"}
-                </h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  配置当前游戏的属性名称、类型、选项、状态和排序。
-                </p>
-              </div>
-              <Card className="rounded-md shadow-none">
-                <CardHeader className="border-b border-border">
-                  <CardTitle className="text-base">属性信息</CardTitle>
-                </CardHeader>
-                <CardContent className="pt-4">
-                  <AttributeDefinitionForm
-                    addOption={addOption}
-                    form={form}
-                    identityLocked={identityLocked}
-                    saving={saving}
-                    showCancel
-                    updateForm={updateForm}
-                    updateOption={updateOption}
-                    onCancel={closeForm}
-                    onSubmit={handleSubmit}
-                    removeOption={removeOption}
-                  />
-                </CardContent>
-              </Card>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+
+          <AttributeDefinitionForm
+            addOption={addOption}
+            form={form}
+            identityLocked={identityLocked}
+            removeOption={removeOption}
+            saving={saving}
+            updateForm={updateForm}
+            updateOption={updateOption}
+            onCancel={closeForm}
+            onSubmit={handleSubmit}
+          />
+        </SheetContent>
+      </Sheet>
+
       <AlertDialog
         open={confirmTarget !== null}
         onOpenChange={(open) => {
@@ -640,34 +657,38 @@ export function AttributeDefinitionsPage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmTarget?.type === "clear" ? "清空属性值" : "删除属性配置"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-4" />
+              </span>
+              <AlertDialogTitle className="text-base font-medium">
+                {confirmTarget?.type === "clear" ? "清空属性值" : "删除属性配置"}
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
               {confirmTarget?.type === "clear"
                 ? `确认从 ${confirmUsageCount} 个账号中清空「${confirmTarget.definition.label}」？这会移除账号 attributes 中的 ${confirmTarget.definition.attrKey}。`
                 : `确认删除「${confirmTarget?.definition.label ?? ""}」？删除后该属性不会再出现在配置、账号表单或详情中。`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={confirmPending}>
-              取消
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={confirmPending}>取消</AlertDialogCancel>
             <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/30"
               disabled={confirmPending}
               onClick={(event) => {
                 event.preventDefault();
                 void confirmAttributeAction();
               }}
             >
-              {confirmPending ? <Spinner /> : null}
+              {confirmPending ? <Spinner className="size-3.5" /> : null}
               {confirmPending
                 ? confirmTarget?.type === "clear"
                   ? "清空中..."
                   : "删除中..."
-                : "确认"}
+                : "确认执行"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -693,77 +714,79 @@ function MobileAttributeCard({
   const usageCount = definition.usageCount ?? 0;
 
   return (
-    <Card className="rounded-md shadow-none">
-      <CardContent className="space-y-3 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="truncate font-medium">{definition.label}</div>
-            <div className="mt-1 break-all text-xs text-muted-foreground">
-              {definition.attrKey}
-            </div>
+    <div className="space-y-2.5 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-medium text-foreground">
+            {definition.label}
           </div>
-          <Badge
-            className="shrink-0 rounded-sm"
-            variant={definition.enabled ? "default" : "secondary"}
-          >
-            {definition.enabled ? "启用" : "停用"}
-          </Badge>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 text-xs">
-          <AttributeSummaryItem
-            label="类型"
-            value={definition.type === "number" ? "数字" : "下拉"}
+          <CopyableText
+            className="mt-0.5 text-[11px] text-muted-foreground"
+            label="属性标识"
+            value={definition.attrKey}
           />
-          <AttributeSummaryItem label="使用" value={`${usageCount} 个`} />
-          <AttributeSummaryItem label="排序" value={definition.sortOrder} />
         </div>
+        <StudioStatusBadge tone={definition.enabled ? "emerald" : "neutral"}>
+          {definition.enabled ? "启用" : "停用"}
+        </StudioStatusBadge>
+      </div>
 
-        <div className="rounded-md border border-border bg-muted/40 px-3 py-2">
-          <div className="text-xs font-medium text-muted-foreground">
-            {definition.type === "number" ? "单位" : "选项"}
-          </div>
-          <div className="mt-1 line-clamp-2 text-sm">{optionSummary}</div>
-        </div>
+      <div className="grid grid-cols-3 gap-2 text-xs">
+        <AttributeSummaryItem
+          label="类型"
+          value={definition.type === "number" ? "数字" : "下拉"}
+        />
+        <AttributeSummaryItem label="使用" value={`${usageCount} 个`} />
+        <AttributeSummaryItem label="排序" value={definition.sortOrder} />
+      </div>
 
-        <div className="grid grid-cols-3 gap-2 border-t border-border pt-3">
-          <Button size="sm" type="button" variant="outline" onClick={onEdit}>
-            <Edit size={15} />
-            编辑
-          </Button>
-          <Button
-            disabled={usageCount === 0 || confirmPending}
-            size="sm"
-            title={
-              usageCount > 0
-                ? `清空 ${usageCount} 个账号中的该属性值`
-                : "暂无账号使用该属性"
-            }
-            type="button"
-            variant="outline"
-            onClick={onClear}
-          >
-            <Eraser size={15} />
-            清空
-          </Button>
-          <Button
-            disabled={usageCount > 0 || confirmPending}
-            size="sm"
-            title={
-              usageCount > 0
-                ? `已有 ${usageCount} 个账号使用该属性，不能删除`
-                : "删除属性配置"
-            }
-            type="button"
-            variant="ghost"
-            onClick={onDelete}
-          >
-            <Trash2 size={15} />
-            删除
-          </Button>
+      <div className="rounded-sm border border-border bg-surface-subtle/50 px-2.5 py-2">
+        <div className="text-[11px] font-medium text-muted-foreground">
+          {definition.type === "number" ? "单位" : "选项"}
         </div>
-      </CardContent>
-    </Card>
+        <div className="mt-0.5 line-clamp-2 text-xs text-foreground">
+          {optionSummary}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 gap-1.5 border-t border-border/70 pt-2.5">
+        <Button size="sm" type="button" variant="outline" onClick={onEdit}>
+          <Edit className="size-3.5" />
+          编辑
+        </Button>
+        <Button
+          disabled={usageCount === 0 || confirmPending}
+          size="sm"
+          title={
+            usageCount > 0
+              ? `清空 ${usageCount} 个账号中的该属性值`
+              : "暂无账号使用该属性"
+          }
+          type="button"
+          variant="outline"
+          onClick={onClear}
+        >
+          <Eraser className="size-3.5" />
+          清空
+        </Button>
+        <Button
+          className="text-muted-foreground hover:text-destructive"
+          disabled={usageCount > 0 || confirmPending}
+          size="sm"
+          title={
+            usageCount > 0
+              ? `已有 ${usageCount} 个账号使用该属性，不能删除`
+              : "删除属性配置"
+          }
+          type="button"
+          variant="ghost"
+          onClick={onDelete}
+        >
+          <Trash2 className="size-3.5" />
+          删除
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -775,37 +798,37 @@ function AttributeSummaryItem({
   value: number | string;
 }) {
   return (
-    <div className="rounded-md border border-border bg-background px-2 py-2">
-      <div className="text-muted-foreground">{label}</div>
-      <div className="mt-1 truncate font-medium">{value}</div>
+    <div className="rounded-sm border border-border bg-surface-subtle/50 px-2 py-1.5">
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="mt-0.5 truncate font-mono text-xs font-medium tabular-nums text-foreground">
+        {value}
+      </div>
     </div>
   );
 }
 
 function MobileAttributeSkeletonCards() {
   return Array.from({ length: 3 }).map((_, index) => (
-    <Card className="rounded-md shadow-none" key={index}>
-      <CardContent className="space-y-3 p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-3 w-1/2" />
-          </div>
-          <Skeleton className="h-5 w-12" />
+    <div className="space-y-2.5 p-3" key={index}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-2">
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-3 w-1/2" />
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          <Skeleton className="h-12" />
-          <Skeleton className="h-12" />
-          <Skeleton className="h-12" />
-        </div>
-        <Skeleton className="h-14" />
-        <div className="grid grid-cols-3 gap-2 border-t border-border pt-3">
-          <Skeleton className="h-8" />
-          <Skeleton className="h-8" />
-          <Skeleton className="h-8" />
-        </div>
-      </CardContent>
-    </Card>
+        <Skeleton className="h-5 w-12 rounded-full" />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <Skeleton className="h-11" />
+        <Skeleton className="h-11" />
+        <Skeleton className="h-11" />
+      </div>
+      <Skeleton className="h-12" />
+      <div className="grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5">
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+      </div>
+    </div>
   ));
 }
 
@@ -817,193 +840,219 @@ function AttributeDefinitionForm({
   onSubmit,
   removeOption,
   saving,
-  showCancel,
   updateForm,
   updateOption,
 }: AttributeDefinitionFormProps) {
   return (
-    <form className="space-y-3" onSubmit={onSubmit}>
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium">属性标识</span>
-        <Input
-          disabled={identityLocked}
-          required
-          title={
-            identityLocked ? "该属性已被账号使用，不能修改属性标识" : undefined
-          }
-          value={form.attrKey}
-          onChange={(event) => updateForm({ attrKey: event.target.value })}
-        />
-      </label>
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium">属性名称</span>
-        <Input
-          required
-          value={form.label}
-          onChange={(event) => updateForm({ label: event.target.value })}
-        />
-      </label>
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium">类型</span>
-        <Select
-          disabled={identityLocked}
-          value={form.type}
-          onValueChange={(value) =>
-            updateForm({
-              type: value === "select" ? "select" : "number",
-            })
-          }
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="number">数字</SelectItem>
-            <SelectItem value="select">下拉</SelectItem>
-          </SelectContent>
-        </Select>
-      </label>
-      {form.type === "number" ? (
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={onSubmit}>
+      <div className="studio-scrollbar flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">
         <label className="block space-y-1.5">
-          <span className="text-sm font-medium">单位</span>
+          <span className="text-xs font-medium text-foreground">属性标识</span>
           <Input
-            value={form.unit}
-            onChange={(event) => updateForm({ unit: event.target.value })}
+            className="h-8 bg-card font-mono text-xs"
+            disabled={identityLocked}
+            placeholder="例如 mythic_guns"
+            required
+            title={
+              identityLocked ? "该属性已被账号使用，不能修改属性标识" : undefined
+            }
+            value={form.attrKey}
+            onChange={(event) => updateForm({ attrKey: event.target.value })}
           />
         </label>
-      ) : (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">下拉选项</span>
-            <Button size="sm" type="button" variant="outline" onClick={addOption}>
-              <Plus size={15} />
-              添加
-            </Button>
-          </div>
-          <div className="space-y-2">
-            {form.options.map((option, index) => (
-              <div className="grid grid-cols-[1fr_1fr_auto] gap-2" key={index}>
-                <Input
-                  placeholder="名称"
-                  value={option.label}
-                  onChange={(event) =>
-                    updateOption(index, { label: event.target.value })
-                  }
-                />
-                <Input
-                  placeholder="值"
-                  value={option.value}
-                  onChange={(event) =>
-                    updateOption(index, { value: event.target.value })
-                  }
-                />
-                <Button
-                  aria-label="移除选项"
-                  size="icon"
-                  title="移除选项"
-                  type="button"
-                  variant="ghost"
-                  onClick={() => removeOption(index)}
-                >
-                  <X size={15} />
-                </Button>
-              </div>
-            ))}
-            {form.options.length === 0 ? (
+        <label className="block space-y-1.5">
+          <span className="text-xs font-medium text-foreground">属性名称</span>
+          <Input
+            className="h-8 bg-card text-xs"
+            placeholder="例如 神话枪"
+            required
+            value={form.label}
+            onChange={(event) => updateForm({ label: event.target.value })}
+          />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-xs font-medium text-foreground">字段类型</span>
+          <Select
+            disabled={identityLocked}
+            value={form.type}
+            onValueChange={(value) =>
+              updateForm({
+                type: value === "select" ? "select" : "number",
+              })
+            }
+          >
+            <SelectTrigger className="h-8 bg-card text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="number">数字</SelectItem>
+              <SelectItem value="select">下拉</SelectItem>
+            </SelectContent>
+          </Select>
+        </label>
+        {form.type === "number" ? (
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-foreground">单位</span>
+            <Input
+              className="h-8 bg-card text-xs"
+              placeholder="例如 个 / 把"
+              value={form.unit}
+              onChange={(event) => updateForm({ unit: event.target.value })}
+            />
+          </label>
+        ) : (
+          <div className="space-y-2 rounded-md border border-border bg-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground">
+                下拉选项
+              </span>
               <Button
-                className="w-full"
+                size="xs"
                 type="button"
                 variant="outline"
                 onClick={addOption}
               >
-                <Plus size={15} />
-                添加选项
+                <Plus className="size-3.5" />
+                添加
               </Button>
-            ) : null}
+            </div>
+            <div className="space-y-2">
+              {form.options.map((option, index) => (
+                <div
+                  className="grid grid-cols-[1fr_1fr_auto] gap-1.5"
+                  key={index}
+                >
+                  <Input
+                    className="h-8 bg-background text-xs"
+                    placeholder="显示名称"
+                    value={option.label}
+                    onChange={(event) =>
+                      updateOption(index, { label: event.target.value })
+                    }
+                  />
+                  <Input
+                    className="h-8 bg-background font-mono text-xs"
+                    placeholder="选项值"
+                    value={option.value}
+                    onChange={(event) =>
+                      updateOption(index, { value: event.target.value })
+                    }
+                  />
+                  <Button
+                    aria-label="移除选项"
+                    className="size-8 text-muted-foreground hover:text-destructive"
+                    size="icon-sm"
+                    title="移除选项"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => removeOption(index)}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+              {form.options.length === 0 ? (
+                <Button
+                  className="w-full text-xs"
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                  onClick={addOption}
+                >
+                  <Plus className="size-3.5" />
+                  添加首个选项
+                </Button>
+              ) : null}
+            </div>
           </div>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-foreground">状态</span>
+            <Select
+              value={form.enabled}
+              onValueChange={(value) =>
+                updateForm({
+                  enabled: value === "false" ? "false" : "true",
+                })
+              }
+            >
+              <SelectTrigger className="h-8 bg-card text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="true">启用</SelectItem>
+                <SelectItem value="false">停用</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-foreground">排序</span>
+            <Input
+              className="h-8 bg-card font-mono text-xs tabular-nums"
+              min={0}
+              type="number"
+              value={form.sortOrder}
+              onChange={(event) =>
+                updateForm({ sortOrder: Number(event.target.value) })
+              }
+            />
+          </label>
         </div>
-      )}
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">状态</span>
-          <Select
-            value={form.enabled}
-            onValueChange={(value) =>
-              updateForm({
-                enabled: value === "false" ? "false" : "true",
-              })
-            }
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="true">启用</SelectItem>
-              <SelectItem value="false">停用</SelectItem>
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">排序</span>
-          <Input
-            min={0}
-            type="number"
-            value={form.sortOrder}
-            onChange={(event) =>
-              updateForm({ sortOrder: Number(event.target.value) })
-            }
-          />
-        </label>
       </div>
-      <div className="flex gap-2 pt-2">
-        <Button className="flex-1" disabled={saving} type="submit">
-          {saving ? <Spinner /> : <Save size={16} />}
-          保存
+
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-sidebar px-4 py-3 sm:px-5">
+        <Button
+          disabled={saving}
+          size="sm"
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+        >
+          取消
         </Button>
-        {showCancel ? (
-          <Button
-            disabled={saving}
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-          >
-            取消
-          </Button>
-        ) : null}
+        <Button disabled={saving} size="sm" type="submit" variant="brand">
+          {saving ? (
+            <Spinner className="size-3.5" />
+          ) : (
+            <Save className="size-3.5" />
+          )}
+          {saving ? "保存中..." : "保存属性"}
+        </Button>
       </div>
     </form>
   );
 }
 
 function AttributeSkeletonRows() {
-  return Array.from({ length: 3 }).map((_, index) => (
+  return Array.from({ length: 4 }).map((_, index) => (
     <TableRow key={index}>
-      <TableCell>
-        <div className="space-y-2">
+      <TableCell className="py-2.5">
+        <div className="space-y-1.5">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-3 w-32" />
         </div>
       </TableCell>
-      <TableCell>
-        <Skeleton className="h-4 w-12" />
-      </TableCell>
-      <TableCell>
-        <Skeleton className="h-4 w-32" />
-      </TableCell>
-      <TableCell>
+      <TableCell className="py-2.5">
         <Skeleton className="h-5 w-12" />
       </TableCell>
-      <TableCell>
-        <Skeleton className="h-4 w-10" />
+      <TableCell className="py-2.5">
+        <Skeleton className="h-4 w-32" />
       </TableCell>
-      <TableCell>
-        <Skeleton className="h-4 w-10" />
+      <TableCell className="py-2.5">
+        <Skeleton className="h-5 w-14 rounded-full" />
       </TableCell>
-      <TableCell className={TABLE_ACTION_CELL_CLASS}>
+      <TableCell className="py-2.5">
+        <Skeleton className="ml-auto h-4 w-10" />
+      </TableCell>
+      <TableCell className="py-2.5">
+        <Skeleton className="ml-auto h-4 w-10" />
+      </TableCell>
+      <TableCell className={`${TABLE_ACTION_CELL_CLASS} py-2.5`}>
         <div className="flex justify-end gap-1">
-          <Skeleton className="h-8 w-16" />
-          <Skeleton className="h-8 w-16" />
-          <Skeleton className="h-8 w-8" />
+          <Skeleton className="h-7 w-14" />
+          <Skeleton className="h-7 w-14" />
+          <Skeleton className="h-7 w-7" />
         </div>
       </TableCell>
     </TableRow>
@@ -1014,8 +1063,8 @@ function getAttributeDefinitionOptionSummary(
   definition: GameAttributeDefinition,
 ) {
   if (definition.type === "number") {
-    return definition.unit || "-";
+    return definition.unit || "—";
   }
 
-  return definition.options.map((option) => option.label).join("、") || "-";
+  return definition.options.map((option) => option.label).join("、") || "—";
 }

@@ -8,8 +8,6 @@ import {
   GAME_KEY,
 } from "@wuliuqi/types";
 import type { AccountSort, AdminAccount, GameKey } from "@wuliuqi/types";
-import { ConfigProvider, Table as AntTable } from "antd";
-import type { TableProps as AntTableProps } from "antd";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,8 +20,13 @@ import {
 } from "@wuliuqi/ui/components/alert-dialog";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import { Card } from "@wuliuqi/ui/components/card";
 import { DateRangePicker } from "@wuliuqi/ui/components/date-range-picker";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@wuliuqi/ui/components/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,12 +34,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@wuliuqi/ui/components/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@wuliuqi/ui/components/dialog";
 import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
@@ -49,16 +46,19 @@ import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import {
+  AlertTriangle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CheckCircle2,
   CircleDollarSign,
   Download,
   Edit,
   Eye,
   Gamepad2,
   MoreHorizontal,
+  PackageSearch,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Swords,
@@ -77,6 +77,18 @@ import {
 import { CellTooltip } from "@/components/cell-tooltip";
 import { AccountStatusBadge } from "@/components/status-badge";
 import {
+  StudioDataTable,
+  type StudioColumn,
+} from "@/components/studio-data-table";
+import {
+  CopyableText,
+  StudioEmptyState,
+  StudioPageHeader,
+  StudioSegmentedControl,
+  TableDensityToggle,
+  useTableDensity,
+} from "@/components/studio-primitives";
+import {
   deleteAccount,
   fetchAccounts,
   sellAccount,
@@ -89,9 +101,9 @@ import { formatDate, formatPrice } from "@/lib/format";
 const ACCOUNT_PAGE_SIZE_OPTIONS = [20, 30, 40] as const;
 const DEFAULT_ACCOUNT_PAGE_SIZE = ACCOUNT_PAGE_SIZE_OPTIONS[0];
 const MOBILE_VIEWPORT_QUERY = "(max-width: 639px)";
-const ACCOUNT_TABLE_SCROLL_X = 1776;
-const ACCOUNT_TABLE_SCROLL_Y = 520;
-const INITIAL_ACCOUNT_TABLE_SKELETON_ROW_COUNT = 10;
+const ACCOUNT_TABLE_MIN_WIDTH = 1680;
+const ACCOUNTS_DENSITY_STORAGE_KEY = "wuliuqi-admin-accounts-density";
+
 const ACCOUNT_DATE_RANGE = {
   all: "all",
   today: "today",
@@ -104,6 +116,7 @@ const ACCOUNT_DATE_RANGE = {
 } as const;
 type AccountDateRange =
   (typeof ACCOUNT_DATE_RANGE)[keyof typeof ACCOUNT_DATE_RANGE];
+
 const accountDateRangeOptions: Array<{
   label: string;
   value: AccountDateRange;
@@ -116,31 +129,17 @@ const accountDateRangeOptions: Array<{
   { label: "近 7 天", value: ACCOUNT_DATE_RANGE.last7Days },
   { label: "近 30 天", value: ACCOUNT_DATE_RANGE.last30Days },
 ];
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
+
+const gameOptions: Array<{
+  label: string;
+  value: GameKey;
+  icon: typeof Gamepad2;
+}> = [
+  { label: "CODM", value: GAME_KEY.codm, icon: Gamepad2 },
+  { label: "三国杀", value: GAME_KEY.sanguosha, icon: Swords },
 ];
-const initialAccountTableSkeletonRows: AdminAccount[] = Array.from(
-  { length: INITIAL_ACCOUNT_TABLE_SKELETON_ROW_COUNT },
-  (_, index) => ({
-    id: -(index + 1),
-    gameKey: DEFAULT_GAME_KEY,
-    serialNumber: "",
-    images: [],
-    attributes: {},
-    attributeValues: [],
-    price: 0,
-    costPrice: 0,
-    title: "",
-    description: "",
-    xianyuUrl: "",
-    email: "",
-    status: ACCOUNT_STATUS.listed,
-  }),
-);
 
 type LoadMode = "append" | "replace";
-type AccountTableColumns = NonNullable<AntTableProps<AdminAccount>["columns"]>;
 type AccountPendingAction = {
   accountId: number;
   name: "delete" | "sell" | "status";
@@ -274,6 +273,7 @@ export function AccountsPage() {
   const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
   const [soldPriceValue, setSoldPriceValue] = useState("");
   const [gameSelectorOpen, setGameSelectorOpen] = useState(false);
+  const { density, setDensity } = useTableDensity(ACCOUNTS_DENSITY_STORAGE_KEY);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
   const pageRef = useRef(1);
@@ -477,6 +477,11 @@ export function AccountsPage() {
       );
   }, [reloadCurrentView]);
 
+  function handleGameSwitch(nextGame: GameKey) {
+    setGameKeyValue(nextGame);
+    setGameKey(nextGame);
+  }
+
   function handleSearch() {
     if (loadingRef.current) {
       return;
@@ -666,13 +671,13 @@ export function AccountsPage() {
     const isSold = account.status === ACCOUNT_STATUS.sold;
     const statusIcon =
       statusActionId === account.id ? (
-        <Spinner />
+        <Spinner className="size-3.5" />
       ) : isSold ? (
-        <CheckCircle2 size={15} />
+        <CheckCircle2 className="size-3.5" />
       ) : account.status === ACCOUNT_STATUS.listed ? (
-        <Download size={15} />
+        <Download className="size-3.5" />
       ) : (
-        <Upload size={15} />
+        <Upload className="size-3.5" />
       );
     const statusLabel = isSold
       ? ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]
@@ -681,34 +686,34 @@ export function AccountsPage() {
         : "上架";
 
     return (
-      <div className="flex justify-end gap-1">
+      <div className="flex items-center justify-end gap-1">
         {isSold ? (
           <Button
             asChild
-            className="h-8 gap-1 px-1.5 !text-foreground hover:!text-foreground"
-            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            size="xs"
             variant="ghost"
           >
             <Link
               href={`/accounts/${account.id}/edit?game_key=${account.gameKey}&mode=view`}
               scroll={false}
             >
-              <Eye size={15} />
+              <Eye className="size-3.5" />
               查看
             </Link>
           </Button>
         ) : (
           <Button
             asChild
-            className="h-8 gap-1 px-1.5 !text-foreground hover:!text-foreground"
-            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            size="xs"
             variant="ghost"
           >
             <Link
               href={`/accounts/${account.id}/edit?game_key=${account.gameKey}`}
               scroll={false}
             >
-              <Edit size={15} />
+              <Edit className="size-3.5" />
               编辑
             </Link>
           </Button>
@@ -716,17 +721,18 @@ export function AccountsPage() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              className="h-8 gap-1 px-1.5"
-              size="sm"
+              aria-label={`更多操作 ${account.serialNumber}`}
+              className="size-7 p-0 text-muted-foreground hover:text-foreground"
+              size="icon-sm"
               type="button"
               variant="ghost"
             >
-              <MoreHorizontal size={15} />
-              更多
+              <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-36">
             <DropdownMenuItem
+              className="text-xs"
               disabled={isMutating || isSold}
               onSelect={() => {
                 void toggleStatus(account);
@@ -737,24 +743,30 @@ export function AccountsPage() {
             </DropdownMenuItem>
             {!isSold ? (
               <DropdownMenuItem
+                className="text-xs"
                 disabled={isMutating}
                 onSelect={() => openSellDialog(account)}
               >
                 {sellActionId === account.id ? (
-                  <Spinner />
+                  <Spinner className="size-3.5" />
                 ) : (
-                  <CircleDollarSign size={15} />
+                  <CircleDollarSign className="size-3.5" />
                 )}
                 出售
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem
+              className="text-xs"
               disabled={isMutating}
               variant="destructive"
               onSelect={() => setDeleteTarget(account)}
             >
-              {deletingId === account.id ? <Spinner /> : <Trash2 size={15} />}
+              {deletingId === account.id ? (
+                <Spinner className="size-3.5" />
+              ) : (
+                <Trash2 className="size-3.5" />
+              )}
               删除
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -763,599 +775,553 @@ export function AccountsPage() {
     );
   }
 
-  const accountTableColumns: AccountTableColumns = [
+  const thumbSizeClass = density === "compact" ? "size-10" : "size-12";
+
+  const columns: StudioColumn<AdminAccount>[] = [
     {
-      dataIndex: "title",
       key: "account",
       title: "账号",
-      width: 320,
-      render: (_value, account) => (
-        <div className="flex min-w-72 items-center gap-3">
-          <div className="relative size-14 overflow-hidden rounded-md border border-border bg-muted">
+      width: 340,
+      render: (account) => (
+        <div className="flex min-w-72 items-center gap-2.5">
+          <div
+            className={`relative ${thumbSizeClass} shrink-0 overflow-hidden rounded-sm border border-border bg-surface-subtle`}
+          >
             {account.images[0] ? (
               <Image
                 fill
                 alt={account.title}
                 className="object-cover"
-                sizes="56px"
+                sizes="48px"
                 src={account.images[0]}
                 unoptimized
               />
             ) : null}
           </div>
-          <div className="min-w-0">
-            <CellTooltip className="font-medium" content={account.title}>
+          <div className="min-w-0 flex-1">
+            <CellTooltip
+              className="font-medium text-foreground"
+              content={account.title}
+            >
               {account.title}
             </CellTooltip>
-            <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              <Badge className="rounded-sm" variant="secondary">
-                {account.serialNumber}
-              </Badge>
-              {account.images.length} 图
+            <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+              <CopyableText
+                className="rounded-sm border border-border bg-surface-subtle px-1.5 py-0 text-[11px] text-foreground"
+                label="序列号"
+                value={account.serialNumber}
+              />
+              <span className="font-mono tabular-nums">
+                {account.images.length} 图
+              </span>
             </div>
           </div>
         </div>
       ),
     },
     {
-      dataIndex: "attributeValues",
       key: "attributes",
       title: "属性",
       width: 224,
-      render: (_value, account) => <AccountAttributeBadges account={account} />,
+      render: (account) => <AccountAttributeBadges account={account} />,
     },
     {
-      dataIndex: "price",
       key: "price",
       title: "售价",
-      width: 112,
-      render: (_value, account) => (
+      width: 108,
+      align: "right",
+      render: (account) => (
         <CellTooltip content={formatPrice(account.price)}>
-          <span className="font-mono font-semibold text-price">
+          <span className="font-mono font-medium tabular-nums text-price">
             {formatPrice(account.price)}
           </span>
         </CellTooltip>
       ),
     },
     {
-      dataIndex: "costPrice",
       key: "costPrice",
       title: "成本",
-      width: 112,
-      render: (_value, account) => (
+      width: 108,
+      align: "right",
+      render: (account) => (
         <CellTooltip content={formatPrice(account.costPrice)}>
-          <span className="font-mono text-muted-foreground">
+          <span className="font-mono tabular-nums text-muted-foreground">
             {formatPrice(account.costPrice)}
           </span>
         </CellTooltip>
       ),
     },
     {
-      dataIndex: "soldPrice",
       key: "soldPrice",
       title: "成交价",
-      width: 112,
-      render: (_value, account) =>
+      width: 108,
+      align: "right",
+      render: (account) =>
         account.status === ACCOUNT_STATUS.sold ? (
           <CellTooltip content={formatPrice(account.soldPrice ?? 0)}>
-            <span className="font-mono text-muted-foreground">
+            <span className="font-mono tabular-nums text-foreground">
               {formatPrice(account.soldPrice ?? 0)}
             </span>
           </CellTooltip>
         ) : (
-          <span className="text-muted-foreground">-</span>
+          <span className="font-mono text-muted-foreground/60">—</span>
         ),
     },
     {
-      dataIndex: "profit",
       key: "profit",
       title: "利润",
-      width: 112,
-      render: (_value, account) =>
+      width: 108,
+      align: "right",
+      render: (account) =>
         account.status === ACCOUNT_STATUS.sold &&
         account.profit !== undefined ? (
           <CellTooltip content={formatPrice(account.profit)}>
-            <span className="font-mono text-muted-foreground">
+            <span
+              className={
+                account.profit >= 0
+                  ? "font-mono tabular-nums text-brand-accent"
+                  : "font-mono tabular-nums text-destructive"
+              }
+            >
               {formatPrice(account.profit)}
             </span>
           </CellTooltip>
         ) : (
-          <span className="text-muted-foreground">-</span>
+          <span className="font-mono text-muted-foreground/60">—</span>
         ),
     },
     {
-      dataIndex: "email",
       key: "email",
-      title: "邮箱",
-      width: 256,
-      render: (_value, account) => (
-        <CellTooltip content={account.email || "-"}>
-          <span className="text-muted-foreground">{account.email || "-"}</span>
-        </CellTooltip>
-      ),
+      title: "关联邮箱",
+      width: 248,
+      render: (account) =>
+        account.email ? (
+          <CopyableText
+            className="max-w-[228px] text-xs text-muted-foreground"
+            label="邮箱"
+            value={account.email}
+          />
+        ) : (
+          <span className="font-mono text-muted-foreground/60">—</span>
+        ),
     },
     {
-      dataIndex: "status",
       key: "status",
       title: "状态",
       width: 96,
-      render: (_value, account) => (
-        <AccountStatusBadge status={account.status} />
-      ),
+      render: (account) => <AccountStatusBadge status={account.status} />,
     },
     {
-      dataIndex: "updatedAt",
       key: "updatedAt",
-      title: "更新",
-      width: 144,
-      render: (_value, account) => (
+      title: "更新时间",
+      width: 148,
+      render: (account) => (
         <CellTooltip content={formatDate(account.updatedAt)}>
-          <span className="text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
             {formatDate(account.updatedAt)}
           </span>
         </CellTooltip>
       ),
     },
     {
-      align: "right",
-      fixed: "right",
       key: "actions",
       title: "操作",
-      width: 144,
-      render: (_value, account) => renderAccountActions(account),
-    },
-  ];
-  const accountTableSkeletonColumns: AccountTableColumns = [
-    {
-      key: "account",
-      title: "账号",
-      width: 320,
-      render: () => (
-        <div className="flex min-w-72 items-center gap-3">
-          <Skeleton className="size-14 shrink-0" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-3 w-24" />
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "attributes",
-      title: "属性",
-      width: 224,
-      render: () => (
-        <div className="flex gap-1.5">
-          <Skeleton className="h-5 w-14 rounded-full" />
-          <Skeleton className="h-5 w-12 rounded-full" />
-        </div>
-      ),
-    },
-    {
-      key: "price",
-      title: "售价",
-      width: 112,
-      render: () => <Skeleton className="h-4 w-16" />,
-    },
-    {
-      key: "costPrice",
-      title: "成本",
-      width: 112,
-      render: () => <Skeleton className="h-4 w-16" />,
-    },
-    {
-      key: "soldPrice",
-      title: "成交价",
-      width: 112,
-      render: () => <Skeleton className="h-4 w-16" />,
-    },
-    {
-      key: "profit",
-      title: "利润",
-      width: 112,
-      render: () => <Skeleton className="h-4 w-16" />,
-    },
-    {
-      key: "email",
-      title: "邮箱",
-      width: 256,
-      render: () => <Skeleton className="h-4 w-3/4" />,
-    },
-    {
-      key: "status",
-      title: "状态",
-      width: 96,
-      render: () => <Skeleton className="h-5 w-14 rounded-full" />,
-    },
-    {
-      key: "updatedAt",
-      title: "更新",
-      width: 144,
-      render: () => <Skeleton className="h-4 w-24" />,
-    },
-    {
+      width: 120,
       align: "right",
       fixed: "right",
-      key: "actions",
-      title: "操作",
-      width: 144,
-      render: () => (
-        <div className="flex justify-end">
-          <Skeleton className="h-8 w-16" />
-        </div>
-      ),
+      render: (account) => renderAccountActions(account),
     },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal">账号运营</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            共 {total} 个账号，当前显示 {accounts.length} 个
-          </p>
-        </div>
-        <Button
-          className="w-full sm:w-auto"
-          type="button"
-          onClick={() => setGameSelectorOpen(true)}
-        >
-          <Plus size={16} />
-          新建账号
-        </Button>
-      </div>
+      <StudioPageHeader
+        actions={
+          <Button
+            className="w-full sm:w-auto"
+            size="sm"
+            type="button"
+            variant="brand"
+            onClick={() => setGameSelectorOpen(true)}
+          >
+            <Plus className="size-3.5" />
+            新建账号
+          </Button>
+        }
+        badge={
+          <span className="inline-flex h-5 items-center rounded-sm border border-border bg-surface-subtle px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {total} 条
+          </span>
+        }
+        description="按游戏管理账号库存、定价成本、状态流转与邮箱绑定"
+        title="账号管理"
+      />
 
-      <div className="rounded-md border border-border bg-card p-3 shadow-xs">
-        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_150px_150px_150px_230px_auto]">
-          <form
-            className="min-w-0"
-            onSubmit={(event) => {
-              event.preventDefault();
-              handleSearch();
-            }}
-          >
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
-              <Input
-                className="h-9 rounded-md bg-background pl-9"
-                placeholder="搜索标题、序号、描述、邮箱"
-                value={searchValue}
-                onChange={(event) => setSearchValue(event.target.value)}
+      {/* Studio Workbench Surface */}
+      <div className="overflow-hidden rounded-md border border-border bg-card">
+        {/* Top Toolbar */}
+        <div className="space-y-2.5 border-b border-border bg-surface-subtle/40 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <StudioSegmentedControl
+              ariaLabel="选择游戏"
+              options={gameOptions}
+              value={gameKeyValue}
+              onChange={handleGameSwitch}
+            />
+            <div className="flex items-center gap-1.5">
+              <TableDensityToggle
+                className="hidden sm:inline-flex"
+                density={density}
+                onChange={setDensity}
               />
+              <Button
+                aria-label="刷新列表"
+                className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                disabled={loading}
+                size="sm"
+                title="刷新当前列表"
+                type="button"
+                variant="outline"
+                onClick={() => void reloadCurrentView()}
+              >
+                <RefreshCw
+                  className={loading ? "size-3.5 animate-spin" : "size-3.5"}
+                />
+                <span className="hidden sm:inline">刷新</span>
+              </Button>
             </div>
-          </form>
-          <Select
-            value={gameKeyValue}
-            onValueChange={(value) => setGameKeyValue(value as GameKey)}
-          >
-            <SelectTrigger className="h-9 rounded-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
+          </div>
+
+          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_136px_136px_224px_auto]">
+            <form
+              className="min-w-0"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleSearch();
+              }}
+            >
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+                <Input
+                  className="h-8 rounded-md bg-background pl-8 text-xs"
+                  placeholder="搜索标题、序号、描述、邮箱..."
+                  value={searchValue}
+                  onChange={(event) => setSearchValue(event.target.value)}
+                />
+              </div>
+            </form>
+
+            <Select value={statusValue} onValueChange={setStatusValue}>
+              <SelectTrigger className="h-8 rounded-md bg-background text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部状态</SelectItem>
+                <SelectItem value={String(ACCOUNT_STATUS.listed)}>
+                  上架
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={statusValue} onValueChange={setStatusValue}>
-            <SelectTrigger className="h-9 rounded-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">全部状态</SelectItem>
-              <SelectItem value={String(ACCOUNT_STATUS.listed)}>
-                上架
-              </SelectItem>
-              <SelectItem value={String(ACCOUNT_STATUS.unlisted)}>
-                下架
-              </SelectItem>
-              <SelectItem value={String(ACCOUNT_STATUS.sold)}>
-                {ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={sortValue}
-            onValueChange={(value) => setSortValue(value as AccountSort)}
-          >
-            <SelectTrigger className="h-9 rounded-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ACCOUNT_SORT.latest}>最近更新</SelectItem>
-              <SelectItem value={ACCOUNT_SORT.priceDesc}>
-                价格从高到低
-              </SelectItem>
-              <SelectItem value={ACCOUNT_SORT.priceAsc}>
-                价格从低到高
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <DateRangePicker
-            className="h-9 rounded-md"
-            disabled={loading}
-            presets={accountDateRangeOptions.map((option) => ({
-              ...option,
-              range: getAccountDateRangeDates(option.value),
-            }))}
-            selectedPreset={
-              dateRangeValue === ACCOUNT_DATE_RANGE.custom
-                ? undefined
-                : dateRangeValue
-            }
-            value={
-              dateRangeValue === ACCOUNT_DATE_RANGE.custom
-                ? customDateFromValue || customDateToValue
-                  ? {
-                      from: dateFromInputValue(customDateFromValue),
-                      to: dateFromInputValue(customDateToValue),
-                    }
-                  : undefined
-                : getAccountDateRangeDates(dateRangeValue)
-            }
-            onChange={(value) => {
-              setDateRangeValue(ACCOUNT_DATE_RANGE.custom);
-              setCustomDateFromValue(dateToInputValue(value?.from));
-              setCustomDateToValue(dateToInputValue(value?.to));
-            }}
-            onPresetChange={(value) => {
-              setDateRangeValue(value as AccountDateRange);
-              setCustomDateFromValue("");
-              setCustomDateToValue("");
-            }}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              className="h-9 rounded-md bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-              disabled={loading}
-              title="搜索账号"
-              type="button"
-              onClick={handleSearch}
+                <SelectItem value={String(ACCOUNT_STATUS.unlisted)}>
+                  下架
+                </SelectItem>
+                <SelectItem value={String(ACCOUNT_STATUS.sold)}>
+                  {ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={sortValue}
+              onValueChange={(value) => setSortValue(value as AccountSort)}
             >
-              {loading ? <Spinner /> : <Search size={15} />}
-              {loading ? "搜索中..." : "搜索"}
-            </Button>
-            <Button
-              className="h-9 rounded-md border-border bg-background px-3 text-xs"
+              <SelectTrigger className="h-8 rounded-md bg-background text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ACCOUNT_SORT.latest}>最近更新</SelectItem>
+                <SelectItem value={ACCOUNT_SORT.priceDesc}>
+                  价格从高到低
+                </SelectItem>
+                <SelectItem value={ACCOUNT_SORT.priceAsc}>
+                  价格从低到高
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            <DateRangePicker
+              className="h-8 rounded-md bg-background text-xs"
               disabled={loading}
-              title="重置账号筛选"
-              type="button"
-              variant="outline"
-              onClick={handleResetFilters}
-            >
-              <RotateCcw size={15} />
-              重置
-            </Button>
+              presets={accountDateRangeOptions.map((option) => ({
+                ...option,
+                range: getAccountDateRangeDates(option.value),
+              }))}
+              selectedPreset={
+                dateRangeValue === ACCOUNT_DATE_RANGE.custom
+                  ? undefined
+                  : dateRangeValue
+              }
+              value={
+                dateRangeValue === ACCOUNT_DATE_RANGE.custom
+                  ? customDateFromValue || customDateToValue
+                    ? {
+                        from: dateFromInputValue(customDateFromValue),
+                        to: dateFromInputValue(customDateToValue),
+                      }
+                    : undefined
+                  : getAccountDateRangeDates(dateRangeValue)
+              }
+              onChange={(value) => {
+                setDateRangeValue(ACCOUNT_DATE_RANGE.custom);
+                setCustomDateFromValue(dateToInputValue(value?.from));
+                setCustomDateToValue(dateToInputValue(value?.to));
+              }}
+              onPresetChange={(value) => {
+                setDateRangeValue(value as AccountDateRange);
+                setCustomDateFromValue("");
+                setCustomDateToValue("");
+              }}
+            />
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                className="h-8 flex-1 px-3 text-xs sm:flex-none"
+                disabled={loading}
+                size="sm"
+                title="执行筛选"
+                type="button"
+                variant="secondary"
+                onClick={handleSearch}
+              >
+                {loading ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <Search className="size-3.5" />
+                )}
+                筛选
+              </Button>
+              <Button
+                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                disabled={loading}
+                size="sm"
+                title="重置筛选条件"
+                type="button"
+                variant="outline"
+                onClick={handleResetFilters}
+              >
+                <RotateCcw className="size-3.5" />
+                重置
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
-      <div className="grid gap-3 sm:hidden">
-        {isInitialLoading ? <MobileAccountSkeletons /> : null}
-        {accounts.map((account) => {
-          const isSold = account.status === ACCOUNT_STATUS.sold;
 
-          return (
-            <div
-              className="rounded-md border border-border bg-card p-3"
-              key={account.id}
-            >
-              <div className="flex gap-3">
-                <div className="relative size-16 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-                  {account.images[0] ? (
-                    <Image
-                      fill
-                      alt={account.title}
-                      className="object-cover"
-                      sizes="64px"
-                      src={account.images[0]}
-                      unoptimized
-                    />
-                  ) : null}
+        {/* Desktop Studio DataGrid */}
+        <div className="hidden sm:block">
+          <StudioDataTable<AdminAccount>
+            columns={columns}
+            data={accounts}
+            density={density}
+            emptyText={
+              <StudioEmptyState
+                description="尝试调整关键词、状态或日期筛选条件"
+                icon={PackageSearch}
+                title="暂无匹配账号"
+              />
+            }
+            initialLoading={isInitialLoading}
+            loading={loading}
+            minWidth={ACCOUNT_TABLE_MIN_WIDTH}
+            rowKey={(account) => account.id}
+          />
+          {total > 0 ? (
+            <AccountsPagination
+              loading={loading}
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              totalPages={totalPages}
+              onPageChange={(nextPage) => loadPage(nextPage, "replace")}
+              onPageSizeChange={setPageSize}
+            />
+          ) : null}
+        </div>
+
+        {/* Mobile Cards */}
+        <div className="divide-y divide-border sm:hidden">
+          {isInitialLoading ? <MobileAccountSkeletons /> : null}
+          {accounts.map((account) => {
+            const isSold = account.status === ACCOUNT_STATUS.sold;
+
+            return (
+              <div className="p-3" key={account.id}>
+                <div className="flex gap-3">
+                  <div className="relative size-14 shrink-0 overflow-hidden rounded-sm border border-border bg-surface-subtle">
+                    {account.images[0] ? (
+                      <Image
+                        fill
+                        alt={account.title}
+                        className="object-cover"
+                        sizes="56px"
+                        src={account.images[0]}
+                        unoptimized
+                      />
+                    ) : null}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="truncate text-sm font-medium text-foreground">
+                        {account.title}
+                      </div>
+                      <AccountStatusBadge status={account.status} />
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <CopyableText
+                        className="rounded-sm border border-border bg-surface-subtle px-1.5 text-[11px] text-foreground"
+                        label="序列号"
+                        value={account.serialNumber}
+                      />
+                      <span className="font-mono text-[11px] tabular-nums">
+                        {account.images.length} 图
+                      </span>
+                    </div>
+                    <MobileAccountAttributeBadges account={account} />
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="font-mono text-sm font-medium tabular-nums text-price">
+                        {formatPrice(account.price)}
+                      </span>
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                        成本 {formatPrice(account.costPrice)}
+                        {account.status === ACCOUNT_STATUS.sold
+                          ? ` · 成交 ${formatPrice(account.soldPrice ?? 0)}`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span className="truncate font-mono">
+                        {account.email || "—"}
+                      </span>
+                      <span className="shrink-0 font-mono tabular-nums">
+                        {formatDate(account.updatedAt)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{account.title}</div>
-                  <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                    <Badge className="rounded-sm" variant="secondary">
-                      {account.serialNumber}
-                    </Badge>
-                    {account.images.length} 图
-                  </div>
-                  <MobileAccountAttributeBadges account={account} />
-                  <div className="mt-2 font-mono text-sm font-semibold text-price">
-                    {formatPrice(account.price)}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    成本 {formatPrice(account.costPrice)}
-                    {account.status === ACCOUNT_STATUS.sold
-                      ? ` / 成交 ${formatPrice(account.soldPrice ?? 0)}`
-                      : ""}
-                  </div>
-                  <div className="mt-2 truncate text-xs text-muted-foreground">
-                    {account.email || "-"}
-                  </div>
-                </div>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
-                <div className="min-w-0 text-xs text-muted-foreground">
-                  <span className="mr-2">更新</span>
-                  {formatDate(account.updatedAt)}
-                </div>
-                <AccountStatusBadge status={account.status} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {isSold ? (
-                  <Button
-                    asChild
-                    className="min-w-0 flex-1"
-                    size="sm"
-                    variant="outline"
-                  >
-                    <Link
-                      href={`/accounts/${account.id}/edit?game_key=${account.gameKey}&mode=view`}
-                      scroll={false}
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/70 pt-2.5">
+                  {isSold ? (
+                    <Button
+                      asChild
+                      className="min-w-0 flex-1"
+                      size="sm"
+                      variant="outline"
                     >
-                      <Eye size={15} />
-                      查看
-                    </Link>
-                  </Button>
-                ) : (
-                  <Button
-                    asChild
-                    className="min-w-0 flex-1"
-                    size="sm"
-                    variant="outline"
-                  >
-                    <Link
-                      href={`/accounts/${account.id}/edit?game_key=${account.gameKey}`}
-                      scroll={false}
-                    >
-                      <Edit size={15} />
-                      编辑
-                    </Link>
-                  </Button>
-                )}
-                <Button
-                  className="min-w-0 flex-1"
-                  disabled={isMutating || isSold}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                  onClick={() => toggleStatus(account)}
-                >
-                  {statusActionId === account.id ? (
-                    <Spinner />
-                  ) : isSold ? (
-                    <CheckCircle2 size={15} />
-                  ) : account.status === ACCOUNT_STATUS.listed ? (
-                    <Download size={15} />
+                      <Link
+                        href={`/accounts/${account.id}/edit?game_key=${account.gameKey}&mode=view`}
+                        scroll={false}
+                      >
+                        <Eye className="size-3.5" />
+                        查看
+                      </Link>
+                    </Button>
                   ) : (
-                    <Upload size={15} />
+                    <Button
+                      asChild
+                      className="min-w-0 flex-1"
+                      size="sm"
+                      variant="outline"
+                    >
+                      <Link
+                        href={`/accounts/${account.id}/edit?game_key=${account.gameKey}`}
+                        scroll={false}
+                      >
+                        <Edit className="size-3.5" />
+                        编辑
+                      </Link>
+                    </Button>
                   )}
-                  {isSold
-                    ? ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]
-                    : account.status === ACCOUNT_STATUS.listed
-                      ? "下架"
-                      : "上架"}
-                </Button>
-                {!isSold ? (
                   <Button
                     className="min-w-0 flex-1"
-                    disabled={isMutating}
+                    disabled={isMutating || isSold}
                     size="sm"
                     type="button"
                     variant="outline"
-                    onClick={() => openSellDialog(account)}
+                    onClick={() => toggleStatus(account)}
                   >
-                    {sellActionId === account.id ? (
-                      <Spinner />
+                    {statusActionId === account.id ? (
+                      <Spinner className="size-3.5" />
+                    ) : isSold ? (
+                      <CheckCircle2 className="size-3.5" />
+                    ) : account.status === ACCOUNT_STATUS.listed ? (
+                      <Download className="size-3.5" />
                     ) : (
-                      <CircleDollarSign size={15} />
+                      <Upload className="size-3.5" />
                     )}
-                    出售
+                    {isSold
+                      ? ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]
+                      : account.status === ACCOUNT_STATUS.listed
+                        ? "下架"
+                        : "上架"}
                   </Button>
-                ) : null}
-                <Button
-                  aria-label={`删除账号 ${account.serialNumber}`}
-                  disabled={isMutating}
-                  size="sm"
-                  title={`删除账号 ${account.serialNumber}`}
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setDeleteTarget(account)}
-                >
-                  {deletingId === account.id ? (
-                    <Spinner />
-                  ) : (
-                    <Trash2 size={15} />
-                  )}
-                </Button>
+                  {!isSold ? (
+                    <Button
+                      className="min-w-0 flex-1"
+                      disabled={isMutating}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      onClick={() => openSellDialog(account)}
+                    >
+                      {sellActionId === account.id ? (
+                        <Spinner className="size-3.5" />
+                      ) : (
+                        <CircleDollarSign className="size-3.5" />
+                      )}
+                      出售
+                    </Button>
+                  ) : null}
+                  <Button
+                    aria-label={`删除账号 ${account.serialNumber}`}
+                    className="text-muted-foreground hover:text-destructive"
+                    disabled={isMutating}
+                    size="icon-sm"
+                    title={`删除账号 ${account.serialNumber}`}
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setDeleteTarget(account)}
+                  >
+                    {deletingId === account.id ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <Trash2 className="size-3.5" />
+                    )}
+                  </Button>
+                </div>
               </div>
-            </div>
-          );
-        })}
-        {!loading && accounts.length === 0 ? (
-          <div className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-            暂无账号
-          </div>
-        ) : null}
-        <div
-          ref={loadMoreRef}
-          className="flex min-h-12 items-center justify-center py-4"
-        >
-          {loading && accounts.length > 0 ? (
-            <LoadingLine label="正在加载更多" />
-          ) : accounts.length > 0 && page >= totalPages ? (
-            <span className="text-sm text-muted-foreground">没有更多了</span>
-          ) : accounts.length > 0 ? (
-            <span className="text-sm text-muted-foreground">下滑加载更多</span>
+            );
+          })}
+          {!loading && accounts.length === 0 ? (
+            <StudioEmptyState
+              description="当前筛选条件下没有账号记录"
+              icon={PackageSearch}
+              title="暂无账号"
+            />
           ) : null}
+          <div
+            ref={loadMoreRef}
+            className="flex min-h-11 items-center justify-center py-3"
+          >
+            {loading && accounts.length > 0 ? (
+              <LoadingLine label="正在加载更多" />
+            ) : accounts.length > 0 && page >= totalPages ? (
+              <span className="text-xs text-muted-foreground">
+                已加载全部 {total} 条
+              </span>
+            ) : accounts.length > 0 ? (
+              <span className="text-xs text-muted-foreground">下滑加载更多</span>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      <Card className="hidden overflow-hidden rounded-md shadow-none sm:block">
-        <ConfigProvider
-          theme={{
-            components: {
-              Table: {
-                borderColor: "var(--border)",
-                cellPaddingBlock: 12,
-                cellPaddingInline: 12,
-                fixedHeaderSortActiveBg: "var(--card)",
-                headerBg: "var(--card)",
-                headerColor: "var(--muted-foreground)",
-                rowHoverBg: "var(--accent)",
-              },
-            },
-            token: {
-              borderRadius: 6,
-              colorBgContainer: "var(--card)",
-              colorBorder: "var(--border)",
-              colorFillAlter: "var(--muted)",
-              colorPrimary: "var(--primary)",
-              colorSplit: "var(--border)",
-              colorText: "var(--card-foreground)",
-              colorTextSecondary: "var(--muted-foreground)",
-              fontFamily: "var(--font-geist-sans), system-ui, sans-serif",
-            },
-          }}
-        >
-          <AntTable<AdminAccount>
-            className={`admin-accounts-table${
-              isInitialLoading ? " admin-table--initial-loading" : ""
-            }`}
-            columns={
-              isInitialLoading
-                ? accountTableSkeletonColumns
-                : accountTableColumns
-            }
-            dataSource={
-              isInitialLoading ? initialAccountTableSkeletonRows : accounts
-            }
-            loading={loading && !isInitialLoading}
-            locale={{ emptyText: "暂无账号" }}
-            pagination={false}
-            rowKey="id"
-            scroll={{
-              x: ACCOUNT_TABLE_SCROLL_X,
-              y: ACCOUNT_TABLE_SCROLL_Y,
-            }}
-            size="middle"
-          />
-        </ConfigProvider>
-        {total > 0 ? (
-          <AccountsPagination
-            loading={loading}
-            page={page}
-            pageSize={pageSize}
-            totalPages={totalPages}
-            onPageChange={(nextPage) => loadPage(nextPage, "replace")}
-            onPageSizeChange={setPageSize}
-          />
-        ) : null}
-      </Card>
+      {/* Sell Confirmation AlertDialog */}
       <AlertDialog
         open={Boolean(sellTarget)}
         onOpenChange={(open) => {
@@ -1365,17 +1331,30 @@ export function AccountsPage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>出售账号</AlertDialogTitle>
-            <AlertDialogDescription>
-              确认出售账号 {sellTarget?.serialNumber}
-              ？出售后会解绑邮箱并将邮箱恢复为未绑定状态，此操作不可逆。
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                <CircleDollarSign className="size-4" />
+              </span>
+              <AlertDialogTitle className="text-base font-medium">
+                确认出售账号
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
+              确认出售账号{" "}
+              <span className="font-mono font-medium text-foreground">
+                {sellTarget?.serialNumber}
+              </span>
+              ？出售后会自动解绑关联邮箱并将其恢复为未绑定状态，该操作不可逆。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium">成交价</span>
+            <span className="text-xs font-medium text-foreground">
+              成交价（元）
+            </span>
             <Input
+              className="h-9 bg-background font-mono tabular-nums"
               min={0}
               step="0.01"
               type="number"
@@ -1400,36 +1379,42 @@ export function AccountsPage() {
                 void confirmSellAccount();
               }}
             >
-              {sellActionId !== null ? <Spinner /> : null}
+              {sellActionId !== null ? <Spinner className="size-3.5" /> : null}
               {sellActionId !== null ? "出售中..." : "确认出售"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Create Game Selector Dialog */}
       <Dialog open={gameSelectorOpen} onOpenChange={setGameSelectorOpen}>
-        <DialogContent className="max-w-md rounded-md">
-          <DialogTitle>选择账号游戏</DialogTitle>
-          <DialogDescription>
-            选择要新增的游戏类型，系统会打开对应的账号表单。
+        <DialogContent className="max-w-md rounded-md border-border bg-card">
+          <DialogTitle className="text-base font-medium">
+            选择新建账号的游戏类型
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            选择目标游戏后将打开右侧表单抽屉。
           </DialogDescription>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2">
             <GameCreateLink
               description="使命召唤手游账号"
               href="/accounts/codm/new"
-              icon={<Gamepad2 size={22} />}
+              icon={<Gamepad2 className="size-5" />}
               label="CODM"
               onSelect={() => setGameSelectorOpen(false)}
             />
             <GameCreateLink
               description="三国杀账号"
               href="/accounts/sanguosha/new"
-              icon={<Swords size={22} />}
+              icon={<Swords className="size-5" />}
               label="三国杀"
               onSelect={() => setGameSelectorOpen(false)}
             />
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation AlertDialog */}
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -1438,11 +1423,22 @@ export function AccountsPage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除账号</AlertDialogTitle>
-            <AlertDialogDescription>
-              确认删除账号 {deleteTarget?.serialNumber}？删除后无法恢复。
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-4" />
+              </span>
+              <AlertDialogTitle className="text-base font-medium">
+                删除账号
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
+              确认删除账号{" "}
+              <span className="font-mono font-medium text-foreground">
+                {deleteTarget?.serialNumber}
+              </span>
+              ？删除后数据无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1457,7 +1453,7 @@ export function AccountsPage() {
                 void confirmRemoveAccount();
               }}
             >
-              {deletingId !== null ? <Spinner /> : null}
+              {deletingId !== null ? <Spinner className="size-3.5" /> : null}
               {deletingId !== null ? "删除中..." : "删除账号"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -1480,26 +1476,20 @@ function GameCreateLink({
   label: string;
   onSelect: () => void;
 }) {
-  const isSanguosha = label === "三国杀";
-
   return (
     <Link
-      className="group flex items-center gap-3 rounded-md border border-border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent"
+      className="group flex items-center gap-3 rounded-md border border-border bg-surface-subtle/50 p-3 text-left transition-colors hover:border-brand-border hover:bg-surface-hover"
       href={href}
       scroll={false}
       onClick={onSelect}
     >
-      <span
-        className={
-          isSanguosha
-            ? "grid size-11 shrink-0 place-items-center rounded-md bg-red-600 text-white"
-            : "grid size-11 shrink-0 place-items-center rounded-md bg-orange-500 text-white"
-        }
-      >
+      <span className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-card text-brand-accent transition-colors group-hover:border-brand-border">
         {icon}
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-semibold">{label}</span>
+        <span className="block text-sm font-medium text-foreground">
+          {label}
+        </span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
           {description}
         </span>
@@ -1514,10 +1504,10 @@ function MobileAccountAttributeBadges({ account }: { account: AdminAccount }) {
   }
 
   return (
-    <div className="mt-2 flex flex-wrap gap-1">
+    <div className="mt-1.5 flex flex-wrap gap-1">
       {account.attributeValues.slice(0, 3).map((attribute) => (
         <Badge
-          className="rounded-sm font-normal"
+          className="rounded-sm border-border bg-surface-subtle px-1.5 py-0 text-[11px] font-normal text-muted-foreground"
           key={attribute.key}
           variant="outline"
         >
@@ -1531,7 +1521,7 @@ function MobileAccountAttributeBadges({ account }: { account: AdminAccount }) {
 
 function AccountAttributeBadges({ account }: { account: AdminAccount }) {
   if (account.attributeValues.length === 0) {
-    return <span className="text-muted-foreground">-</span>;
+    return <span className="font-mono text-muted-foreground/60">—</span>;
   }
 
   const visibleAttributes = account.attributeValues.slice(0, 3);
@@ -1545,7 +1535,7 @@ function AccountAttributeBadges({ account }: { account: AdminAccount }) {
       <div className="flex max-w-56 flex-wrap gap-1">
         {visibleAttributes.map((attribute) => (
           <Badge
-            className="max-w-full rounded-sm font-normal"
+            className="max-w-full rounded-sm border-border bg-surface-subtle px-1.5 py-0 text-[11px] font-normal text-foreground"
             key={attribute.key}
             variant="outline"
           >
@@ -1555,7 +1545,10 @@ function AccountAttributeBadges({ account }: { account: AdminAccount }) {
           </Badge>
         ))}
         {hiddenCount > 0 ? (
-          <Badge className="rounded-sm font-normal" variant="secondary">
+          <Badge
+            className="rounded-sm px-1.5 py-0 font-mono text-[11px] font-normal"
+            variant="secondary"
+          >
             +{hiddenCount}
           </Badge>
         ) : null}
@@ -1574,8 +1567,8 @@ function formatAccountAttribute(
 
 function LoadingLine({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
+    <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+      <Spinner className="size-3.5" />
       {label}
     </span>
   );
@@ -1583,17 +1576,16 @@ function LoadingLine({ label }: { label: string }) {
 
 function MobileAccountSkeletons() {
   return Array.from({ length: 4 }).map((_, index) => (
-    <div className="rounded-md border border-border bg-card p-3" key={index}>
+    <div className="p-3" key={index}>
       <div className="flex gap-3">
-        <Skeleton className="size-16 shrink-0" />
+        <Skeleton className="size-14 shrink-0" />
         <div className="min-w-0 flex-1 space-y-2">
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-3 w-28" />
-          <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-3 w-3/5" />
+          <Skeleton className="h-4 w-24" />
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3">
+      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border/70 pt-2.5">
         <Skeleton className="h-8" />
         <Skeleton className="h-8" />
         <Skeleton className="h-8" />
@@ -1608,6 +1600,7 @@ function AccountsPagination({
   onPageSizeChange,
   page,
   pageSize,
+  total,
   totalPages,
 }: {
   loading: boolean;
@@ -1615,6 +1608,7 @@ function AccountsPagination({
   onPageSizeChange: (pageSize: number) => void;
   page: number;
   pageSize: number;
+  total: number;
   totalPages: number;
 }) {
   const safeTotalPages = Math.max(totalPages, 1);
@@ -1623,78 +1617,83 @@ function AccountsPagination({
   const isLastPage = page >= safeTotalPages;
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1 border-t border-border px-4 py-3">
-      <Button
-        aria-label="上一页"
-        className="size-8 p-0"
-        disabled={loading || isFirstPage}
-        size="sm"
-        title="上一页"
-        type="button"
-        variant="ghost"
-        onClick={() => onPageChange(Math.max(page - 1, 1))}
-      >
-        <ChevronLeft size={15} />
-      </Button>
-      {pageItems.map((item, index) =>
-        item === "ellipsis" ? (
-          <span
-            aria-hidden="true"
-            className="flex size-8 items-center justify-center text-muted-foreground"
-            key={`ellipsis-${index}`}
-          >
-            ...
-          </span>
-        ) : (
-          <Button
-            aria-current={item === page ? "page" : undefined}
-            className={
-              item === page
-                ? "size-8 border-primary px-0 text-primary hover:bg-accent hover:text-primary"
-                : "size-8 px-0"
-            }
-            disabled={loading || item === page}
-            key={item}
-            size="sm"
-            type="button"
-            variant={item === page ? "outline" : "ghost"}
-            onClick={() => onPageChange(item)}
-          >
-            {item}
-          </Button>
-        ),
-      )}
-      <Button
-        aria-label="下一页"
-        className="size-8 p-0"
-        disabled={loading || isLastPage}
-        size="sm"
-        title="下一页"
-        type="button"
-        variant="ghost"
-        onClick={() => onPageChange(Math.min(page + 1, safeTotalPages))}
-      >
-        <ChevronRight size={15} />
-      </Button>
-      <Select
-        disabled={loading}
-        value={String(pageSize)}
-        onValueChange={(value) => onPageSizeChange(Number(value))}
-      >
-        <SelectTrigger
-          aria-label="每页账号数量"
-          className="ml-2 h-8 w-24 rounded-md text-xs"
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-subtle/40 px-3 py-2">
+      <div className="font-mono text-xs tabular-nums text-muted-foreground">
+        第 {page} / {safeTotalPages} 页 · 共 {total} 条
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          aria-label="上一页"
+          className="size-7 p-0"
+          disabled={loading || isFirstPage}
+          size="icon-sm"
+          title="上一页"
+          type="button"
+          variant="ghost"
+          onClick={() => onPageChange(Math.max(page - 1, 1))}
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {ACCOUNT_PAGE_SIZE_OPTIONS.map((size) => (
-            <SelectItem key={size} value={String(size)}>
-              {size} 条/页
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <ChevronLeft className="size-3.5" />
+        </Button>
+        {pageItems.map((item, index) =>
+          item === "ellipsis" ? (
+            <span
+              aria-hidden="true"
+              className="flex size-7 items-center justify-center font-mono text-xs text-muted-foreground"
+              key={`ellipsis-${index}`}
+            >
+              ...
+            </span>
+          ) : (
+            <Button
+              aria-current={item === page ? "page" : undefined}
+              className={
+                item === page
+                  ? "size-7 border-brand-border bg-brand-muted px-0 font-mono text-xs tabular-nums text-brand-accent hover:bg-brand-muted"
+                  : "size-7 px-0 font-mono text-xs tabular-nums text-muted-foreground hover:text-foreground"
+              }
+              disabled={loading || item === page}
+              key={item}
+              size="xs"
+              type="button"
+              variant={item === page ? "outline" : "ghost"}
+              onClick={() => onPageChange(item)}
+            >
+              {item}
+            </Button>
+          ),
+        )}
+        <Button
+          aria-label="下一页"
+          className="size-7 p-0"
+          disabled={loading || isLastPage}
+          size="icon-sm"
+          title="下一页"
+          type="button"
+          variant="ghost"
+          onClick={() => onPageChange(Math.min(page + 1, safeTotalPages))}
+        >
+          <ChevronRight className="size-3.5" />
+        </Button>
+        <Select
+          disabled={loading}
+          value={String(pageSize)}
+          onValueChange={(value) => onPageSizeChange(Number(value))}
+        >
+          <SelectTrigger
+            aria-label="每页账号数量"
+            className="ml-1.5 h-7 w-24 rounded-md bg-background font-mono text-xs"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ACCOUNT_PAGE_SIZE_OPTIONS.map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                {size} 条/页
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
     </div>
   );
 }
@@ -1711,8 +1710,24 @@ function getPaginationItems(page: number, totalPages: number) {
   }
 
   if (page >= totalPages - (edgePageCount - 2)) {
-    return [1, "ellipsis", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages] as const;
+    return [
+      1,
+      "ellipsis",
+      totalPages - 4,
+      totalPages - 3,
+      totalPages - 2,
+      totalPages - 1,
+      totalPages,
+    ] as const;
   }
 
-  return [1, "ellipsis", page - 1, page, page + 1, "ellipsis", totalPages] as const;
+  return [
+    1,
+    "ellipsis",
+    page - 1,
+    page,
+    page + 1,
+    "ellipsis",
+    totalPages,
+  ] as const;
 }

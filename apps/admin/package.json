@@ -13,8 +13,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@ant-design/cssinjs": "catalog:",
-    "@ant-design/nextjs-registry": "catalog:",
     "@wuliuqi/auth": "workspace:*",
     "@wuliuqi/domain": "workspace:*",
     "@wuliuqi/rag": "workspace:*",
@@ -24,7 +22,6 @@
     "@wuliuqi/ui": "workspace:*",
     "@wuliuqi/utils": "workspace:*",
     "@wuliuqi/validators": "workspace:*",
-    "antd": "catalog:",
     "cos-js-sdk-v5": "catalog:",
     "lucide-react": "catalog:",
     "next": "catalog:",

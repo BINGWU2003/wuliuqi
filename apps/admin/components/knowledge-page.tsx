@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  KNOWLEDGE_SOURCE_TYPE,
-  KNOWLEDGE_STATUS,
-} from "@wuliuqi/types";
+import { KNOWLEDGE_SOURCE_TYPE, KNOWLEDGE_STATUS } from "@wuliuqi/types";
 import type {
   ApiResponse,
   FaqItem,
@@ -25,20 +22,6 @@ import {
 } from "@wuliuqi/ui/components/alert-dialog";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@wuliuqi/ui/components/dialog";
 import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
@@ -47,6 +30,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wuliuqi/ui/components/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@wuliuqi/ui/components/sheet";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import {
@@ -58,12 +47,15 @@ import {
 import { Textarea } from "@wuliuqi/ui/components/textarea";
 import { preventOutsideDismiss } from "@wuliuqi/ui/lib/modal-interactions";
 import {
+  AlertTriangle,
   BookOpen,
   CircleHelp,
   FolderTree,
   Pencil,
+  Plus,
   RefreshCw,
   Rocket,
+  Save,
   Search,
   Trash2,
   X,
@@ -71,6 +63,13 @@ import {
 import type { FormEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingButton } from "@/components/loading-button";
+import { StudioStatusBadge } from "@/components/status-badge";
+import {
+  CopyableText,
+  StudioEmptyState,
+  StudioPageHeader,
+  StudioSectionPanel,
+} from "@/components/studio-primitives";
 import { errorMessage } from "@/lib/feedback";
 
 type KnowledgeState = {
@@ -169,11 +168,26 @@ function isPendingAction(
   return true;
 }
 
+function getKnowledgeStatusTone(status: string) {
+  if (status === KNOWLEDGE_STATUS.published || status === "indexed") {
+    return "emerald" as const;
+  }
+  if (status === KNOWLEDGE_STATUS.draft || status === "pending") {
+    return "amber" as const;
+  }
+  if (status === "failed" || status === "error") {
+    return "red" as const;
+  }
+  return "neutral" as const;
+}
+
 export function KnowledgePage() {
   const [state, setState] = useState<KnowledgeState>(initialState);
   const [selectedBaseId, setSelectedBaseId] = useState("");
   const [loading, setLoading] = useState(true);
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(
+    null,
+  );
   const pendingActionRef = useRef<PendingAction | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [categoryDeleteTarget, setCategoryDeleteTarget] =
@@ -225,7 +239,9 @@ export function KnowledgePage() {
         requestJson<KnowledgeCategory[]>(
           `/api/knowledge/bases/${baseId}/categories`,
         ),
-        requestJson<KnowledgeArticle[]>(`/api/knowledge/bases/${baseId}/articles`),
+        requestJson<KnowledgeArticle[]>(
+          `/api/knowledge/bases/${baseId}/articles`,
+        ),
         requestJson<FaqItem[]>(`/api/knowledge/bases/${baseId}/faqs`),
       ]);
       setState((current) => ({ ...current, categories, articles, faqs }));
@@ -330,25 +346,31 @@ export function KnowledgePage() {
     return mutate(
       { name: "create-faq" },
       async () => {
-        await requestJson<FaqItem>(`/api/knowledge/bases/${selectedBaseId}/faqs`, {
-          method: "POST",
-          body: JSON.stringify({
-            categoryId: cleanCategoryId(formData.get("categoryId")),
-            question: String(formData.get("question") ?? ""),
-            answer: String(formData.get("answer") ?? ""),
-            aliases: String(formData.get("aliases") ?? ""),
-            status: String(formData.get("status") ?? KNOWLEDGE_STATUS.draft),
-            tags: String(formData.get("tags") ?? ""),
-            sortOrder: Number(formData.get("sortOrder") || 0),
-          }),
-        });
+        await requestJson<FaqItem>(
+          `/api/knowledge/bases/${selectedBaseId}/faqs`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              categoryId: cleanCategoryId(formData.get("categoryId")),
+              question: String(formData.get("question") ?? ""),
+              answer: String(formData.get("answer") ?? ""),
+              aliases: String(formData.get("aliases") ?? ""),
+              status: String(formData.get("status") ?? KNOWLEDGE_STATUS.draft),
+              tags: String(formData.get("tags") ?? ""),
+              sortOrder: Number(formData.get("sortOrder") || 0),
+            }),
+          },
+        );
         await loadBaseChildren(selectedBaseId);
       },
       { failure: "创建 FAQ 失败", success: "FAQ 已创建" },
     );
   }
 
-  async function updateContent(editingContent: EditingContent, formData: FormData) {
+  async function updateContent(
+    editingContent: EditingContent,
+    formData: FormData,
+  ) {
     const typeLabel = contentTypeLabel(editingContent.type);
 
     await mutate(
@@ -378,10 +400,13 @@ export function KnowledgePage() {
     await mutate(
       { name: "publish", sourceId, sourceType },
       async () => {
-        await requestJson<KnowledgeContentItem>(contentUrl(sourceType, sourceId), {
-          method: "PATCH",
-          body: JSON.stringify({ status: KNOWLEDGE_STATUS.published }),
-        });
+        await requestJson<KnowledgeContentItem>(
+          contentUrl(sourceType, sourceId),
+          {
+            method: "PATCH",
+            body: JSON.stringify({ status: KNOWLEDGE_STATUS.published }),
+          },
+        );
         await loadBaseChildren(selectedBaseId);
       },
       { failure: `发布${typeLabel}失败`, success: `${typeLabel}已发布` },
@@ -399,7 +424,10 @@ export function KnowledgePage() {
         });
         await loadBaseChildren(selectedBaseId);
       },
-      { failure: `重建${typeLabel}索引失败`, success: `${typeLabel}索引已重建` },
+      {
+        failure: `重建${typeLabel}索引失败`,
+        success: `${typeLabel}索引已重建`,
+      },
     );
   }
 
@@ -418,9 +446,12 @@ export function KnowledgePage() {
         sourceType: activeTarget.type,
       },
       async () => {
-        await requestJson(contentUrl(activeTarget.type, activeTarget.item.id), {
-          method: "DELETE",
-        });
+        await requestJson(
+          contentUrl(activeTarget.type, activeTarget.item.id),
+          {
+            method: "DELETE",
+          },
+        );
         setDeleteTarget(null);
         await loadBaseChildren(selectedBaseId);
       },
@@ -429,7 +460,11 @@ export function KnowledgePage() {
   }
 
   function requestDeleteCategory(category: KnowledgeCategory) {
-    const counts = categoryBindingCounts(category.id, state.articles, state.faqs);
+    const counts = categoryBindingCounts(
+      category.id,
+      state.articles,
+      state.faqs,
+    );
 
     if (counts.articles > 0 || counts.faqs > 0) {
       toast.error(categoryBindingMessage(counts));
@@ -512,7 +547,12 @@ export function KnowledgePage() {
     ? isPendingAction(pendingAction, "update", editing.type, editing.item.id)
     : false;
   const deletePending = deleteTarget
-    ? isPendingAction(pendingAction, "delete", deleteTarget.type, deleteTarget.item.id)
+    ? isPendingAction(
+        pendingAction,
+        "delete",
+        deleteTarget.type,
+        deleteTarget.item.id,
+      )
     : false;
   const categoryDeletePending = categoryDeleteTarget
     ? isPendingAction(
@@ -529,140 +569,210 @@ export function KnowledgePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal">知识库</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            管理买家帮助中心内容、FAQ 和 RAG 索引。
-          </p>
-        </div>
-        <LoadingButton
-          disabled={isMutating}
-          loading={loading}
-          loadingLabel="刷新中..."
-          variant="outline"
-          onClick={loadBases}
-        >
-          <RefreshCw size={16} />
-          刷新
-        </LoadingButton>
-      </div>
-
-      <Card className="rounded-md shadow-none">
-        <CardHeader>
-          <CardTitle className="text-base">知识库设置</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 lg:grid-cols-[minmax(240px,360px)_1fr]">
-          <div className="space-y-3">
-            <Select value={selectedBaseId} onValueChange={setSelectedBaseId}>
-              <SelectTrigger>
-                <SelectValue placeholder="选择知识库" />
-              </SelectTrigger>
-              <SelectContent>
-                {state.bases.map((base) => (
-                  <SelectItem key={base.id} value={base.id}>
-                    {base.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {selectedBase ? (
-              <div className="rounded-md border border-border bg-muted/40 p-3 text-sm">
-                <div className="font-medium">{selectedBase.name}</div>
-                <div className="mt-1 text-muted-foreground">
-                  /kb/{selectedBase.slug}
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <Badge variant="secondary">{selectedBase.visibility}</Badge>
-                  <Badge variant="secondary">{selectedBase.status}</Badge>
-                </div>
-              </div>
-            ) : null}
-          </div>
-          <form
-            aria-busy={creatingBase}
-            className="grid gap-3 sm:grid-cols-2"
-            onSubmit={(event) => handleCreateSubmit(event, createBase)}
+      <StudioPageHeader
+        actions={
+          <LoadingButton
+            className="h-8 text-xs"
+            disabled={isMutating}
+            loading={loading}
+            loadingLabel="刷新中..."
+            size="sm"
+            variant="outline"
+            onClick={loadBases}
           >
-            <Input name="name" placeholder="知识库名称，如 买家帮助中心" />
-            <Input name="slug" placeholder="路径标识，如 buyer-help" />
-            <Input
-              className="sm:col-span-2"
-              name="description"
-              placeholder="描述"
-            />
-            <LoadingButton
-              className="sm:col-span-2"
-              disabled={isMutating}
-              loading={creatingBase}
-              loadingLabel="新建中..."
-              type="submit"
-            >
-              新建知识库
-            </LoadingButton>
-          </form>
-        </CardContent>
-      </Card>
+            <RefreshCw className="size-3.5" />
+            刷新
+          </LoadingButton>
+        }
+        badge={
+          <span className="inline-flex h-5 items-center rounded-sm border border-border bg-surface-subtle px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {state.bases.length} 个知识库
+          </span>
+        }
+        description="管理买家帮助中心知识库、分类目录、Markdown 文章、FAQ 与 RAG 向量索引"
+        title="知识库"
+      />
+
+      <StudioSectionPanel
+        bodyClassName="grid gap-4 lg:grid-cols-[minmax(260px,360px)_1fr]"
+        description="切换当前工作知识库，或创建新的帮助中心知识库"
+        title="知识库配置"
+      >
+        <div className="space-y-3">
+          <Select value={selectedBaseId} onValueChange={setSelectedBaseId}>
+            <SelectTrigger className="h-8 bg-background text-xs">
+              <SelectValue placeholder="选择知识库" />
+            </SelectTrigger>
+            <SelectContent>
+              {state.bases.map((base) => (
+                <SelectItem key={base.id} value={base.id}>
+                  {base.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedBase ? (
+            <div className="rounded-md border border-border bg-surface-subtle/50 p-3 text-xs">
+              <div className="font-medium text-foreground">
+                {selectedBase.name}
+              </div>
+              <div className="mt-1">
+                <CopyableText
+                  className="text-[11px] text-muted-foreground"
+                  label="路径"
+                  value={`/kb/${selectedBase.slug}`}
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Badge
+                  className="rounded-sm border-border bg-card font-mono text-[11px] font-normal text-muted-foreground"
+                  variant="outline"
+                >
+                  {selectedBase.visibility}
+                </Badge>
+                <StudioStatusBadge
+                  tone={getKnowledgeStatusTone(selectedBase.status)}
+                >
+                  {selectedBase.status}
+                </StudioStatusBadge>
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <form
+          aria-busy={creatingBase}
+          className="grid gap-2.5 sm:grid-cols-2"
+          onSubmit={(event) => handleCreateSubmit(event, createBase)}
+        >
+          <Input
+            className="h-8 bg-background text-xs"
+            name="name"
+            placeholder="知识库名称，如 买家帮助中心"
+          />
+          <Input
+            className="h-8 bg-background font-mono text-xs"
+            name="slug"
+            placeholder="路径标识，如 buyer-help"
+          />
+          <Input
+            className="h-8 bg-background text-xs sm:col-span-2"
+            name="description"
+            placeholder="描述（可选）"
+          />
+          <LoadingButton
+            className="h-8 sm:col-span-2 sm:w-fit"
+            disabled={isMutating}
+            loading={creatingBase}
+            loadingLabel="新建中..."
+            size="sm"
+            type="submit"
+            variant="brand"
+          >
+            <Plus className="size-3.5" />
+            新建知识库
+          </LoadingButton>
+        </form>
+      </StudioSectionPanel>
 
       <Tabs defaultValue="categories">
-        <TabsList className="grid w-full grid-cols-3 sm:w-auto">
-          <TabsTrigger value="categories">
-            <FolderTree size={15} />
+        <TabsList className="grid h-9 w-full grid-cols-3 border border-border bg-surface-subtle p-0.5 sm:inline-grid sm:w-auto">
+          <TabsTrigger className="gap-1.5 text-xs" value="categories">
+            <FolderTree className="size-3.5" />
             分类
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {state.categories.length}
+            </span>
           </TabsTrigger>
-          <TabsTrigger value="articles">
-            <BookOpen size={15} />
+          <TabsTrigger className="gap-1.5 text-xs" value="articles">
+            <BookOpen className="size-3.5" />
             文章
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {state.articles.length}
+            </span>
           </TabsTrigger>
-          <TabsTrigger value="faqs">
-            <CircleHelp size={15} />
+          <TabsTrigger className="gap-1.5 text-xs" value="faqs">
+            <CircleHelp className="size-3.5" />
             FAQ
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {state.faqs.length}
+            </span>
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="categories" className="mt-4">
-          <Card className="rounded-md shadow-none">
-            <CardHeader>
-              <CardTitle className="text-base">分类管理</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-[360px_1fr]">
-              <form
-                aria-busy={creatingCategory}
-                className="space-y-3"
-                onSubmit={(event) => handleCreateSubmit(event, createCategory)}
+        <TabsContent className="mt-3" value="categories">
+          <StudioSectionPanel
+            bodyClassName="grid gap-4 lg:grid-cols-[340px_1fr]"
+            title="分类管理"
+          >
+            <form
+              aria-busy={creatingCategory}
+              className="space-y-2.5 rounded-md border border-border bg-surface-subtle/30 p-3.5"
+              onSubmit={(event) => handleCreateSubmit(event, createCategory)}
+            >
+              <div className="text-xs font-medium text-foreground">
+                新建分类
+              </div>
+              <Input
+                className="h-8 bg-background text-xs"
+                name="name"
+                placeholder="分类名称"
+              />
+              <Input
+                className="h-8 bg-background font-mono text-xs"
+                name="slug"
+                placeholder="路径标识，如 login"
+              />
+              <Input
+                className="h-8 bg-background text-xs"
+                name="description"
+                placeholder="分类描述"
+              />
+              <Input
+                className="h-8 bg-background font-mono text-xs tabular-nums"
+                name="sortOrder"
+                placeholder="排序值"
+                type="number"
+              />
+              <LoadingButton
+                className="h-8 w-full"
+                disabled={isMutating || !selectedBaseId}
+                loading={creatingCategory}
+                loadingLabel="新建中..."
+                size="sm"
+                type="submit"
+                variant="brand"
               >
-                <Input name="name" placeholder="分类名称" />
-                <Input name="slug" placeholder="路径标识，如 login" />
-                <Input name="description" placeholder="分类描述" />
-                <Input name="sortOrder" placeholder="排序值" type="number" />
-                <LoadingButton
-                  disabled={isMutating || !selectedBaseId}
-                  loading={creatingCategory}
-                  loadingLabel="新建中..."
-                  type="submit"
-                >
-                  新建分类
-                </LoadingButton>
-              </form>
-              <div className="grid gap-2">
-                {state.categories.map((category) => (
+                <Plus className="size-3.5" />
+                新建分类
+              </LoadingButton>
+            </form>
+
+            <div className="space-y-2">
+              {state.categories.length === 0 ? (
+                <StudioEmptyState icon={FolderTree} title="暂无分类" />
+              ) : (
+                state.categories.map((category) => (
                   <div
+                    className="rounded-md border border-border bg-background p-3 transition-colors hover:border-border-strong"
                     key={category.id}
-                    className="rounded-md border border-border bg-card p-3"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate font-medium">
+                        <div className="truncate text-[13px] font-medium text-foreground">
                           {category.name}
                         </div>
-                        <div className="mt-1 text-sm text-muted-foreground">
-                          {category.slug} · 排序 {category.sortOrder}
+                        <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+                          <span>{category.slug}</span>
+                          <span>·</span>
+                          <span>排序 {category.sortOrder}</span>
                         </div>
                       </div>
                       <Button
                         aria-label={`删除分类 ${category.name}`}
+                        className="size-7 text-muted-foreground hover:text-destructive"
                         disabled={isMutating}
-                        size="icon"
+                        size="icon-sm"
                         title={`删除分类 ${category.name}`}
                         type="button"
                         variant="ghost"
@@ -674,146 +784,202 @@ export function KnowledgePage() {
                           undefined,
                           category.id,
                         ) ? (
-                          <Spinner />
+                          <Spinner className="size-3.5" />
                         ) : (
-                          <Trash2 size={15} />
+                          <Trash2 className="size-3.5" />
                         )}
                       </Button>
                     </div>
                     {category.description ? (
-                      <p className="mt-2 text-sm text-muted-foreground">
+                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
                         {category.description}
                       </p>
                     ) : null}
                   </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+                ))
+              )}
+            </div>
+          </StudioSectionPanel>
         </TabsContent>
 
-        <TabsContent value="articles" className="mt-4">
-          <Card className="rounded-md shadow-none">
-            <CardHeader>
-              <CardTitle className="text-base">文章管理</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-[420px_1fr]">
-              <form
-                aria-busy={creatingArticle}
-                className="space-y-3"
-                onSubmit={(event) => handleCreateSubmit(event, createArticle)}
-              >
-                <Input name="title" placeholder="文章标题" />
-                <Input name="slug" placeholder="路径标识，如 login-failed" />
-                <CategorySelect categories={state.categories} />
-                <Input name="excerpt" placeholder="摘要" />
-                <Input name="tags" placeholder="标签，用逗号分隔" />
-                <Input name="sortOrder" placeholder="排序值" type="number" />
-                <StatusSelect />
-                <Textarea
-                  className="min-h-56"
-                  name="content"
-                  placeholder="Markdown 内容"
+        <TabsContent className="mt-3" value="articles">
+          <StudioSectionPanel
+            bodyClassName="grid gap-4 lg:grid-cols-[400px_1fr]"
+            title="文章管理"
+          >
+            <form
+              aria-busy={creatingArticle}
+              className="space-y-2.5 rounded-md border border-border bg-surface-subtle/30 p-3.5"
+              onSubmit={(event) => handleCreateSubmit(event, createArticle)}
+            >
+              <div className="text-xs font-medium text-foreground">
+                新建文章
+              </div>
+              <Input
+                className="h-8 bg-background text-xs"
+                name="title"
+                placeholder="文章标题"
+              />
+              <Input
+                className="h-8 bg-background font-mono text-xs"
+                name="slug"
+                placeholder="路径标识，如 login-failed"
+              />
+              <CategorySelect categories={state.categories} />
+              <Input
+                className="h-8 bg-background text-xs"
+                name="excerpt"
+                placeholder="摘要"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  className="h-8 bg-background text-xs"
+                  name="tags"
+                  placeholder="标签（逗号分隔）"
                 />
-                <LoadingButton
-                  disabled={isMutating || !selectedBaseId}
-                  loading={creatingArticle}
-                  loadingLabel="新建中..."
-                  type="submit"
-                >
-                  新建文章
-                </LoadingButton>
-              </form>
-              <div className="space-y-3">
-                <ContentFilterToolbar
-                  categories={state.categories}
-                  filters={articleFilters}
-                  placeholder="搜索标题、摘要或正文"
-                  totalCount={state.articles.length}
-                  visibleCount={filteredArticles.length}
-                  onChange={setArticleFilters}
-                />
-                <ContentList
-                  emptyMessage={
-                    state.articles.length === 0 ? "暂无内容" : "没有匹配内容"
-                  }
-                  items={filteredArticles}
-                  type={KNOWLEDGE_SOURCE_TYPE.article}
-                  onDelete={(type, item) => setDeleteTarget({ type, item })}
-                  onEdit={(type, item) => setEditing({ type, item })}
-                  onPublish={publishContent}
-                  onReindex={reindex}
-                  pendingAction={pendingAction}
+                <Input
+                  className="h-8 bg-background font-mono text-xs tabular-nums"
+                  name="sortOrder"
+                  placeholder="排序值"
+                  type="number"
                 />
               </div>
-            </CardContent>
-          </Card>
+              <StatusSelect />
+              <Textarea
+                className="min-h-52 bg-background font-mono text-xs leading-5"
+                name="content"
+                placeholder="Markdown 正文内容..."
+              />
+              <LoadingButton
+                className="h-8 w-full"
+                disabled={isMutating || !selectedBaseId}
+                loading={creatingArticle}
+                loadingLabel="新建中..."
+                size="sm"
+                type="submit"
+                variant="brand"
+              >
+                <Plus className="size-3.5" />
+                新建文章
+              </LoadingButton>
+            </form>
+
+            <div className="space-y-3">
+              <ContentFilterToolbar
+                categories={state.categories}
+                filters={articleFilters}
+                placeholder="搜索标题、摘要或正文..."
+                totalCount={state.articles.length}
+                visibleCount={filteredArticles.length}
+                onChange={setArticleFilters}
+              />
+              <ContentList
+                emptyMessage={
+                  state.articles.length === 0 ? "暂无文章" : "没有匹配的文章"
+                }
+                items={filteredArticles}
+                pendingAction={pendingAction}
+                type={KNOWLEDGE_SOURCE_TYPE.article}
+                onDelete={(type, item) => setDeleteTarget({ type, item })}
+                onEdit={(type, item) => setEditing({ type, item })}
+                onPublish={publishContent}
+                onReindex={reindex}
+              />
+            </div>
+          </StudioSectionPanel>
         </TabsContent>
 
-        <TabsContent value="faqs" className="mt-4">
-          <Card className="rounded-md shadow-none">
-            <CardHeader>
-              <CardTitle className="text-base">FAQ 管理</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4 lg:grid-cols-[420px_1fr]">
-              <form
-                aria-busy={creatingFaq}
-                className="space-y-3"
-                onSubmit={(event) => handleCreateSubmit(event, createFaq)}
-              >
-                <Input name="question" placeholder="问题" />
-                <CategorySelect categories={state.categories} />
-                <Input name="aliases" placeholder="相似问法，用逗号分隔" />
-                <Input name="tags" placeholder="标签，用逗号分隔" />
-                <Input name="sortOrder" placeholder="排序值" type="number" />
-                <StatusSelect />
-                <Textarea
-                  className="min-h-40"
-                  name="answer"
-                  placeholder="标准答案"
+        <TabsContent className="mt-3" value="faqs">
+          <StudioSectionPanel
+            bodyClassName="grid gap-4 lg:grid-cols-[400px_1fr]"
+            title="FAQ 管理"
+          >
+            <form
+              aria-busy={creatingFaq}
+              className="space-y-2.5 rounded-md border border-border bg-surface-subtle/30 p-3.5"
+              onSubmit={(event) => handleCreateSubmit(event, createFaq)}
+            >
+              <div className="text-xs font-medium text-foreground">
+                新建 FAQ
+              </div>
+              <Input
+                className="h-8 bg-background text-xs"
+                name="question"
+                placeholder="问题"
+              />
+              <CategorySelect categories={state.categories} />
+              <Input
+                className="h-8 bg-background text-xs"
+                name="aliases"
+                placeholder="相似问法，用逗号分隔"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  className="h-8 bg-background text-xs"
+                  name="tags"
+                  placeholder="标签（逗号分隔）"
                 />
-                <LoadingButton
-                  disabled={isMutating || !selectedBaseId}
-                  loading={creatingFaq}
-                  loadingLabel="新建中..."
-                  type="submit"
-                >
-                  新建 FAQ
-                </LoadingButton>
-              </form>
-              <div className="space-y-3">
-                <ContentFilterToolbar
-                  categories={state.categories}
-                  filters={faqFilters}
-                  placeholder="搜索问题或答案"
-                  totalCount={state.faqs.length}
-                  visibleCount={filteredFaqs.length}
-                  onChange={setFaqFilters}
-                />
-                <ContentList
-                  emptyMessage={
-                    state.faqs.length === 0 ? "暂无内容" : "没有匹配内容"
-                  }
-                  items={filteredFaqs}
-                  type={KNOWLEDGE_SOURCE_TYPE.faq}
-                  onDelete={(type, item) => setDeleteTarget({ type, item })}
-                  onEdit={(type, item) => setEditing({ type, item })}
-                  onPublish={publishContent}
-                  onReindex={reindex}
-                  pendingAction={pendingAction}
+                <Input
+                  className="h-8 bg-background font-mono text-xs tabular-nums"
+                  name="sortOrder"
+                  placeholder="排序值"
+                  type="number"
                 />
               </div>
-            </CardContent>
-          </Card>
+              <StatusSelect />
+              <Textarea
+                className="min-h-40 bg-background text-xs leading-5"
+                name="answer"
+                placeholder="标准答案..."
+              />
+              <LoadingButton
+                className="h-8 w-full"
+                disabled={isMutating || !selectedBaseId}
+                loading={creatingFaq}
+                loadingLabel="新建中..."
+                size="sm"
+                type="submit"
+                variant="brand"
+              >
+                <Plus className="size-3.5" />
+                新建 FAQ
+              </LoadingButton>
+            </form>
+
+            <div className="space-y-3">
+              <ContentFilterToolbar
+                categories={state.categories}
+                filters={faqFilters}
+                placeholder="搜索问题或答案..."
+                totalCount={state.faqs.length}
+                visibleCount={filteredFaqs.length}
+                onChange={setFaqFilters}
+              />
+              <ContentList
+                emptyMessage={
+                  state.faqs.length === 0 ? "暂无 FAQ" : "没有匹配的 FAQ"
+                }
+                items={filteredFaqs}
+                pendingAction={pendingAction}
+                type={KNOWLEDGE_SOURCE_TYPE.faq}
+                onDelete={(type, item) => setDeleteTarget({ type, item })}
+                onEdit={(type, item) => setEditing({ type, item })}
+                onPublish={publishContent}
+                onReindex={reindex}
+              />
+            </div>
+          </StudioSectionPanel>
         </TabsContent>
       </Tabs>
-      <KnowledgeEditDialog
+
+      <KnowledgeEditSheet
         categories={state.categories}
         editing={editing}
         saving={editingSaving}
         onClose={() => setEditing(null)}
         onSubmit={updateContent}
       />
+
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -822,10 +988,17 @@ export function KnowledgePage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除{deleteTypeLabel}</AlertDialogTitle>
-            <AlertDialogDescription>
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-4" />
+              </span>
+              <AlertDialogTitle className="text-base font-medium">
+                删除{deleteTypeLabel}
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
               确认删除{deleteTypeLabel}“{deleteTitle}”？删除后无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -839,12 +1012,13 @@ export function KnowledgePage() {
                 void confirmDelete();
               }}
             >
-              {deletePending ? <Spinner /> : null}
+              {deletePending ? <Spinner className="size-3.5" /> : null}
               {deletePending ? "删除中..." : `删除${deleteTypeLabel}`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
       <AlertDialog
         open={Boolean(categoryDeleteTarget)}
         onOpenChange={(open) => {
@@ -853,10 +1027,17 @@ export function KnowledgePage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>删除分类</AlertDialogTitle>
-            <AlertDialogDescription>
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-4" />
+              </span>
+              <AlertDialogTitle className="text-base font-medium">
+                删除分类
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
               确认删除分类“{categoryDeleteTarget?.name ?? ""}”？删除后无法恢复。
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -872,7 +1053,7 @@ export function KnowledgePage() {
                 void confirmDeleteCategory();
               }}
             >
-              {categoryDeletePending ? <Spinner /> : null}
+              {categoryDeletePending ? <Spinner className="size-3.5" /> : null}
               {categoryDeletePending ? "删除中..." : "删除分类"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -952,7 +1133,10 @@ function matchesCategoryFilter(
   return item.categoryId === categoryId;
 }
 
-function containsQuery(fields: Array<string | null | undefined>, query: string) {
+function containsQuery(
+  fields: Array<string | null | undefined>,
+  query: string,
+) {
   const normalizedQuery = normalizeQuery(query);
 
   if (!normalizedQuery) {
@@ -973,7 +1157,10 @@ function filterArticles(
   return articles.filter(
     (article) =>
       matchesCategoryFilter(article, filters.categoryId) &&
-      containsQuery([article.title, article.excerpt, article.content], filters.query),
+      containsQuery(
+        [article.title, article.excerpt, article.content],
+        filters.query,
+      ),
   );
 }
 
@@ -1002,7 +1189,7 @@ function CategorySelect({
 }) {
   return (
     <Select defaultValue={defaultValue} name="categoryId">
-      <SelectTrigger>
+      <SelectTrigger className="h-8 bg-background text-xs">
         <SelectValue placeholder="选择分类，可不选" />
       </SelectTrigger>
       <SelectContent>
@@ -1046,12 +1233,12 @@ function ContentFilterToolbar({
   }
 
   return (
-    <div className="rounded-md border border-border bg-card p-3">
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_180px_auto]">
+    <div className="rounded-md border border-border bg-surface-subtle/40 p-2.5">
+      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_168px_auto]">
         <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-9"
+            className="h-8 bg-background pl-8 text-xs"
             placeholder={placeholder}
             value={filters.query}
             onChange={(event) => updateFilter({ query: event.target.value })}
@@ -1061,7 +1248,7 @@ function ContentFilterToolbar({
           value={filters.categoryId}
           onValueChange={(categoryId) => updateFilter({ categoryId })}
         >
-          <SelectTrigger>
+          <SelectTrigger className="h-8 bg-background text-xs">
             <SelectValue placeholder="全部分类" />
           </SelectTrigger>
           <SelectContent>
@@ -1076,16 +1263,18 @@ function ContentFilterToolbar({
         </Select>
         {hasFilters ? (
           <Button
+            className="h-8 text-xs"
+            size="sm"
             type="button"
             variant="outline"
             onClick={() => onChange(initialContentFilters)}
           >
-            <X size={16} />
-            清空筛选
+            <X className="size-3.5" />
+            清空
           </Button>
         ) : null}
       </div>
-      <div className="mt-2 text-xs text-muted-foreground">
+      <div className="mt-2 font-mono text-[11px] tabular-nums text-muted-foreground">
         显示 {visibleCount} / {totalCount}
       </div>
     </div>
@@ -1099,7 +1288,7 @@ function StatusSelect({
 }) {
   return (
     <Select defaultValue={defaultValue} name="status">
-      <SelectTrigger>
+      <SelectTrigger className="h-8 bg-background text-xs">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -1134,11 +1323,13 @@ function ContentList({
   const isMutating = pendingAction !== null;
 
   return (
-    <div className="grid gap-2">
+    <div className="space-y-2">
       {items.length === 0 ? (
-        <div className="rounded-md border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          {emptyMessage}
-        </div>
+        <StudioEmptyState
+          className="rounded-md border border-dashed border-border"
+          icon={type === KNOWLEDGE_SOURCE_TYPE.article ? BookOpen : CircleHelp}
+          title={emptyMessage}
+        />
       ) : null}
       {items.map((item) => {
         const title = contentTitle(item);
@@ -1155,76 +1346,108 @@ function ContentList({
           type,
           item.id,
         );
-        const deleting = isPendingAction(pendingAction, "delete", type, item.id);
+        const deleting = isPendingAction(
+          pendingAction,
+          "delete",
+          type,
+          item.id,
+        );
 
         return (
           <div
+            className="rounded-md border border-border bg-background p-3 transition-colors hover:border-border-strong"
             key={item.id}
-            className="rounded-md border border-border bg-card p-3"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="truncate font-medium">{title}</div>
-                <div className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                <div className="truncate text-[13px] font-medium text-foreground">
+                  {title}
+                </div>
+                <div className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">
                   {subtitle}
                 </div>
               </div>
-              <div className="flex shrink-0 gap-1">
+              <div className="flex shrink-0 gap-0.5">
                 <Button
                   aria-label={`编辑${typeLabel}`}
+                  className="size-7 text-muted-foreground hover:text-foreground"
                   disabled={isMutating}
-                  size="icon"
+                  size="icon-sm"
                   title={`编辑${typeLabel}`}
                   type="button"
                   variant="ghost"
                   onClick={() => onEdit(type, item)}
                 >
-                  <Pencil size={15} />
+                  <Pencil className="size-3.5" />
                 </Button>
                 {item.status === KNOWLEDGE_STATUS.draft ? (
                   <Button
                     aria-label={`发布${typeLabel}`}
+                    className="size-7 text-muted-foreground hover:text-brand-accent"
                     disabled={isMutating}
-                    size="icon"
+                    size="icon-sm"
                     title={`发布${typeLabel}`}
                     type="button"
                     variant="ghost"
                     onClick={() => onPublish(type, item.id)}
                   >
-                    {publishing ? <Spinner /> : <Rocket size={15} />}
+                    {publishing ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <Rocket className="size-3.5" />
+                    )}
                   </Button>
                 ) : null}
                 <Button
                   aria-label={`重建${typeLabel}索引`}
+                  className="size-7 text-muted-foreground hover:text-foreground"
                   disabled={isMutating}
-                  size="icon"
+                  size="icon-sm"
                   title={`重建${typeLabel}索引`}
                   type="button"
                   variant="ghost"
                   onClick={() => onReindex(type, item.id)}
                 >
-                  {reindexing ? <Spinner /> : <RefreshCw size={15} />}
+                  {reindexing ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <RefreshCw className="size-3.5" />
+                  )}
                 </Button>
                 <Button
                   aria-label={`删除${typeLabel}`}
+                  className="size-7 text-muted-foreground hover:text-destructive"
                   disabled={isMutating}
-                  size="icon"
+                  size="icon-sm"
                   title={`删除${typeLabel}`}
                   type="button"
                   variant="ghost"
                   onClick={() => onDelete(type, item)}
                 >
-                  {deleting ? <Spinner /> : <Trash2 size={15} />}
+                  {deleting ? (
+                    <Spinner className="size-3.5" />
+                  ) : (
+                    <Trash2 className="size-3.5" />
+                  )}
                 </Button>
               </div>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Badge variant="secondary">{item.status}</Badge>
-              <Badge variant="secondary">{item.indexStatus}</Badge>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <StudioStatusBadge tone={getKnowledgeStatusTone(item.status)}>
+                {item.status}
+              </StudioStatusBadge>
+              <StudioStatusBadge
+                tone={getKnowledgeStatusTone(item.indexStatus)}
+              >
+                索引: {item.indexStatus}
+              </StudioStatusBadge>
               {item.indexError ? (
-                <Badge className="max-w-full truncate" variant="secondary">
+                <StudioStatusBadge
+                  className="max-w-full truncate"
+                  tone="red"
+                >
                   {item.indexError}
-                </Badge>
+                </StudioStatusBadge>
               ) : null}
             </div>
           </div>
@@ -1234,7 +1457,7 @@ function ContentList({
   );
 }
 
-function KnowledgeEditDialog({
+function KnowledgeEditSheet({
   categories,
   editing,
   onClose,
@@ -1287,7 +1510,7 @@ function KnowledgeEditDialog({
   }
 
   return (
-    <Dialog
+    <Sheet
       open
       onOpenChange={(open) => {
         if (!open && !submitting) {
@@ -1295,25 +1518,52 @@ function KnowledgeEditDialog({
         }
       }}
     >
-      <DialogContent
-        className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-hidden p-0"
+      <SheetContent
+        className="flex h-[100dvh] w-full max-w-none flex-col gap-0 border-l border-border bg-background p-0 sm:max-w-2xl"
+        side="right"
         onFocusOutside={preventOutsideDismiss}
         onInteractOutside={preventOutsideDismiss}
         onPointerDownOutside={preventOutsideDismiss}
       >
         <form
-          key={`${activeEditing.type}-${activeEditing.item.id}`}
           aria-busy={submitting}
-          className="flex max-h-[calc(100dvh-2rem)] flex-col"
+          className="flex min-h-0 flex-1 flex-col"
+          key={`${activeEditing.type}-${activeEditing.item.id}`}
           onSubmit={handleSubmit}
         >
-          <DialogHeader className="border-b border-border p-4">
-            <DialogTitle>编辑{typeLabel}</DialogTitle>
-            <DialogDescription className="sr-only">
+          <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-4 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2">
+              <SheetTitle className="truncate text-sm font-medium text-foreground">
+                编辑{typeLabel}
+              </SheetTitle>
+              <Badge
+                className="rounded-sm border-border bg-surface-subtle font-mono text-[11px] font-normal text-muted-foreground"
+                variant="outline"
+              >
+                {activeEditing.type}
+              </Badge>
+            </div>
+            <SheetDescription className="sr-only">
               编辑知识库内容。
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid flex-1 gap-3 overflow-y-auto p-4 sm:grid-cols-2">
+            </SheetDescription>
+            <Button
+              aria-label="关闭编辑"
+              className="size-8 text-muted-foreground hover:text-foreground"
+              disabled={submitting}
+              size="icon-sm"
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                if (!submitting) {
+                  onClose();
+                }
+              }}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+
+          <div className="studio-scrollbar grid flex-1 content-start gap-3 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
             {activeEditing.type === KNOWLEDGE_SOURCE_TYPE.article ? (
               <ArticleEditFields
                 article={activeEditing.item as KnowledgeArticle}
@@ -1321,14 +1571,16 @@ function KnowledgeEditDialog({
               />
             ) : (
               <FaqEditFields
-                faq={activeEditing.item as FaqItem}
                 categories={categories}
+                faq={activeEditing.item as FaqItem}
               />
             )}
           </div>
-          <DialogFooter className="border-t border-border p-4">
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-sidebar px-4 py-3 sm:px-5">
             <Button
               disabled={submitting}
+              size="sm"
               title="取消编辑"
               type="button"
               variant="outline"
@@ -1343,15 +1595,18 @@ function KnowledgeEditDialog({
             <LoadingButton
               loading={submitting}
               loadingLabel="保存中..."
+              size="sm"
               title="保存编辑"
               type="submit"
+              variant="brand"
             >
-              保存
+              <Save className="size-3.5" />
+              保存更改
             </LoadingButton>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -1364,39 +1619,74 @@ function ArticleEditFields({
 }) {
   return (
     <>
-      <Input defaultValue={article.title} name="title" placeholder="文章标题" />
-      <Input
-        defaultValue={article.slug}
-        name="slug"
-        placeholder="路径标识，如 login-failed"
-      />
-      <CategorySelect
-        categories={categories}
-        defaultValue={article.categoryId ?? "__none"}
-      />
-      <Input
-        defaultValue={article.excerpt ?? ""}
-        name="excerpt"
-        placeholder="摘要"
-      />
-      <Input
-        defaultValue={article.tags.join(", ")}
-        name="tags"
-        placeholder="标签，用逗号分隔"
-      />
-      <Input
-        defaultValue={article.sortOrder}
-        name="sortOrder"
-        placeholder="排序值"
-        type="number"
-      />
-      <StatusSelect defaultValue={article.status} />
-      <Textarea
-        className="min-h-64 sm:col-span-2"
-        defaultValue={article.content}
-        name="content"
-        placeholder="Markdown 内容"
-      />
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">文章标题</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={article.title}
+          name="title"
+          placeholder="文章标题"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">路径标识</span>
+        <Input
+          className="h-8 bg-card font-mono text-xs"
+          defaultValue={article.slug}
+          name="slug"
+          placeholder="路径标识，如 login-failed"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">所属分类</span>
+        <CategorySelect
+          categories={categories}
+          defaultValue={article.categoryId ?? "__none"}
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">摘要</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={article.excerpt ?? ""}
+          name="excerpt"
+          placeholder="摘要"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">标签</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={article.tags.join(", ")}
+          name="tags"
+          placeholder="标签，用逗号分隔"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">排序值</span>
+        <Input
+          className="h-8 bg-card font-mono text-xs tabular-nums"
+          defaultValue={article.sortOrder}
+          name="sortOrder"
+          placeholder="排序值"
+          type="number"
+        />
+      </label>
+      <label className="block space-y-1.5 sm:col-span-2">
+        <span className="text-xs font-medium text-foreground">发布状态</span>
+        <StatusSelect defaultValue={article.status} />
+      </label>
+      <label className="block space-y-1.5 sm:col-span-2">
+        <span className="text-xs font-medium text-foreground">
+          Markdown 正文
+        </span>
+        <Textarea
+          className="min-h-72 bg-card font-mono text-xs leading-5"
+          defaultValue={article.content}
+          name="content"
+          placeholder="Markdown 内容"
+        />
+      </label>
     </>
   );
 }
@@ -1410,39 +1700,63 @@ function FaqEditFields({
 }) {
   return (
     <>
-      <Input
-        className="sm:col-span-2"
-        defaultValue={faq.question}
-        name="question"
-        placeholder="问题"
-      />
-      <CategorySelect
-        categories={categories}
-        defaultValue={faq.categoryId ?? "__none"}
-      />
-      <StatusSelect defaultValue={faq.status} />
-      <Input
-        defaultValue={faq.aliases.join(", ")}
-        name="aliases"
-        placeholder="相似问法，用逗号分隔"
-      />
-      <Input
-        defaultValue={faq.tags.join(", ")}
-        name="tags"
-        placeholder="标签，用逗号分隔"
-      />
-      <Input
-        defaultValue={faq.sortOrder}
-        name="sortOrder"
-        placeholder="排序值"
-        type="number"
-      />
-      <Textarea
-        className="min-h-48 sm:col-span-2"
-        defaultValue={faq.answer}
-        name="answer"
-        placeholder="标准答案"
-      />
+      <label className="block space-y-1.5 sm:col-span-2">
+        <span className="text-xs font-medium text-foreground">问题</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={faq.question}
+          name="question"
+          placeholder="问题"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">所属分类</span>
+        <CategorySelect
+          categories={categories}
+          defaultValue={faq.categoryId ?? "__none"}
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">发布状态</span>
+        <StatusSelect defaultValue={faq.status} />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">相似问法</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={faq.aliases.join(", ")}
+          name="aliases"
+          placeholder="相似问法，用逗号分隔"
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className="text-xs font-medium text-foreground">标签</span>
+        <Input
+          className="h-8 bg-card text-xs"
+          defaultValue={faq.tags.join(", ")}
+          name="tags"
+          placeholder="标签，用逗号分隔"
+        />
+      </label>
+      <label className="block space-y-1.5 sm:col-span-2">
+        <span className="text-xs font-medium text-foreground">排序值</span>
+        <Input
+          className="h-8 bg-card font-mono text-xs tabular-nums"
+          defaultValue={faq.sortOrder}
+          name="sortOrder"
+          placeholder="排序值"
+          type="number"
+        />
+      </label>
+      <label className="block space-y-1.5 sm:col-span-2">
+        <span className="text-xs font-medium text-foreground">标准答案</span>
+        <Textarea
+          className="min-h-56 bg-card text-xs leading-5"
+          defaultValue={faq.answer}
+          name="answer"
+          placeholder="标准答案"
+        />
+      </label>
     </>
   );
 }

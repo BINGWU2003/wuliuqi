@@ -10,6 +10,8 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200",
+        brand:
+          "border border-[var(--brand-border,#24b47e)] bg-[var(--brand,#3ecf8e)] text-[var(--brand-foreground,#171717)] hover:bg-[var(--brand-hover,#24b47e)] focus-visible:ring-[var(--brand,#3ecf8e)]/40",
         destructive:
           "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/30",
         outline:
@@ -22,8 +24,10 @@ const buttonVariants = cva(
       size: {
         default: "h-9 px-4 py-2",
         sm: "h-8 rounded-md px-3 text-xs",
+        xs: "h-7 rounded-md px-2.5 text-xs",
         lg: "h-10 rounded-md px-6",
         icon: "size-9",
+        "icon-sm": "size-8",
       },
     },
     defaultVariants: {

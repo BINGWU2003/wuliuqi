@@ -13,12 +13,6 @@ import {
 } from "@wuliuqi/ui/components/alert-dialog";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
 import { Input } from "@wuliuqi/ui/components/input";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
@@ -31,8 +25,15 @@ import {
   TableHeader,
   TableRow,
 } from "@wuliuqi/ui/components/table";
-import { Plus, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertTriangle, Hash, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { LoadingButton } from "@/components/loading-button";
+import {
+  CopyableText,
+  StudioEmptyState,
+  StudioPageHeader,
+  StudioSectionPanel,
+} from "@/components/studio-primitives";
 import {
   createSequenceCounter,
   fetchSequenceCounters,
@@ -41,7 +42,6 @@ import {
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { formatDate } from "@/lib/format";
-import { LoadingButton } from "@/components/loading-button";
 
 type CounterConfirmTarget =
   | { type: "next"; counterName: string }
@@ -146,295 +146,340 @@ export function SequenceCountersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-normal">序号计数器</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            用于账号序列号等自增业务编号
-          </p>
-        </div>
-        <LoadingButton
-          className="w-full sm:w-auto"
-          type="button"
-          variant="outline"
-          loading={loading}
-          loadingLabel="刷新中..."
-          onClick={loadCounters}
+      <StudioPageHeader
+        actions={
+          <LoadingButton
+            className="h-8 text-xs"
+            loading={loading}
+            loadingLabel="刷新中..."
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={loadCounters}
+          >
+            <RefreshCw className="size-3.5" />
+            刷新
+          </LoadingButton>
+        }
+        badge={
+          <span className="inline-flex h-5 items-center rounded-sm border border-border bg-surface-subtle px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {counters.length} 项
+          </span>
+        }
+        description="用于账号序列号等自增业务编号的查看、推进与重置"
+        title="序号计数器"
+      />
+
+      <StudioSectionPanel
+        description="注册新的业务计数器名称并设置初始值"
+        title="新建计数器"
+      >
+        <form
+          className="grid gap-2.5 sm:grid-cols-[1fr_180px_auto]"
+          onSubmit={createCounter}
         >
-          <RefreshCw size={16} />
-          刷新
-        </LoadingButton>
-      </div>
-
-      <Card className="rounded-md shadow-none">
-        <CardHeader className="border-b border-border">
-          <CardTitle className="text-base">新建计数器</CardTitle>
-        </CardHeader>
-        <CardContent className="pt-4">
-          <form
-            className="grid gap-3 sm:grid-cols-[1fr_180px_auto]"
-            onSubmit={createCounter}
+          <Input
+            className="h-8 bg-background font-mono text-xs"
+            disabled={isMutating}
+            placeholder="计数器名称（如 CODM_ACCOUNT）"
+            required
+            value={counterName}
+            onChange={(event) => setCounterName(event.target.value)}
+          />
+          <Input
+            aria-label="初始值"
+            className="h-8 bg-background font-mono text-xs tabular-nums"
+            disabled={isMutating}
+            min={0}
+            type="number"
+            value={currentValue}
+            onChange={(event) => setCurrentValue(Number(event.target.value))}
+          />
+          <Button
+            className="h-8"
+            disabled={isMutating}
+            size="sm"
+            type="submit"
+            variant="brand"
           >
-            <Input
-              disabled={isMutating}
-              required
-              placeholder="计数器名称"
-              value={counterName}
-              onChange={(event) => setCounterName(event.target.value)}
-            />
-            <Input
-              disabled={isMutating}
-              min={0}
-              type="number"
-              value={currentValue}
-              onChange={(event) => setCurrentValue(Number(event.target.value))}
-            />
-            <Button
-              className="w-full sm:w-auto"
-              disabled={isMutating}
-              type="submit"
-            >
-              {creating ? <Spinner /> : <Plus size={16} />}
-              创建
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+            {creating ? (
+              <Spinner className="size-3.5" />
+            ) : (
+              <Plus className="size-3.5" />
+            )}
+            创建计数器
+          </Button>
+        </form>
+      </StudioSectionPanel>
 
-      <div className="grid gap-3 sm:hidden">
-        {isInitialLoading ? <MobileCounterSkeletons /> : null}
-        {counters.map((counter) => (
-          <div
-            className="rounded-md border border-border bg-card p-3"
-            key={counter.id}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="break-all font-medium">
-                  {counter.displayName ?? counter.counterName}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <Badge className="rounded-sm" variant="secondary">
-                    {counter.gameLabel ?? "自定义"}
-                  </Badge>
-                  <Badge className="rounded-sm" variant="secondary">
-                    {counter.purpose ?? "自定义"}
-                  </Badge>
-                </div>
-                <div className="mt-1 break-all text-xs text-muted-foreground">
-                  {counter.counterName}
-                </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  更新 {formatDate(counter.updatedAt)}
-                </div>
-              </div>
-              <div className="shrink-0 rounded-md bg-muted px-2 py-1 font-mono text-sm font-semibold">
-                {counter.currentValue}
-              </div>
-            </div>
-            <div className="mt-3 grid gap-2 border-t border-border pt-3">
-              <Input
-                disabled={isMutating}
-                min={0}
-                type="number"
-                value={resetValues[counter.counterName] ?? 0}
-                onChange={(event) =>
-                  setResetValues((current) => ({
-                    ...current,
-                    [counter.counterName]: Number(event.target.value),
-                  }))
-                }
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  aria-label={`重置计数器 ${counter.counterName}`}
-                  disabled={isMutating}
-                  size="sm"
-                  title={`重置计数器 ${counter.counterName}`}
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    setConfirmTarget({
-                      counterName: counter.counterName,
-                      type: "reset",
-                      value: resetValues[counter.counterName] ?? 0,
-                    })
-                  }
-                >
-                  {isPendingCounterAction(
-                    pendingAction,
-                    "reset",
-                    counter.counterName,
-                  ) ? (
-                    <Spinner />
-                  ) : (
-                    <RotateCcw size={15} />
-                  )}
-                  重置
-                </Button>
-                <Button
-                  aria-label={`获取 ${counter.counterName} 的下一个值`}
-                  disabled={isMutating}
-                  size="sm"
-                  title={`获取 ${counter.counterName} 的下一个值`}
-                  type="button"
-                  onClick={() =>
-                    setConfirmTarget({
-                      counterName: counter.counterName,
-                      type: "next",
-                    })
-                  }
-                >
-                  {isPendingCounterAction(
-                    pendingAction,
-                    "next",
-                    counter.counterName,
-                  ) ? (
-                    <Spinner />
-                  ) : null}
-                  下一个
-                </Button>
-              </div>
-            </div>
-          </div>
-        ))}
-        {!loading && counters.length === 0 ? (
-          <div className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-            暂无计数器
-          </div>
-        ) : null}
-        {loading && counters.length > 0 ? (
-          <div className="rounded-md border border-border bg-card px-4 py-3">
-            <LoadingLine label="正在刷新" />
-          </div>
-        ) : null}
-      </div>
-
-      <Card className="hidden rounded-md shadow-none sm:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>名称</TableHead>
-              <TableHead>游戏</TableHead>
-              <TableHead>用途</TableHead>
-              <TableHead>当前值</TableHead>
-              <TableHead>更新</TableHead>
-              <TableHead className="text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {isInitialLoading ? <CounterTableSkeletonRows /> : null}
-            {counters.map((counter) => (
-              <TableRow key={counter.id}>
-                <TableCell>
-                  <div className="font-medium">
+      <div className="overflow-hidden rounded-md border border-border bg-card">
+        {/* Mobile List */}
+        <div className="divide-y divide-border sm:hidden">
+          {isInitialLoading ? <MobileCounterSkeletons /> : null}
+          {counters.map((counter) => (
+            <div className="p-3" key={counter.id}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="break-all text-sm font-medium text-foreground">
                     {counter.displayName ?? counter.counterName}
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {counter.counterName}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <Badge className="rounded-sm" variant="secondary">
-                    {counter.gameLabel ?? "自定义"}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <Badge className="rounded-sm" variant="secondary">
-                    {counter.purpose ?? "自定义"}
-                  </Badge>
-                </TableCell>
-                <TableCell className="font-mono">
-                  {counter.currentValue}
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {formatDate(counter.updatedAt)}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-2">
-                    <Input
-                      className="h-8 w-24"
-                      disabled={isMutating}
-                      min={0}
-                      type="number"
-                      value={resetValues[counter.counterName] ?? 0}
-                      onChange={(event) =>
-                        setResetValues((current) => ({
-                          ...current,
-                          [counter.counterName]: Number(event.target.value),
-                        }))
-                      }
-                    />
-                    <Button
-                      aria-label={`重置计数器 ${counter.counterName}`}
-                      disabled={isMutating}
-                      size="sm"
-                      title={`重置计数器 ${counter.counterName}`}
-                      type="button"
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      className="rounded-sm border-border bg-surface-subtle text-[11px] font-normal text-muted-foreground"
                       variant="outline"
-                      onClick={() =>
-                        setConfirmTarget({
-                          counterName: counter.counterName,
-                          type: "reset",
-                          value: resetValues[counter.counterName] ?? 0,
-                        })
-                      }
                     >
-                      {isPendingCounterAction(
-                        pendingAction,
-                        "reset",
-                        counter.counterName,
-                      ) ? (
-                        <Spinner />
-                      ) : (
-                        <RotateCcw size={15} />
-                      )}
-                      重置
-                    </Button>
-                    <Button
-                      aria-label={`获取 ${counter.counterName} 的下一个值`}
-                      disabled={isMutating}
-                      size="sm"
-                      title={`获取 ${counter.counterName} 的下一个值`}
-                      type="button"
-                      onClick={() =>
-                        setConfirmTarget({
-                          counterName: counter.counterName,
-                          type: "next",
-                        })
-                      }
+                      {counter.gameLabel ?? "自定义"}
+                    </Badge>
+                    <Badge
+                      className="rounded-sm border-border bg-surface-subtle text-[11px] font-normal text-muted-foreground"
+                      variant="outline"
                     >
-                      {isPendingCounterAction(
-                        pendingAction,
-                        "next",
-                        counter.counterName,
-                      ) ? (
-                        <Spinner />
-                      ) : null}
-                      下一个
-                    </Button>
+                      {counter.purpose ?? "自定义"}
+                    </Badge>
                   </div>
-                </TableCell>
+                  <div className="mt-1">
+                    <CopyableText
+                      className="text-[11px] text-muted-foreground"
+                      label="计数器名"
+                      value={counter.counterName}
+                    />
+                  </div>
+                  <div className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    更新 {formatDate(counter.updatedAt)}
+                  </div>
+                </div>
+                <div className="shrink-0 rounded-sm border border-border bg-surface-subtle px-2 py-1 font-mono text-sm font-medium tabular-nums text-brand-accent">
+                  {counter.currentValue}
+                </div>
+              </div>
+              <div className="mt-3 grid gap-2 border-t border-border/70 pt-2.5">
+                <Input
+                  className="h-8 bg-background font-mono text-xs tabular-nums"
+                  disabled={isMutating}
+                  min={0}
+                  type="number"
+                  value={resetValues[counter.counterName] ?? 0}
+                  onChange={(event) =>
+                    setResetValues((current) => ({
+                      ...current,
+                      [counter.counterName]: Number(event.target.value),
+                    }))
+                  }
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Button
+                    aria-label={`重置计数器 ${counter.counterName}`}
+                    disabled={isMutating}
+                    size="sm"
+                    title={`重置计数器 ${counter.counterName}`}
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setConfirmTarget({
+                        counterName: counter.counterName,
+                        type: "reset",
+                        value: resetValues[counter.counterName] ?? 0,
+                      })
+                    }
+                  >
+                    {isPendingCounterAction(
+                      pendingAction,
+                      "reset",
+                      counter.counterName,
+                    ) ? (
+                      <Spinner className="size-3.5" />
+                    ) : (
+                      <RotateCcw className="size-3.5" />
+                    )}
+                    重置
+                  </Button>
+                  <Button
+                    aria-label={`获取 ${counter.counterName} 的下一个值`}
+                    disabled={isMutating}
+                    size="sm"
+                    title={`获取 ${counter.counterName} 的下一个值`}
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      setConfirmTarget({
+                        counterName: counter.counterName,
+                        type: "next",
+                      })
+                    }
+                  >
+                    {isPendingCounterAction(
+                      pendingAction,
+                      "next",
+                      counter.counterName,
+                    ) ? (
+                      <Spinner className="size-3.5" />
+                    ) : null}
+                    下一个
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ))}
+          {!loading && counters.length === 0 ? (
+            <StudioEmptyState icon={Hash} title="暂无计数器" />
+          ) : null}
+          {loading && counters.length > 0 ? (
+            <div className="px-4 py-3">
+              <LoadingLine label="正在刷新" />
+            </div>
+          ) : null}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden sm:block">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-surface-subtle hover:bg-surface-subtle">
+                <TableHead className="h-9 text-[11px] font-medium normal-case">
+                  名称
+                </TableHead>
+                <TableHead className="h-9 text-[11px] font-medium normal-case">
+                  游戏
+                </TableHead>
+                <TableHead className="h-9 text-[11px] font-medium normal-case">
+                  用途
+                </TableHead>
+                <TableHead className="h-9 text-right text-[11px] font-medium normal-case">
+                  当前值
+                </TableHead>
+                <TableHead className="h-9 text-[11px] font-medium normal-case">
+                  更新时间
+                </TableHead>
+                <TableHead className="h-9 text-right text-[11px] font-medium normal-case">
+                  操作
+                </TableHead>
               </TableRow>
-            ))}
-            {!loading && counters.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  className="py-10 text-center text-muted-foreground"
-                  colSpan={6}
+            </TableHeader>
+            <TableBody>
+              {isInitialLoading ? <CounterTableSkeletonRows /> : null}
+              {counters.map((counter) => (
+                <TableRow
+                  className="hover:bg-surface-hover/70"
+                  key={counter.id}
                 >
-                  暂无计数器
-                </TableCell>
-              </TableRow>
-            ) : null}
-          </TableBody>
-        </Table>
-        {loading && counters.length > 0 ? (
-          <div className="border-t border-border px-4 py-3">
-            <LoadingLine label="正在刷新" />
-          </div>
-        ) : null}
-      </Card>
+                  <TableCell className="py-2">
+                    <div className="text-[13px] font-medium text-foreground">
+                      {counter.displayName ?? counter.counterName}
+                    </div>
+                    <CopyableText
+                      className="mt-0.5 text-[11px] text-muted-foreground"
+                      label="计数器名"
+                      value={counter.counterName}
+                    />
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <Badge
+                      className="rounded-sm border-border bg-surface-subtle text-[11px] font-normal text-muted-foreground"
+                      variant="outline"
+                    >
+                      {counter.gameLabel ?? "自定义"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <Badge
+                      className="rounded-sm border-border bg-surface-subtle text-[11px] font-normal text-muted-foreground"
+                      variant="outline"
+                    >
+                      {counter.purpose ?? "自定义"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="py-2 text-right font-mono text-sm font-medium tabular-nums text-brand-accent">
+                    {counter.currentValue}
+                  </TableCell>
+                  <TableCell className="py-2 font-mono text-xs tabular-nums text-muted-foreground">
+                    {formatDate(counter.updatedAt)}
+                  </TableCell>
+                  <TableCell className="py-2">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Input
+                        aria-label={`设置 ${counter.counterName} 重置值`}
+                        className="h-7 w-24 bg-background font-mono text-xs tabular-nums"
+                        disabled={isMutating}
+                        min={0}
+                        type="number"
+                        value={resetValues[counter.counterName] ?? 0}
+                        onChange={(event) =>
+                          setResetValues((current) => ({
+                            ...current,
+                            [counter.counterName]: Number(event.target.value),
+                          }))
+                        }
+                      />
+                      <Button
+                        aria-label={`重置计数器 ${counter.counterName}`}
+                        disabled={isMutating}
+                        size="xs"
+                        title={`重置计数器 ${counter.counterName}`}
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          setConfirmTarget({
+                            counterName: counter.counterName,
+                            type: "reset",
+                            value: resetValues[counter.counterName] ?? 0,
+                          })
+                        }
+                      >
+                        {isPendingCounterAction(
+                          pendingAction,
+                          "reset",
+                          counter.counterName,
+                        ) ? (
+                          <Spinner className="size-3" />
+                        ) : (
+                          <RotateCcw className="size-3" />
+                        )}
+                        重置
+                      </Button>
+                      <Button
+                        aria-label={`获取 ${counter.counterName} 的下一个值`}
+                        disabled={isMutating}
+                        size="xs"
+                        title={`获取 ${counter.counterName} 的下一个值`}
+                        type="button"
+                        variant="secondary"
+                        onClick={() =>
+                          setConfirmTarget({
+                            counterName: counter.counterName,
+                            type: "next",
+                          })
+                        }
+                      >
+                        {isPendingCounterAction(
+                          pendingAction,
+                          "next",
+                          counter.counterName,
+                        ) ? (
+                          <Spinner className="size-3" />
+                        ) : null}
+                        下一个
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!loading && counters.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={6}>
+                    <StudioEmptyState icon={Hash} title="暂无计数器" />
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+          {loading && counters.length > 0 ? (
+            <div className="border-t border-border bg-surface-subtle/40 px-4 py-2">
+              <LoadingLine label="正在刷新" />
+            </div>
+          ) : null}
+        </div>
+      </div>
+
       <AlertDialog
         open={Boolean(confirmTarget)}
         onOpenChange={(open) => {
@@ -443,32 +488,42 @@ export function SequenceCountersPage() {
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="border-border bg-card">
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmTarget?.type === "reset" ? "重置计数器" : "获取下一个值"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
+            <div className="flex items-center gap-2.5">
+              {confirmTarget?.type === "reset" ? (
+                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+                  <AlertTriangle className="size-4" />
+                </span>
+              ) : null}
+              <AlertDialogTitle className="text-base font-medium">
+                {confirmTarget?.type === "reset" ? "重置计数器" : "推进计数器"}
+              </AlertDialogTitle>
+            </div>
+            <AlertDialogDescription className="text-xs leading-5">
               {confirmDescription}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={confirmPending}>
-              取消
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={confirmPending}>取消</AlertDialogCancel>
             <AlertDialogAction
+              className={
+                confirmTarget?.type === "reset"
+                  ? "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/30"
+                  : undefined
+              }
               disabled={confirmPending}
               onClick={(event) => {
                 event.preventDefault();
                 void confirmCounterAction();
               }}
             >
-              {confirmPending ? <Spinner /> : null}
+              {confirmPending ? <Spinner className="size-3.5" /> : null}
               {confirmPending
                 ? confirmTarget?.type === "reset"
                   ? "重置中..."
-                  : "获取中..."
-                : "确认"}
+                  : "处理中..."
+                : "确认执行"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -489,8 +544,8 @@ function isPendingCounterAction(
 
 function LoadingLine({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
+    <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+      <Spinner className="size-3.5" />
       {label}
     </span>
   );
@@ -498,7 +553,7 @@ function LoadingLine({ label }: { label: string }) {
 
 function MobileCounterSkeletons() {
   return Array.from({ length: 3 }).map((_, index) => (
-    <div className="rounded-md border border-border bg-card p-3" key={index}>
+    <div className="p-3" key={index}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-2">
           <Skeleton className="h-4 w-4/5" />
@@ -506,8 +561,8 @@ function MobileCounterSkeletons() {
         </div>
         <Skeleton className="h-7 w-16" />
       </div>
-      <div className="mt-3 grid gap-2 border-t border-border pt-3">
-        <Skeleton className="h-9" />
+      <div className="mt-3 grid gap-2 border-t border-border/70 pt-2.5">
+        <Skeleton className="h-8" />
         <div className="grid grid-cols-2 gap-2">
           <Skeleton className="h-8" />
           <Skeleton className="h-8" />
@@ -520,26 +575,26 @@ function MobileCounterSkeletons() {
 function CounterTableSkeletonRows() {
   return Array.from({ length: 5 }).map((_, index) => (
     <TableRow key={index}>
-      <TableCell>
+      <TableCell className="py-2.5">
         <Skeleton className="h-4 w-48" />
       </TableCell>
-      <TableCell>
+      <TableCell className="py-2.5">
         <Skeleton className="h-5 w-16" />
       </TableCell>
-      <TableCell>
+      <TableCell className="py-2.5">
         <Skeleton className="h-5 w-16" />
       </TableCell>
-      <TableCell>
-        <Skeleton className="h-4 w-16" />
+      <TableCell className="py-2.5">
+        <Skeleton className="ml-auto h-4 w-12" />
       </TableCell>
-      <TableCell>
+      <TableCell className="py-2.5">
         <Skeleton className="h-4 w-24" />
       </TableCell>
-      <TableCell>
-        <div className="flex justify-end gap-2">
-          <Skeleton className="h-8 w-24" />
-          <Skeleton className="h-8 w-16" />
-          <Skeleton className="h-8 w-16" />
+      <TableCell className="py-2.5">
+        <div className="flex justify-end gap-1.5">
+          <Skeleton className="h-7 w-24" />
+          <Skeleton className="h-7 w-14" />
+          <Skeleton className="h-7 w-14" />
         </div>
       </TableCell>
     </TableRow>

@@ -1,92 +1,50 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@wuliuqi/ui/components/card";
-import {
-  BarChart3,
-  ChevronRight,
-  GalleryHorizontalEnd,
-  Hash,
-  Library,
-  MousePointerClick,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-
-const systemMenuItems = [
-  {
-    href: "/statistics",
-    title: "业务统计",
-    description: "查看账号库存、销售金额和重点运营列表。",
-    icon: BarChart3,
-  },
-  {
-    href: "/traffic-statistics",
-    title: "流量统计",
-    description: "查看商城账号详情的访客、浏览和闲鱼点击数据。",
-    icon: MousePointerClick,
-  },
-  {
-    href: "/carousels/home_ads",
-    title: "首页轮播",
-    description: "维护商城首页广告轮播图片、排序和跳转链接。",
-    icon: GalleryHorizontalEnd,
-  },
-  {
-    href: "/sequence-counters",
-    title: "序号计数器",
-    description: "查看、推进或重置账号等业务序号的当前值。",
-    icon: Hash,
-  },
-  {
-    href: "/knowledge",
-    title: "知识库",
-    description: "维护帮助中心知识库、分类、文章、FAQ 和索引。",
-    icon: Library,
-  },
-];
+import { STUDIO_NAV_GROUPS } from "@/components/studio-nav";
+import { StudioPageHeader } from "@/components/studio-primitives";
 
 export default function SystemPage() {
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-normal">系统</h1>
-        <p className="text-sm text-muted-foreground">
-          管理全局配置和基础运营工具。
-        </p>
-      </div>
+      <StudioPageHeader
+        description="快速访问所有核心运营、数据分析与基础配置模块（也可随时按 ⌘K 唤起命令面板跳转）"
+        title="系统总览"
+      />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {systemMenuItems.map((item) => {
-          const Icon = item.icon;
+      <div className="space-y-5">
+        {STUDIO_NAV_GROUPS.map((group) => (
+          <section className="space-y-2.5" key={group.id}>
+            <h2 className="text-xs font-medium tracking-wide text-muted-foreground">
+              {group.label}
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {group.items.map((item) => {
+                const Icon = item.icon;
 
-          return (
-            <Card
-              className="overflow-hidden transition-colors hover:border-primary/40"
-              key={item.href}
-            >
-              <Link
-                className="flex h-full items-center gap-4 p-4 outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                href={item.href}
-              >
-                <span className="grid size-11 shrink-0 place-items-center rounded-md bg-accent text-foreground">
-                  <Icon size={22} />
-                </span>
-                <CardHeader className="min-w-0 flex-1 p-0">
-                  <CardTitle className="text-base">{item.title}</CardTitle>
-                  <CardDescription className="mt-1 leading-6">
-                    {item.description}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="shrink-0 p-0">
-                  <ChevronRight className="text-muted-foreground" size={18} />
-                </CardContent>
-              </Link>
-            </Card>
-          );
-        })}
+                return (
+                  <Link
+                    className="group flex items-center gap-3.5 rounded-md border border-border bg-card p-3.5 transition-colors outline-none hover:border-brand-border hover:bg-surface-hover/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    href={item.href}
+                    key={item.href}
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-md border border-border bg-surface-subtle text-muted-foreground transition-colors group-hover:border-brand-border group-hover:text-brand-accent">
+                      <Icon className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-foreground">
+                        {item.label}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                        {item.description}
+                      </p>
+                    </div>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       </div>
     </div>
   );
