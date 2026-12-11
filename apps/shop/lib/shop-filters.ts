@@ -41,6 +41,8 @@ export interface HomeFilterState {
 export interface AccountListFilterState {
   attributeSelections: ShopAttributeSelections;
   keyword: string;
+  maxPrice?: number;
+  minPrice?: number;
   priceRange: ShopPriceRangeValue;
   sort: AccountSort;
 }
@@ -62,6 +64,20 @@ function validPriceRange(value: string | undefined): ShopPriceRangeValue {
   return SHOP_PRICE_RANGES.some((range) => range.value === value)
     ? (value as ShopPriceRangeValue)
     : "all";
+}
+
+function parseNonNegativePrice(value: string | undefined): number | undefined {
+  if (!value || !value.trim()) {
+    return undefined;
+  }
+
+  const parsed = Number(value.trim());
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return undefined;
+  }
+
+  return Math.floor(parsed);
 }
 
 export function parseHomeFilterState(
@@ -95,11 +111,44 @@ export function parseAccountListFilterState(
     }),
   );
 
+  let minPrice = parseNonNegativePrice(firstParam(searchParams.min_price));
+  let maxPrice = parseNonNegativePrice(firstParam(searchParams.max_price));
+
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    const swappedMin = maxPrice;
+    maxPrice = minPrice;
+    minPrice = swappedMin;
+  }
+
+  const hasCustomPrice = minPrice !== undefined || maxPrice !== undefined;
+
   return {
     attributeSelections,
     keyword: firstParam(searchParams.q)?.trim() ?? "",
-    priceRange: validPriceRange(firstParam(searchParams.price)),
+    ...(minPrice !== undefined ? { minPrice } : {}),
+    ...(maxPrice !== undefined ? { maxPrice } : {}),
+    priceRange: hasCustomPrice
+      ? "all"
+      : validPriceRange(firstParam(searchParams.price)),
     sort: validSort(firstParam(searchParams.sort)),
+  };
+}
+
+export function resolveAccountListPriceBounds(
+  state: Pick<AccountListFilterState, "maxPrice" | "minPrice" | "priceRange">,
+): { max?: number; min?: number } {
+  if (state.minPrice !== undefined || state.maxPrice !== undefined) {
+    return {
+      ...(state.minPrice !== undefined ? { min: state.minPrice } : {}),
+      ...(state.maxPrice !== undefined ? { max: state.maxPrice } : {}),
+    };
+  }
+
+  const preset = priceRangeOption(state.priceRange);
+
+  return {
+    ...(preset?.min !== undefined ? { min: preset.min } : {}),
+    ...(preset?.max !== undefined ? { max: preset.max } : {}),
   };
 }
 
@@ -147,7 +196,17 @@ export function accountListSearchParams(
     params.set("q", state.keyword);
   }
 
-  if (state.priceRange !== "all") {
+  const hasCustomPrice =
+    state.minPrice !== undefined || state.maxPrice !== undefined;
+
+  if (hasCustomPrice) {
+    if (state.minPrice !== undefined) {
+      params.set("min_price", String(state.minPrice));
+    }
+    if (state.maxPrice !== undefined) {
+      params.set("max_price", String(state.maxPrice));
+    }
+  } else if (state.priceRange !== "all") {
     params.set("price", state.priceRange);
   }
 

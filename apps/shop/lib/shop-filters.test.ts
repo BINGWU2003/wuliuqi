@@ -5,6 +5,7 @@ import {
   gameListHref,
   parseAccountListFilterState,
   parseHomeFilterState,
+  resolveAccountListPriceBounds,
 } from "./shop-filters";
 
 describe("商城筛选 URL", () => {
@@ -72,5 +73,27 @@ describe("商城筛选 URL", () => {
         GAME_KEY.codm,
       ).toString(),
     ).toBe("q=CODM-21&mythic=20%2B");
+  });
+
+  it("支持自定义最低与最高价格区间且与预设档位互斥", () => {
+    const parsed = parseAccountListFilterState(
+      {
+        max_price: "800",
+        min_price: "1500",
+        price: "0-500",
+      },
+      GAME_KEY.codm,
+    );
+
+    expect(parsed.priceRange).toBe("all");
+    expect(parsed.minPrice).toBe(800);
+    expect(parsed.maxPrice).toBe(1500);
+    expect(resolveAccountListPriceBounds(parsed)).toEqual({
+      max: 1500,
+      min: 800,
+    });
+    expect(accountListSearchParams(parsed, GAME_KEY.codm).toString()).toBe(
+      "min_price=800&max_price=1500",
+    );
   });
 });

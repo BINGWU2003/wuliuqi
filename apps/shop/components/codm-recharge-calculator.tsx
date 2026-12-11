@@ -24,6 +24,7 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { ContactOptionsButton } from "@/components/contact-options-button";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 import {
   CODM_DOUBLE_PACKAGES,
   CODM_NORMAL_PACKAGES,
@@ -143,10 +144,10 @@ export function CodmRechargeCalculator() {
   }
 
   async function copyText(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       toast.success("方案已复制，可以直接发给卖家");
-    } catch {
+    } else {
       toast.error("复制失败，可以手动截图或选择文字复制");
     }
   }
@@ -165,24 +166,12 @@ export function CodmRechargeCalculator() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-      <section className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-normal">
-            CODM 充值专区
-          </h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            输入当前 CP 和多个目标数量，自动计算普通套餐与双倍活动下的充值方案。
-          </p>
-        </div>
-        <ContactOptionsButton className="sm:w-auto" />
-      </section>
-
+    <div className="flex w-full flex-col gap-5">
       <section className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
-        <Card className="rounded-md shadow-none">
-          <CardHeader className="border-b border-border">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Calculator size={18} />
+        <Card className="rounded-2xl border-border/80 bg-card shadow-xs">
+          <CardHeader className="border-b border-border/70">
+            <CardTitle className="flex items-center gap-2 text-base font-extrabold">
+              <Calculator className="text-primary" size={18} />
               充值参数
             </CardTitle>
           </CardHeader>
@@ -377,7 +366,19 @@ export function CodmRechargeCalculator() {
           )}
         </section>
       </section>
-    </main>
+
+      <section className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center">
+        <div>
+          <div className="text-sm font-extrabold">
+            计算好方案后直接找客服充值
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            点击上方方案卡片的「复制」，发送给 567手游店 即可快速安排代充。
+          </p>
+        </div>
+        <ContactOptionsButton className="sm:w-auto sm:px-5" />
+      </section>
+    </div>
   );
 }
 
@@ -517,7 +518,7 @@ function SummaryCard({
   valid: boolean;
 }) {
   return (
-    <Card className="rounded-md shadow-none">
+    <Card className="rounded-2xl border-border/80 bg-card shadow-xs">
       <CardContent className="space-y-3 p-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Metric label="当前已有" value={`${currentCp} CP`} />
@@ -558,12 +559,13 @@ function PlanCard({
   const doubleUses = formatPackageUses(plan.uses, "double");
 
   return (
-    <Card className="rounded-md shadow-none">
-      <CardHeader className="space-y-3 border-b border-border">
+    <Card className="overflow-hidden rounded-2xl border-border/80 bg-card shadow-xs">
+      <div className="h-1 w-full bg-gradient-to-r from-primary via-amber-400 to-orange-500" />
+      <CardHeader className="space-y-3 border-b border-border/70">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles size={18} />
+            <CardTitle className="flex items-center gap-2 text-base font-extrabold">
+              <Sparkles className="text-primary" size={18} />
               {plan.title}
             </CardTitle>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">

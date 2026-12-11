@@ -3,6 +3,7 @@
 import {
   ACCOUNT_SORT,
   DEFAULT_GAME_KEY,
+  GAME_KEY,
   SHOP_GAME_ATTRIBUTE_FILTERS,
 } from "@wuliuqi/types";
 import type {
@@ -11,7 +12,6 @@ import type {
   PublicShopAccount,
   ShopAttributeFilterConfig,
 } from "@wuliuqi/types";
-import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
 import { Card, CardContent } from "@wuliuqi/ui/components/card";
 import { Input } from "@wuliuqi/ui/components/input";
@@ -22,19 +22,51 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@wuliuqi/ui/components/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@wuliuqi/ui/components/sheet";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import { RefreshCw, RotateCcw, Search, Sparkles } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  HelpCircle,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { GameMarketHeader } from "@/components/game-market-header";
 import { ProductCard } from "@/components/product-card";
 import { fetchAccounts } from "@/lib/client-api";
+import {
+  getAccountListSnapshot,
+  setAccountListSnapshot,
+  setLastListOrigin,
+  updateAccountListScroll,
+} from "@/lib/list-state-cache";
 import {
   accountListSearchParams,
   attributeRangeOption,
   priceRangeOption,
+  resolveAccountListPriceBounds,
   SHOP_PRICE_RANGES,
 } from "@/lib/shop-filters";
 import type {
@@ -51,10 +83,31 @@ const sortOptions = [
   { label: "价格从高到低", value: ACCOUNT_SORT.priceDesc },
 ] as const;
 
+const marketFaqItems = [
+  {
+    answer:
+      "每条在售账号均附带全套高清实拍截图与公开编号。看中后点击「复制咨询话术」或「前往闲鱼购买」，联系官方店铺「567手游店」核验最新库存与细节，确认无误再下单。",
+    question: "如何核验账号真实性与当前库存？",
+  },
+  {
+    answer:
+      "所有账号均支持通过闲鱼平台担保交易。资金由闲鱼托管，您完成验号与换绑确认后再确认收货，安全透明无风险。",
+    question: "购买流程怎么保障交易安全？",
+  },
+  {
+    answer:
+      "支持！对于心仪的高配神话/史诗账号，可通过微信或闲鱼联系客服协商预定留号或分期付款方案。",
+    question: "高配毕业号支持预定或分期吗？",
+  },
+  {
+    answer:
+      "根据国家法律规定，未成年人不得参与虚拟物品交易；数字化商品因其特殊属性，在完成交付换绑后不支持七天无理由退货及三包服务，请在拍前充分核对截图与说明。",
+    question: "购买前有哪些售后与合规须知？",
+  },
+];
+
 type SortValue = AccountSort;
-type LoadingMode =
-  "initial" | "replace" | "append" | "search" | "reset" | "filter" | "retry";
-type ReplaceLoadingMode = Exclude<LoadingMode, "append" | "retry">;
+type LoadingMode = "initial" | "replace" | "append" | "retry";
 type FailedLoad = {
   page: number;
   replace: boolean;
@@ -69,49 +122,152 @@ type AccountListProps = {
 };
 
 export function AccountList({
-  compactHeader = false,
-  eyebrow = "CODM Marketplace",
   gameKey = DEFAULT_GAME_KEY,
-  heading = "精选账号",
+  heading,
   initialFilters,
 }: AccountListProps) {
   const pathname = usePathname();
   const router = useRouter();
   const attributeFilterConfigs = SHOP_GAME_ATTRIBUTE_FILTERS[gameKey];
-  const [priceRangeValue, setPriceRangeValue] = useState<ShopPriceRangeValue>(
-    initialFilters.priceRange,
-  );
+
   const priceRange = initialFilters.priceRange;
-  const [attributeSelectionsValue, setAttributeSelectionsValue] =
-    useState<ShopAttributeSelections>(initialFilters.attributeSelections);
+  const minPrice = initialFilters.minPrice;
+  const maxPrice = initialFilters.maxPrice;
   const attributeSelections = initialFilters.attributeSelections;
-  const [sortValue, setSortValue] = useState<SortValue>(initialFilters.sort);
   const sort = initialFilters.sort;
-  const [searchValue, setSearchValue] = useState(initialFilters.keyword);
   const keyword = initialFilters.keyword;
-  const [accounts, setAccounts] = useState<PublicShopAccount[]>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMode, setLoadingMode] = useState<LoadingMode | null>("initial");
+
+  const filterQueryString = accountListSearchParams(
+    initialFilters,
+    gameKey,
+  ).toString();
+  const cacheKey = `${gameKey}|${filterQueryString}`;
+  const [initialSnapshot] = useState(() => getAccountListSnapshot(cacheKey));
+
+  const [searchDraft, setSearchDraft] = useState(keyword);
+  const [minPriceDraft, setMinPriceDraft] = useState(
+    minPrice !== undefined ? String(minPrice) : "",
+  );
+  const [maxPriceDraft, setMaxPriceDraft] = useState(
+    maxPrice !== undefined ? String(maxPrice) : "",
+  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [accounts, setAccounts] = useState<PublicShopAccount[]>(
+    () => initialSnapshot?.accounts ?? [],
+  );
+  const [page, setPage] = useState(() => initialSnapshot?.page ?? 1);
+  const [total, setTotal] = useState(() => initialSnapshot?.total ?? 0);
+  const [totalPages, setTotalPages] = useState(
+    () => initialSnapshot?.totalPages ?? 0,
+  );
+  const [loading, setLoading] = useState(() => !initialSnapshot);
+  const [loadingMode, setLoadingMode] = useState<LoadingMode | null>(() =>
+    initialSnapshot ? null : "initial",
+  );
   const [error, setError] = useState("");
+
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
-  const loadingRef = useRef(false);
-  const loadingModeRef = useRef<LoadingMode | null>("initial");
-  const pageRef = useRef(1);
-  const totalPagesRef = useRef(0);
+  const loadingRef = useRef(!initialSnapshot);
+  const pageRef = useRef(initialSnapshot?.page ?? 1);
+  const totalPagesRef = useRef(initialSnapshot?.totalPages ?? 0);
   const errorRef = useRef("");
   const requestIdRef = useRef(0);
   const requestControllerRef = useRef<AbortController | null>(null);
-  const nextReplaceModeRef = useRef<ReplaceLoadingMode>("initial");
+  const hasLoadedRef = useRef(Boolean(initialSnapshot));
   const failedLoadRef = useRef<FailedLoad | null>(null);
+  const lastScrollYRef = useRef(initialSnapshot?.scrollY ?? 0);
+  const pendingRestoreScrollRef = useRef<number | null>(
+    initialSnapshot && initialSnapshot.scrollY > 0
+      ? initialSnapshot.scrollY
+      : null,
+  );
+  const accountsRef = useRef<PublicShopAccount[]>(
+    initialSnapshot?.accounts ?? [],
+  );
+
+  useEffect(() => {
+    setSearchDraft(keyword);
+  }, [keyword]);
+
+  useEffect(() => {
+    setMinPriceDraft(minPrice !== undefined ? String(minPrice) : "");
+    setMaxPriceDraft(maxPrice !== undefined ? String(maxPrice) : "");
+  }, [maxPrice, minPrice]);
+
+  const replaceFilterUrl = useCallback(
+    (nextFilters: AccountListFilterState) => {
+      const query = accountListSearchParams(nextFilters, gameKey).toString();
+
+      router.replace(query ? `${pathname}?${query}` : pathname, {
+        scroll: false,
+      });
+    },
+    [gameKey, pathname, router],
+  );
+
+  // Debounced keyword sync
+  useEffect(() => {
+    const trimmed = searchDraft.trim();
+
+    if (trimmed === keyword) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      replaceFilterUrl({
+        attributeSelections,
+        keyword: trimmed,
+        maxPrice,
+        minPrice,
+        priceRange,
+        sort,
+      });
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    attributeSelections,
+    keyword,
+    maxPrice,
+    minPrice,
+    priceRange,
+    replaceFilterUrl,
+    searchDraft,
+    sort,
+  ]);
+
+  const attributeQueryEntries = useMemo(() => {
+    const entries: Array<[string, string]> = [];
+
+    for (const config of attributeFilterConfigs) {
+      const option = attributeRangeOption(
+        gameKey,
+        config.urlKey,
+        attributeSelections[config.urlKey] ?? "all",
+      );
+
+      if (option?.min !== undefined) {
+        entries.push([config.minQueryKey, String(option.min)]);
+      }
+
+      if (option?.max !== undefined) {
+        entries.push([config.maxQueryKey, String(option.max)]);
+      }
+    }
+
+    return entries;
+  }, [attributeFilterConfigs, attributeSelections, gameKey]);
+
+  const resolvedBounds = useMemo(
+    () => resolveAccountListPriceBounds({ maxPrice, minPrice, priceRange }),
+    [maxPrice, minPrice, priceRange],
+  );
 
   const loadPage = useCallback(
     async (nextPage: number, mode: LoadingMode, replace: boolean) => {
       const requestId = ++requestIdRef.current;
       const controller = new AbortController();
-      const range = priceRangeOption(priceRange);
       const params = new URLSearchParams({
         page: String(nextPage),
         limit: String(PAGE_SIZE),
@@ -124,34 +280,21 @@ export function AccountList({
         params.set("keyword", keyword.trim());
       }
 
-      if (range?.min !== undefined) {
-        params.set("min_price", String(range.min));
+      if (resolvedBounds.min !== undefined) {
+        params.set("min_price", String(resolvedBounds.min));
       }
 
-      if (range?.max !== undefined) {
-        params.set("max_price", String(range.max));
+      if (resolvedBounds.max !== undefined) {
+        params.set("max_price", String(resolvedBounds.max));
       }
 
-      for (const config of attributeFilterConfigs) {
-        const option = attributeRangeOption(
-          gameKey,
-          config.urlKey,
-          attributeSelections[config.urlKey] ?? "all",
-        );
-
-        if (option?.min !== undefined) {
-          params.set(config.minQueryKey, String(option.min));
-        }
-
-        if (option?.max !== undefined) {
-          params.set(config.maxQueryKey, String(option.max));
-        }
+      for (const [key, value] of attributeQueryEntries) {
+        params.set(key, value);
       }
 
       requestControllerRef.current?.abort();
       requestControllerRef.current = controller;
       loadingRef.current = true;
-      loadingModeRef.current = mode;
       errorRef.current = "";
       setLoading(true);
       setLoadingMode(mode);
@@ -171,14 +314,23 @@ export function AccountList({
 
         failedLoadRef.current = null;
         setError("");
-        setAccounts((current) =>
-          replace ? result.list : [...current, ...result.list],
-        );
+        const nextAccounts = replace
+          ? result.list
+          : [...accountsRef.current, ...result.list];
+        accountsRef.current = nextAccounts;
+        setAccounts(nextAccounts);
         setPage(result.pagination.page);
         pageRef.current = result.pagination.page;
         setTotal(result.pagination.total);
         setTotalPages(result.pagination.totalPages);
         totalPagesRef.current = result.pagination.totalPages;
+        setAccountListSnapshot(cacheKey, {
+          accounts: nextAccounts,
+          page: result.pagination.page,
+          scrollY: replace ? 0 : lastScrollYRef.current,
+          total: result.pagination.total,
+          totalPages: result.pagination.totalPages,
+        });
       } catch (fetchError) {
         if (
           controller.signal.aborted ||
@@ -198,28 +350,87 @@ export function AccountList({
         if (requestId === requestIdRef.current) {
           requestControllerRef.current = null;
           loadingRef.current = false;
-          loadingModeRef.current = null;
           setLoading(false);
           setLoadingMode(null);
         }
       }
     },
     [
-      attributeFilterConfigs,
-      attributeSelections,
+      attributeQueryEntries,
+      cacheKey,
       gameKey,
       keyword,
-      priceRange,
+      resolvedBounds.max,
+      resolvedBounds.min,
       sort,
     ],
   );
 
+  // Record this list URL as the active origin for detail page Back button
   useEffect(() => {
-    const mode = nextReplaceModeRef.current;
+    setLastListOrigin({
+      gameKey,
+      href: filterQueryString ? `${pathname}?${filterQueryString}` : pathname,
+    });
+  }, [filterQueryString, gameKey, pathname]);
 
-    nextReplaceModeRef.current = "replace";
+  // Continuously capture scroll position so returning from detail restores exact scroll
+  useEffect(() => {
+    function handleScroll() {
+      lastScrollYRef.current = window.scrollY;
+      updateAccountListScroll(cacheKey, window.scrollY);
+    }
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      updateAccountListScroll(cacheKey, lastScrollYRef.current);
+    };
+  }, [cacheKey]);
+
+  // Restore scroll position once after hydrating from cache on Back navigation
+  useEffect(() => {
+    const restoreY = pendingRestoreScrollRef.current;
+
+    if (restoreY === null) {
+      return;
+    }
+
+    pendingRestoreScrollRef.current = null;
+    const rafId = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: restoreY, behavior: "instant" });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  useEffect(() => {
+    const cached = getAccountListSnapshot(cacheKey);
+
+    if (cached) {
+      requestControllerRef.current?.abort();
+      failedLoadRef.current = null;
+      accountsRef.current = cached.accounts;
+      setAccounts(cached.accounts);
+      setPage(cached.page);
+      pageRef.current = cached.page;
+      setTotal(cached.total);
+      setTotalPages(cached.totalPages);
+      totalPagesRef.current = cached.totalPages;
+      setError("");
+      errorRef.current = "";
+      setLoading(false);
+      loadingRef.current = false;
+      setLoadingMode(null);
+      hasLoadedRef.current = true;
+      return;
+    }
+
+    const mode: LoadingMode = hasLoadedRef.current ? "replace" : "initial";
+
+    hasLoadedRef.current = true;
     void loadPage(1, mode, true);
-  }, [loadPage]);
+  }, [cacheKey, loadPage]);
 
   useEffect(() => {
     return () => {
@@ -232,9 +443,8 @@ export function AccountList({
     pageRef.current = page;
     totalPagesRef.current = totalPages;
     loadingRef.current = loading;
-    loadingModeRef.current = loadingMode;
     errorRef.current = error;
-  }, [error, loading, loadingMode, page, totalPages]);
+  }, [error, loading, page, totalPages]);
 
   useEffect(() => {
     const node = loadMoreRef.current;
@@ -261,107 +471,99 @@ export function AccountList({
     return () => observer.disconnect();
   }, [loadPage]);
 
-  function isBlockingControls() {
-    return loadingRef.current && loadingModeRef.current !== "append";
+  function updatePresetPriceRange(nextRange: ShopPriceRangeValue) {
+    setMinPriceDraft("");
+    setMaxPriceDraft("");
+    replaceFilterUrl({
+      attributeSelections,
+      keyword: searchDraft.trim(),
+      priceRange: nextRange,
+      sort,
+    });
   }
 
-  function handlePriceRangeChange(nextRange: ShopPriceRangeValue) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setPriceRangeValue(nextRange);
-  }
-
-  function handleAttributeRangeChange(urlKey: string, value: string) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setAttributeSelectionsValue((current) => ({
-      ...current,
-      [urlKey]: value,
-    }));
-  }
-
-  function handleSortChange(nextSort: SortValue) {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setSortValue(nextSort);
-  }
-
-  function applyFilters() {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    const nextKeyword = searchValue.trim();
+  function applyCustomPriceRange() {
+    let parsedMin = parseDraftPrice(minPriceDraft);
+    let parsedMax = parseDraftPrice(maxPriceDraft);
 
     if (
-      nextKeyword === keyword &&
-      priceRangeValue === priceRange &&
-      sameAttributeSelections(
-        attributeSelectionsValue,
-        attributeSelections,
-        attributeFilterConfigs,
-      ) &&
-      sortValue === sort
+      parsedMin !== undefined &&
+      parsedMax !== undefined &&
+      parsedMin > parsedMax
     ) {
-      void loadPage(1, "search", true);
+      const temp = parsedMin;
+      parsedMin = parsedMax;
+      parsedMax = temp;
+      setMinPriceDraft(String(parsedMin));
+      setMaxPriceDraft(String(parsedMax));
+    }
+
+    replaceFilterUrl({
+      attributeSelections,
+      keyword: searchDraft.trim(),
+      ...(parsedMin !== undefined ? { minPrice: parsedMin } : {}),
+      ...(parsedMax !== undefined ? { maxPrice: parsedMax } : {}),
+      priceRange: "all",
+      sort,
+    });
+  }
+
+  function updateAttributeRange(urlKey: string, value: string) {
+    replaceFilterUrl({
+      attributeSelections: {
+        ...attributeSelections,
+        [urlKey]: value,
+      },
+      keyword: searchDraft.trim(),
+      maxPrice,
+      minPrice,
+      priceRange,
+      sort,
+    });
+  }
+
+  function updateSort(nextSort: SortValue) {
+    replaceFilterUrl({
+      attributeSelections,
+      keyword: searchDraft.trim(),
+      maxPrice,
+      minPrice,
+      priceRange,
+      sort: nextSort,
+    });
+  }
+
+  function submitKeywordImmediately() {
+    const trimmed = searchDraft.trim();
+
+    if (trimmed === keyword) {
+      void loadPage(1, "replace", true);
       return;
     }
 
     replaceFilterUrl({
-      attributeSelections: attributeSelectionsValue,
-      keyword: nextKeyword,
-      priceRange: priceRangeValue,
-      sort: sortValue,
+      attributeSelections,
+      keyword: trimmed,
+      maxPrice,
+      minPrice,
+      priceRange,
+      sort,
     });
   }
 
   function clearFilters() {
-    if (isBlockingControls()) {
-      return;
-    }
-
-    setSearchValue("");
-    setPriceRangeValue("all");
-    const emptyAttributeSelections = Object.fromEntries(
+    setSearchDraft("");
+    setMinPriceDraft("");
+    setMaxPriceDraft("");
+    const emptyAttributes = Object.fromEntries(
       attributeFilterConfigs.map((config) => [config.urlKey, "all"]),
     );
-    setAttributeSelectionsValue(emptyAttributeSelections);
-    setSortValue(ACCOUNT_SORT.latest);
 
-    if (
-      priceRange === "all" &&
-      sameAttributeSelections(
-        attributeSelections,
-        emptyAttributeSelections,
-        attributeFilterConfigs,
-      ) &&
-      sort === ACCOUNT_SORT.latest &&
-      keyword === ""
-    ) {
-      void loadPage(1, "reset", true);
-      return;
-    }
-
-    nextReplaceModeRef.current = "reset";
     replaceFilterUrl({
-      attributeSelections: emptyAttributeSelections,
+      attributeSelections: emptyAttributes,
       keyword: "",
       priceRange: "all",
       sort: ACCOUNT_SORT.latest,
-    });
-  }
-
-  function replaceFilterUrl(nextFilters: AccountListFilterState) {
-    const query = accountListSearchParams(nextFilters, gameKey).toString();
-
-    router.replace(query ? `${pathname}?${query}` : pathname, {
-      scroll: false,
     });
   }
 
@@ -375,278 +577,657 @@ export function AccountList({
     void loadPage(failedLoad.page, "retry", failedLoad.replace);
   }
 
-  const isReplaceLoading = loading && loadingMode !== "append";
-  const isRetryLoading = loading && loadingMode === "retry";
+  const hasCustomPrice = minPrice !== undefined || maxPrice !== undefined;
+
+  // Compute active filter chips
+  const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+
+  if (keyword) {
+    activeChips.push({
+      key: "keyword",
+      label: `关键词：${keyword}`,
+      onRemove: () => {
+        setSearchDraft("");
+        replaceFilterUrl({
+          attributeSelections,
+          keyword: "",
+          maxPrice,
+          minPrice,
+          priceRange,
+          sort,
+        });
+      },
+    });
+  }
+
+  if (hasCustomPrice) {
+    const label =
+      minPrice !== undefined && maxPrice !== undefined
+        ? `¥${minPrice}–¥${maxPrice}`
+        : minPrice !== undefined
+          ? `≥ ¥${minPrice}`
+          : `≤ ¥${maxPrice}`;
+    activeChips.push({
+      key: "custom-price",
+      label: `预算：${label}`,
+      onRemove: () => updatePresetPriceRange("all"),
+    });
+  } else if (priceRange !== "all") {
+    const label = priceRangeOption(priceRange)?.label;
+    if (label) {
+      activeChips.push({
+        key: "price",
+        label: `预算：${label}`,
+        onRemove: () => updatePresetPriceRange("all"),
+      });
+    }
+  }
+
+  for (const config of attributeFilterConfigs) {
+    const currentVal = attributeSelections[config.urlKey] ?? "all";
+    if (currentVal !== "all") {
+      const opt = attributeRangeOption(gameKey, config.urlKey, currentVal);
+      if (opt) {
+        activeChips.push({
+          key: config.urlKey,
+          label: `${config.label}：${opt.label}`,
+          onRemove: () => updateAttributeRange(config.urlKey, "all"),
+        });
+      }
+    }
+  }
+
+  const drawerFilterCount =
+    (hasCustomPrice || priceRange !== "all" ? 1 : 0) +
+    attributeFilterConfigs.filter(
+      (c) => (attributeSelections[c.urlKey] ?? "all") !== "all",
+    ).length;
+
   const isSkeletonLoading = loading && accounts.length === 0 && !error;
-  const showInlineLoading = !isSkeletonLoading;
-  const controlsDisabled = isReplaceLoading;
+  const isReplaceLoading =
+    loading && loadingMode !== "append" && !isSkeletonLoading;
+  const isRetryLoading = loading && loadingMode === "retry";
+  const isCodm = gameKey === GAME_KEY.codm;
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-      <div
-        className={cn("flex flex-col gap-3", compactHeader ? "pt-1" : "pt-2")}
-      >
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase text-muted-foreground">
-              <Sparkles size={14} />
-              {eyebrow}
-            </div>
-            <h1 className="mt-1 text-2xl font-bold tracking-normal sm:text-3xl">
-              {heading}
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge className="rounded-sm px-2 py-1" variant="secondary">
-              {total} 个账号
-            </Badge>
-          </div>
-        </div>
+    <div className="flex flex-col">
+      {/* Shared Eldorado Game Sub-Marketplace Banner + Service Tabs */}
+      <GameMarketHeader
+        activeTab="accounts"
+        badgeText={isSkeletonLoading ? "加载中..." : `${total} 在售`}
+        gameKey={gameKey}
+        title={heading}
+      />
 
-        <div className="rounded-md border border-border bg-card p-3 shadow-xs">
-          <FilterControls
-            clearFilters={clearFilters}
-            attributeFilterConfigs={attributeFilterConfigs}
-            attributeSelections={attributeSelectionsValue}
-            controlsDisabled={controlsDisabled}
-            loadingMode={loadingMode}
-            priceRangeValue={priceRangeValue}
-            searchValue={searchValue}
-            setSearchValue={setSearchValue}
-            sortValue={sortValue}
-            showInlineLoading={showInlineLoading}
-            onAttributeRangeChange={handleAttributeRangeChange}
-            onPriceRangeChange={handlePriceRangeChange}
-            onSearch={applyFilters}
-            onSortChange={handleSortChange}
-          />
-        </div>
-      </div>
+      <section className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-6 sm:px-6 sm:py-7">
+        {/* Main 2-Column Layout on Desktop */}
+        <div className="grid gap-5 lg:grid-cols-[276px_minmax(0,1fr)] lg:items-start">
+          {/* Desktop Left Sticky Filter Sidebar */}
+          <aside className="hidden space-y-4 lg:sticky lg:top-20 lg:block">
+            <div className="space-y-4 rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-sm font-extrabold">
+                  <SlidersHorizontal className="text-primary" size={16} />
+                  <span>筛选条件</span>
+                </div>
+                {activeChips.length > 0 || sort !== ACCOUNT_SORT.latest ? (
+                  <button
+                    className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground transition-colors hover:text-primary"
+                    type="button"
+                    onClick={clearFilters}
+                  >
+                    <RotateCcw size={12} />
+                    重置
+                  </button>
+                ) : null}
+              </div>
 
-      {!error && accounts.length === 0 && !loading ? (
-        <Card className="rounded-md shadow-none">
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            暂无符合条件的账号
-          </CardContent>
-        </Card>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {accounts.map((account, index) => (
-          <ProductCard key={account.id} account={account} eager={index < 2} />
-        ))}
-        {isSkeletonLoading
-          ? Array.from({ length: 8 }).map((_, index) => (
-              <Card
-                key={index}
-                className="overflow-hidden rounded-md shadow-none"
+              {/* Keyword Input */}
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitKeywordImmediately();
+                }}
               >
-                <Skeleton className="aspect-video rounded-none md:aspect-[4/3]" />
-                <CardContent className="space-y-3 p-3">
-                  <Skeleton className="h-3 w-20" />
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-2/3" />
-                  <Skeleton className="h-7 w-24" />
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    size={15}
+                  />
+                  <Input
+                    aria-label="搜索编号或标题"
+                    className="h-9 rounded-lg bg-background pl-9 pr-8 text-xs"
+                    placeholder="搜编号、神话枪、关键词..."
+                    value={searchDraft}
+                    onChange={(event) => setSearchDraft(event.target.value)}
+                  />
+                  {searchDraft ? (
+                    <button
+                      aria-label="清空搜索词"
+                      className="absolute right-2 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                      type="button"
+                      onClick={() => setSearchDraft("")}
+                    >
+                      <X size={13} />
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+
+              <FilterSections
+                attributeFilterConfigs={attributeFilterConfigs}
+                attributeSelections={attributeSelections}
+                hasCustomPrice={hasCustomPrice}
+                maxPriceDraft={maxPriceDraft}
+                minPriceDraft={minPriceDraft}
+                priceRange={priceRange}
+                setMaxPriceDraft={setMaxPriceDraft}
+                setMinPriceDraft={setMinPriceDraft}
+                onApplyCustomPrice={applyCustomPriceRange}
+                onAttributeChange={updateAttributeRange}
+                onPriceChange={updatePresetPriceRange}
+              />
+            </div>
+
+            {/* Sidebar TradeShield Card */}
+            <div className="rounded-2xl border border-emerald-500/25 bg-card p-4">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck size={16} />
+                <span>TradeShield 闲鱼担保</span>
+              </div>
+              <ul className="mt-2.5 space-y-2 text-xs leading-5 text-muted-foreground">
+                <li className="flex items-start gap-1.5">
+                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-500" />
+                  <span>全程走闲鱼官方担保，验号无误再确认收货</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-500" />
+                  <span>支持分期、预定与售前一对一核验</span>
+                </li>
+              </ul>
+            </div>
+          </aside>
+
+          {/* Right Main Grid Column */}
+          <div className="min-w-0 space-y-3.5">
+            {/* Mobile Compact Filter & Search Toolbar */}
+            <div className="space-y-2.5 rounded-xl border border-border bg-card p-2.5 lg:hidden">
+              <form
+                className="relative"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitKeywordImmediately();
+                }}
+              >
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  size={15}
+                />
+                <Input
+                  aria-label="搜索账号编号或标题"
+                  className="h-9 rounded-lg bg-background pl-9 pr-8 text-sm"
+                  placeholder="搜编号、神话枪、关键词..."
+                  value={searchDraft}
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                />
+                {searchDraft ? (
+                  <button
+                    aria-label="清空搜索词"
+                    className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground"
+                    type="button"
+                    onClick={() => setSearchDraft("")}
+                  >
+                    <X size={14} />
+                  </button>
+                ) : null}
+              </form>
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <Select
+                  value={sort}
+                  onValueChange={(value) => updateSort(value as SortValue)}
+                >
+                  <SelectTrigger
+                    aria-label="排序"
+                    className="h-9 rounded-lg bg-background text-xs font-bold"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sortOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  className={cn(
+                    "h-9 gap-1.5 rounded-lg px-3.5 text-xs font-bold",
+                    drawerFilterCount > 0 &&
+                      "border-primary/70 bg-primary/15 text-amber-800 dark:text-primary",
+                  )}
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDrawerOpen(true)}
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>筛选</span>
+                  {drawerFilterCount > 0 ? (
+                    <span className="grid size-4 place-items-center rounded-full bg-primary text-[10px] font-black text-primary-foreground">
+                      {drawerFilterCount}
+                    </span>
+                  ) : null}
+                </Button>
+              </div>
+            </div>
+
+            {/* Desktop Top Results & Sort Bar */}
+            <div className="hidden items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 lg:flex">
+              <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+                <span>
+                  共匹配{" "}
+                  <strong className="font-mono text-sm font-black text-foreground">
+                    {total}
+                  </strong>{" "}
+                  个在售账号
+                </span>
+                {isReplaceLoading ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                    <Spinner />
+                    <span>更新列表</span>
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">
+                  排序：
+                </span>
+                <Select
+                  value={sort}
+                  onValueChange={(value) => updateSort(value as SortValue)}
+                >
+                  <SelectTrigger
+                    aria-label="排序"
+                    className="h-8 w-[144px] rounded-lg bg-background text-xs font-bold"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sortOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Active Removable Filter Chips */}
+            {activeChips.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/12 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition-colors hover:bg-primary/20 dark:text-primary"
+                    type="button"
+                    onClick={chip.onRemove}
+                  >
+                    <span>{chip.label}</span>
+                    <X size={12} />
+                  </button>
+                ))}
+                <button
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  type="button"
+                  onClick={clearFilters}
+                >
+                  <RotateCcw size={11} />
+                  清空全部
+                </button>
+              </div>
+            ) : null}
+
+            {/* Empty State */}
+            {!error && accounts.length === 0 && !loading ? (
+              <Card className="rounded-2xl border-dashed border-border bg-card/60 shadow-none">
+                <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
+                  <div className="text-sm font-extrabold text-foreground">
+                    暂无符合条件的在售账号
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    可以放宽价格区间、清除部分属性筛选，或更换搜索词。
+                  </p>
+                  {activeChips.length > 0 ? (
+                    <Button
+                      className="h-9 rounded-lg"
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      onClick={clearFilters}
+                    >
+                      <RotateCcw size={14} />
+                      重置所有筛选
+                    </Button>
+                  ) : null}
                 </CardContent>
               </Card>
-            ))
-          : null}
-      </div>
+            ) : null}
 
-      {error ? (
-        <LoadErrorState
-          loading={isRetryLoading}
-          message={error}
-          onRetry={retryLastLoad}
-        />
-      ) : null}
+            {/* Account Offer Cards Grid */}
+            <div
+              className={cn(
+                "grid grid-cols-2 gap-2.5 transition-opacity sm:gap-4 lg:grid-cols-3",
+                isReplaceLoading && "opacity-60",
+              )}
+            >
+              {accounts.map((account, index) => (
+                <ProductCard
+                  key={account.id}
+                  account={account}
+                  eager={index < 4}
+                />
+              ))}
+              {isSkeletonLoading
+                ? Array.from({ length: 6 }).map((_, index) => (
+                    <div
+                      key={index}
+                      className="overflow-hidden rounded-xl border border-border bg-card"
+                    >
+                      <Skeleton className="aspect-[16/10] rounded-none" />
+                      <div className="space-y-2.5 p-3">
+                        <Skeleton className="h-3 w-16" />
+                        <Skeleton className="h-4 w-full" />
+                        <Skeleton className="h-4 w-2/3" />
+                        <Skeleton className="h-6 w-20" />
+                      </div>
+                    </div>
+                  ))
+                : null}
+            </div>
 
-      <div
-        ref={loadMoreRef}
-        className="flex min-h-12 items-center justify-center py-4"
-      >
-        {loading && accounts.length > 0 && !error ? (
-          <LoadingLine
-            label={loadingMode === "append" ? "正在加载更多" : "正在刷新结果"}
-          />
-        ) : accounts.length > 0 && !error && page >= totalPages ? (
-          <span className="text-sm text-muted-foreground">没有更多了</span>
-        ) : accounts.length > 0 && !error ? (
-          <span className="text-sm text-muted-foreground">下滑加载更多</span>
-        ) : null}
-      </div>
-    </section>
-  );
-}
+            {error ? (
+              <LoadErrorState
+                loading={isRetryLoading}
+                message={error}
+                onRetry={retryLastLoad}
+              />
+            ) : null}
 
-function FilterControls({
-  attributeFilterConfigs,
-  attributeSelections,
-  clearFilters,
-  controlsDisabled,
-  loadingMode,
-  onAttributeRangeChange,
-  onPriceRangeChange,
-  onSearch,
-  onSortChange,
-  priceRangeValue,
-  searchValue,
-  setSearchValue,
-  showInlineLoading,
-  sortValue,
-}: {
-  attributeFilterConfigs: readonly ShopAttributeFilterConfig[];
-  attributeSelections: ShopAttributeSelections;
-  clearFilters: () => void;
-  controlsDisabled: boolean;
-  loadingMode: LoadingMode | null;
-  onAttributeRangeChange: (urlKey: string, value: string) => void;
-  onPriceRangeChange: (value: ShopPriceRangeValue) => void;
-  onSearch: () => void;
-  onSortChange: (value: SortValue) => void;
-  priceRangeValue: ShopPriceRangeValue;
-  searchValue: string;
-  setSearchValue: (value: string) => void;
-  showInlineLoading: boolean;
-  sortValue: SortValue;
-}) {
-  const isFilterLoading = loadingMode === "filter";
-  const isResetLoading = loadingMode === "reset";
-  const isSearchLoading = loadingMode === "search";
-  const showFilterLoading = showInlineLoading && isFilterLoading;
-  const showResetLoading = showInlineLoading && isResetLoading;
-  const showSearchLoading = showInlineLoading && isSearchLoading;
-
-  return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-      <form
-        className="col-span-2 min-w-0"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSearch();
-        }}
-      >
-        <div className="relative">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            size={16}
-          />
-          <Input
-            className="h-9 rounded-md bg-background pl-9"
-            placeholder="搜索编号、标题"
-            value={searchValue}
-            onChange={(event) => setSearchValue(event.target.value)}
-          />
+            <div
+              ref={loadMoreRef}
+              className="flex min-h-12 items-center justify-center py-4"
+            >
+              {loading && accounts.length > 0 && !error ? (
+                <LoadingLine
+                  label={
+                    loadingMode === "append"
+                      ? "正在加载更多账号..."
+                      : "正在刷新结果..."
+                  }
+                />
+              ) : accounts.length > 0 && !error && page >= totalPages ? (
+                <span className="text-xs font-medium text-muted-foreground">
+                  — 已展示全部 {total} 个账号 —
+                </span>
+              ) : accounts.length > 0 && !error ? (
+                <span className="text-xs text-muted-foreground">
+                  下滑加载更多
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
-      </form>
 
-      <Select
-        disabled={controlsDisabled}
-        value={priceRangeValue}
-        onValueChange={(value) =>
-          onPriceRangeChange(value as ShopPriceRangeValue)
-        }
-      >
-        <SelectTrigger
-          aria-label="价格区间"
-          className="h-9 rounded-md"
-          title="选择价格区间"
+        {/* Eldorado-Style Bottom Collapsible FAQ Accordion */}
+        <section
+          id="market-faq"
+          className="rounded-2xl border border-border bg-card p-5 sm:p-6"
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {SHOP_PRICE_RANGES.map((range) => (
-            <SelectItem key={range.value} value={range.value}>
-              {range.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <Select
-        disabled={controlsDisabled}
-        value={sortValue}
-        onValueChange={(value) => onSortChange(value as SortValue)}
-      >
-        <SelectTrigger
-          aria-label="排序"
-          className="h-9 rounded-md"
-          title="选择账号排序"
+          <div className="flex items-center gap-2 text-base font-extrabold">
+            <HelpCircle className="text-primary" size={18} />
+            <h2>
+              购买{isCodm ? " CODM 国际服" : "三国杀"}账号常见问题（FAQ）
+            </h2>
+          </div>
+
+          <div className="mt-4 divide-y divide-border/80">
+            {marketFaqItems.map((item, index) => {
+              const isOpen = openFaqIndex === index;
+              return (
+                <div key={item.question} className="py-3 first:pt-0 last:pb-0">
+                  <button
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center justify-between gap-3 text-left text-sm font-bold text-foreground transition-colors hover:text-primary"
+                    type="button"
+                    onClick={() => setOpenFaqIndex(isOpen ? null : index)}
+                  >
+                    <span>{item.question}</span>
+                    <ChevronDown
+                      className={cn(
+                        "shrink-0 text-muted-foreground transition-transform",
+                        isOpen && "rotate-180 text-primary",
+                      )}
+                      size={16}
+                    />
+                  </button>
+                  {isOpen ? (
+                    <p className="mt-2 pr-6 text-xs leading-6 text-muted-foreground sm:text-sm">
+                      {item.answer}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </section>
+
+      {/* Mobile Bottom Filter Drawer */}
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent
+          className="max-h-[84dvh] rounded-t-2xl border-border bg-card p-0"
+          side="bottom"
         >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {sortOptions.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {attributeFilterConfigs.map((config) => (
-        <Select
-          key={config.attributeKey}
-          disabled={controlsDisabled}
-          value={attributeSelections[config.urlKey] ?? "all"}
-          onValueChange={(value) =>
-            onAttributeRangeChange(config.urlKey, value)
-          }
-        >
-          <SelectTrigger
-            aria-label={`${config.label}数量`}
-            className="h-9 rounded-md"
-            title={`筛选${config.label}数量`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {config.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
-      <div className="col-span-2 grid grid-cols-2 gap-2">
-        <Button
-          className="h-9 rounded-md bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-          disabled={controlsDisabled}
-          title="搜索账号"
-          type="button"
-          onClick={onSearch}
-        >
-          {showSearchLoading ? <Spinner /> : <Search size={15} />}
-          {showSearchLoading ? "搜索中..." : "搜索"}
-        </Button>
-        <Button
-          className="h-9 rounded-md border-border bg-background px-3 text-xs"
-          disabled={controlsDisabled}
-          title="重置账号筛选"
-          type="button"
-          variant="outline"
-          onClick={clearFilters}
-        >
-          {showResetLoading || showFilterLoading ? (
-            <Spinner />
-          ) : (
-            <RotateCcw size={15} />
-          )}
-          {showResetLoading || showFilterLoading ? "加载中..." : "重置"}
-        </Button>
-      </div>
+          <SheetHeader className="border-b border-border px-5 py-4 text-left">
+            <SheetTitle className="flex items-center gap-2 text-base font-extrabold">
+              <SlidersHorizontal className="text-primary" size={16} />
+              <span>筛选{isCodm ? " CODM " : "三国杀"}账号</span>
+            </SheetTitle>
+            <SheetDescription className="text-xs">
+              支持自定义价格区间与快捷筛选，当前共匹配 {total} 个在售账号。
+            </SheetDescription>
+          </SheetHeader>
+          <div className="max-h-[calc(84dvh-134px)] space-y-5 overflow-y-auto px-5 py-4">
+            <FilterSections
+              attributeFilterConfigs={attributeFilterConfigs}
+              attributeSelections={attributeSelections}
+              hasCustomPrice={hasCustomPrice}
+              maxPriceDraft={maxPriceDraft}
+              minPriceDraft={minPriceDraft}
+              priceRange={priceRange}
+              setMaxPriceDraft={setMaxPriceDraft}
+              setMinPriceDraft={setMinPriceDraft}
+              onApplyCustomPrice={applyCustomPriceRange}
+              onAttributeChange={updateAttributeRange}
+              onPriceChange={updatePresetPriceRange}
+            />
+          </div>
+          <div className="grid grid-cols-[auto_1fr] gap-2.5 border-t border-border bg-card px-5 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+            <Button
+              className="h-10 rounded-lg px-4"
+              type="button"
+              variant="outline"
+              onClick={clearFilters}
+            >
+              <RotateCcw size={14} />
+              重置
+            </Button>
+            <Button
+              className="h-10 rounded-lg bg-primary font-extrabold text-primary-foreground hover:bg-primary/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+            >
+              查看 {total} 个账号
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
 
-function sameAttributeSelections(
-  first: ShopAttributeSelections,
-  second: ShopAttributeSelections,
-  configs: readonly ShopAttributeFilterConfig[],
-) {
-  return configs.every(
-    (config) =>
-      (first[config.urlKey] ?? "all") === (second[config.urlKey] ?? "all"),
+function FilterSections({
+  attributeFilterConfigs,
+  attributeSelections,
+  hasCustomPrice,
+  maxPriceDraft,
+  minPriceDraft,
+  onApplyCustomPrice,
+  onAttributeChange,
+  onPriceChange,
+  priceRange,
+  setMaxPriceDraft,
+  setMinPriceDraft,
+}: {
+  attributeFilterConfigs: readonly ShopAttributeFilterConfig[];
+  attributeSelections: ShopAttributeSelections;
+  hasCustomPrice: boolean;
+  maxPriceDraft: string;
+  minPriceDraft: string;
+  onApplyCustomPrice: () => void;
+  onAttributeChange: (urlKey: string, value: string) => void;
+  onPriceChange: (value: ShopPriceRangeValue) => void;
+  priceRange: ShopPriceRangeValue;
+  setMaxPriceDraft: (value: string) => void;
+  setMinPriceDraft: (value: string) => void;
+}) {
+  function handleCustomPriceSubmit(event: FormEvent) {
+    event.preventDefault();
+    onApplyCustomPrice();
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Eldorado Custom Min-Max Price + Presets */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+            价格区间（元）
+          </span>
+          {hasCustomPrice ? (
+            <span className="text-[10px] font-bold text-primary">自定义生效</span>
+          ) : null}
+        </div>
+
+        <form className="space-y-2" onSubmit={handleCustomPriceSubmit}>
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+            <Input
+              aria-label="最低价格"
+              className="h-8 rounded-lg bg-background px-2.5 font-mono text-xs"
+              inputMode="numeric"
+              min={0}
+              placeholder="最低 ¥"
+              type="number"
+              value={minPriceDraft}
+              onChange={(event) => setMinPriceDraft(event.target.value)}
+            />
+            <span className="text-xs text-muted-foreground">—</span>
+            <Input
+              aria-label="最高价格"
+              className="h-8 rounded-lg bg-background px-2.5 font-mono text-xs"
+              inputMode="numeric"
+              min={0}
+              placeholder="最高 ¥"
+              type="number"
+              value={maxPriceDraft}
+              onChange={(event) => setMaxPriceDraft(event.target.value)}
+            />
+          </div>
+          <Button
+            className="h-8 w-full rounded-lg border-primary/40 bg-primary/12 text-xs font-extrabold text-amber-800 hover:bg-primary hover:text-primary-foreground dark:text-primary dark:hover:text-primary-foreground"
+            size="sm"
+            type="submit"
+            variant="outline"
+          >
+            应用自定义价格
+          </Button>
+        </form>
+
+        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+          {SHOP_PRICE_RANGES.map((range) => {
+            const active = !hasCustomPrice && priceRange === range.value;
+            return (
+              <button
+                key={range.value}
+                aria-pressed={active}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1.5 text-left text-xs font-semibold transition-all",
+                  active
+                    ? "border-primary bg-primary/15 text-amber-800 dark:text-primary"
+                    : "border-border bg-background/70 text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                )}
+                type="button"
+                onClick={() => onPriceChange(range.value)}
+              >
+                {range.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Attribute Filter Groups */}
+      {attributeFilterConfigs.map((config) => {
+        const selected = attributeSelections[config.urlKey] ?? "all";
+        return (
+          <div
+            key={config.attributeKey}
+            className="space-y-2 border-t border-border/70 pt-4"
+          >
+            <div className="text-xs font-extrabold uppercase tracking-wide text-muted-foreground">
+              {config.label}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {config.options.map((option) => {
+                const active = selected === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    aria-pressed={active}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all",
+                      active
+                        ? "border-primary bg-primary/15 text-amber-800 dark:text-primary"
+                        : "border-border bg-background/70 text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                    )}
+                    type="button"
+                    onClick={() => onAttributeChange(config.urlKey, option.value)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
+}
+
+function parseDraftPrice(value: string): number | undefined {
+  if (!value.trim()) {
+    return undefined;
+  }
+
+  const parsed = Number(value.trim());
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return undefined;
+  }
+
+  return Math.floor(parsed);
 }
 
 function LoadErrorState({
@@ -659,23 +1240,23 @@ function LoadErrorState({
   onRetry: () => void;
 }) {
   return (
-    <Card className="rounded-md border-destructive/30 bg-destructive/5 shadow-none">
+    <Card className="rounded-xl border-destructive/30 bg-destructive/5 shadow-none">
       <CardContent className="flex flex-col items-center gap-3 p-5 text-center sm:flex-row sm:justify-between sm:text-left">
         <div className="min-w-0">
-          <div className="text-sm font-medium text-destructive">
+          <div className="text-sm font-semibold text-destructive">
             账号加载失败
           </div>
-          <div className="mt-1 text-sm text-muted-foreground">{message}</div>
+          <div className="mt-1 text-xs text-muted-foreground">{message}</div>
         </div>
         <Button
-          className="h-9 rounded-md"
+          className="h-9 rounded-lg"
           disabled={loading}
           title="重新加载账号"
           type="button"
           variant="outline"
           onClick={onRetry}
         >
-          {loading ? <Spinner /> : <RefreshCw size={16} />}
+          {loading ? <Spinner /> : <RefreshCw size={15} />}
           {loading ? "重试中..." : "重新加载"}
         </Button>
       </CardContent>
@@ -685,7 +1266,7 @@ function LoadErrorState({
 
 function LoadingLine({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+    <span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground sm:text-sm">
       <Spinner />
       {label}
     </span>

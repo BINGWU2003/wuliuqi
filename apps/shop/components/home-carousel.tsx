@@ -1,12 +1,8 @@
 "use client";
 
 import type { CarouselItem } from "@wuliuqi/types";
-import { Button } from "@wuliuqi/ui/components/button";
-import { Skeleton } from "@wuliuqi/ui/components/skeleton";
-import { toast } from "@wuliuqi/ui/components/sonner";
-import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import {
   useCallback,
@@ -22,11 +18,27 @@ const CAROUSEL_NAME = "home_ads";
 const SWIPE_THRESHOLD = 48;
 const AUTO_PLAY_INTERVAL_MS = 5000;
 const AUTO_PLAY_PAUSE_AFTER_INTERACTION_MS = 5000;
+const CAROUSEL_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let cachedCarousel: { items: CarouselItem[]; savedAt: number } | null = null;
+
+function readCachedCarousel(): CarouselItem[] | null {
+  if (typeof window === "undefined" || !cachedCarousel) {
+    return null;
+  }
+
+  if (Date.now() - cachedCarousel.savedAt > CAROUSEL_CACHE_TTL_MS) {
+    cachedCarousel = null;
+    return null;
+  }
+
+  return cachedCarousel.items;
+}
 
 export function HomeCarousel() {
-  const [items, setItems] = useState<CarouselItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [initialItems] = useState(() => readCachedCarousel());
+  const [items, setItems] = useState<CarouselItem[]>(() => initialItems ?? []);
+  const [loaded, setLoaded] = useState(() => initialItems !== null);
   const [active, setActive] = useState(0);
   const [focusPaused, setFocusPaused] = useState(false);
   const [hoverPaused, setHoverPaused] = useState(false);
@@ -34,62 +46,40 @@ export function HomeCarousel() {
   const dragStartXRef = useRef<number | null>(null);
   const dragPointerIdRef = useRef<number | null>(null);
   const autoPlayPausedUntilRef = useRef(0);
-  const requestIdRef = useRef(0);
-  const requestControllerRef = useRef<AbortController | null>(null);
-
-  const loadCarousel = useCallback(async (retry = false) => {
-    const requestId = ++requestIdRef.current;
-    const controller = new AbortController();
-
-    requestControllerRef.current?.abort();
-    requestControllerRef.current = controller;
-    setLoading(true);
-
-    if (!retry) {
-      setError("");
-    }
-
-    try {
-      const carousel = await fetchCarousel(CAROUSEL_NAME, {
-        signal: controller.signal,
-      });
-
-      if (requestId !== requestIdRef.current) {
-        return;
-      }
-
-      setItems(carousel.items);
-      setError("");
-    } catch (loadError) {
-      if (
-        controller.signal.aborted ||
-        requestId !== requestIdRef.current ||
-        isAbortError(loadError)
-      ) {
-        return;
-      }
-
-      const message =
-        loadError instanceof Error ? loadError.message : "轮播图加载失败";
-      setItems([]);
-      setError(message);
-      toast.error(message);
-    } finally {
-      if (requestId === requestIdRef.current) {
-        requestControllerRef.current = null;
-        setLoading(false);
-      }
-    }
-  }, []);
 
   useEffect(() => {
-    void loadCarousel();
+    if (initialItems !== null) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let mounted = true;
+
+    fetchCarousel(CAROUSEL_NAME, { signal: controller.signal })
+      .then((carousel) => {
+        if (!mounted) {
+          return;
+        }
+        cachedCarousel = { items: carousel.items, savedAt: Date.now() };
+        setItems(carousel.items);
+      })
+      .catch(() => {
+        // Silently hide promo strip on load error so homepage stays clean
+        if (mounted) {
+          setItems([]);
+        }
+      })
+      .finally(() => {
+        if (mounted) {
+          setLoaded(true);
+        }
+      });
 
     return () => {
-      requestIdRef.current += 1;
-      requestControllerRef.current?.abort();
+      mounted = false;
+      controller.abort();
     };
-  }, [loadCarousel]);
+  }, [initialItems]);
 
   useEffect(() => {
     if (
@@ -128,7 +118,6 @@ export function HomeCarousel() {
 
     return () => {
       disposed = true;
-
       if (timer !== undefined) {
         window.clearTimeout(timer);
       }
@@ -218,45 +207,7 @@ export function HomeCarousel() {
     }
   }
 
-  if (loading && !error) {
-    return (
-      <section
-        aria-label="首页轮播图占位"
-        className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
-      >
-        <Skeleton className="size-full rounded-none" />
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section
-        aria-label="首页轮播图加载失败"
-        className="relative mx-auto flex aspect-[3/1] w-full max-w-6xl items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-card p-4 text-center shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
-      >
-        <div className="flex flex-col items-center gap-3">
-          <div className="space-y-1">
-            <div className="text-sm font-medium">轮播图加载失败</div>
-            <div className="text-sm text-muted-foreground">{error}</div>
-          </div>
-          <Button
-            className="h-9 rounded-md"
-            disabled={loading}
-            title="重新加载轮播图"
-            type="button"
-            variant="outline"
-            onClick={() => void loadCarousel(true)}
-          >
-            {loading ? <Spinner /> : <RefreshCw size={16} />}
-            {loading ? "重试中..." : "重新加载"}
-          </Button>
-        </div>
-      </section>
-    );
-  }
-
-  if (items.length === 0) {
+  if (!loaded || items.length === 0) {
     return null;
   }
 
@@ -268,8 +219,8 @@ export function HomeCarousel() {
 
   return (
     <section
-      aria-label="首页轮播图"
-      className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
+      aria-label="店铺活动公告横幅"
+      className="group relative aspect-[2/1] w-full overflow-hidden rounded-2xl border border-border bg-card shadow-lg shadow-black/20 sm:aspect-[11/5] lg:max-h-[460px]"
       style={{ touchAction: "pan-y" }}
       onBlurCapture={handleBlur}
       onFocusCapture={() => setFocusPaused(true)}
@@ -282,42 +233,40 @@ export function HomeCarousel() {
       <Image
         fill
         priority
-        className="select-none object-cover"
+        className="select-none object-cover object-center"
         draggable={false}
-        sizes="(min-width: 1152px) 1152px, 100vw"
+        sizes="(min-width: 1280px) 1280px, 100vw"
         src={current.url}
-        alt="首页轮播图"
+        alt="店铺活动横幅"
         unoptimized
       />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/50 to-transparent" />
       {items.length > 1 ? (
         <>
           <button
-            aria-label="上一张轮播图"
-            className="absolute left-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-r-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
-            title="上一张"
+            aria-label="上一张活动横幅"
+            className="absolute left-3.5 top-1/2 hidden size-10 -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/50 text-white/90 backdrop-blur-md transition-all hover:border-primary/70 hover:bg-black/75 hover:text-primary focus-visible:opacity-100 sm:grid sm:opacity-75 sm:group-hover:opacity-100"
             type="button"
             onClick={showPrevious}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronLeft aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronLeft size={21} />
           </button>
           <button
-            aria-label="下一张轮播图"
-            className="absolute right-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-l-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
-            title="下一张"
+            aria-label="下一张活动横幅"
+            className="absolute right-3.5 top-1/2 hidden size-10 -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/50 text-white/90 backdrop-blur-md transition-all hover:border-primary/70 hover:bg-black/75 hover:text-primary focus-visible:opacity-100 sm:grid sm:opacity-75 sm:group-hover:opacity-100"
             type="button"
             onClick={showNext}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronRight aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronRight size={21} />
           </button>
-          <div className="absolute bottom-1 right-2 flex items-center rounded-full bg-black/25 px-1 py-0.5 backdrop-blur-sm sm:hidden">
+          <div className="absolute bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 backdrop-blur-md">
             {items.map((item, index) => (
               <button
                 key={`${item.url}-${item.sortOrder}`}
-                aria-label={`切换到第 ${index + 1} 张轮播图`}
-                className="group grid size-5 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white"
-                title={`切换到第 ${index + 1} 张轮播图`}
+                aria-label={`切换到第 ${index + 1} 张横幅`}
+                className="flex h-3 cursor-pointer items-center"
                 type="button"
                 onClick={() => {
                   pauseAutoPlay();
@@ -330,8 +279,8 @@ export function HomeCarousel() {
               >
                 <span
                   className={cn(
-                    "size-1.5 rounded-full bg-white/60 transition-colors group-hover:bg-white",
-                    index === active && "bg-white",
+                    "h-1.5 rounded-full transition-all",
+                    index === active ? "w-6 bg-primary" : "w-1.5 bg-white/55",
                   )}
                 />
               </button>
@@ -341,8 +290,4 @@ export function HomeCarousel() {
       ) : null}
     </section>
   );
-}
-
-function isAbortError(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
 }

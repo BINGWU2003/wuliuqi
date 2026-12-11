@@ -11,18 +11,24 @@ import {
 } from "../lib/theme";
 import { Button } from "./button";
 
-export function ThemeToggle({ storageKey }: { storageKey: string }) {
-  const [theme, setTheme] = useState<Theme>("light");
+export function ThemeToggle({
+  defaultTheme,
+  storageKey,
+}: {
+  defaultTheme?: Theme;
+  storageKey: string;
+}) {
+  const [theme, setTheme] = useState<Theme>(defaultTheme ?? "light");
   const [mounted, setMounted] = useState(false);
   const isDark = mounted && theme === "dark";
 
   useEffect(() => {
-    const initialTheme = getDocumentTheme(storageKey);
+    const initialTheme = getDocumentTheme(storageKey, defaultTheme);
 
     setTheme(initialTheme);
     applyTheme(initialTheme);
     setMounted(true);
-  }, [storageKey]);
+  }, [defaultTheme, storageKey]);
 
   function toggleTheme() {
     const nextTheme = getNextTheme(theme);

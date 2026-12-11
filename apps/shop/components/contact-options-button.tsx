@@ -10,27 +10,35 @@ import {
 } from "@wuliuqi/ui/components/sheet";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import { ExternalLink, MessageCircle, MessagesSquare } from "lucide-react";
+import {
+  Copy,
+  ExternalLink,
+  MessageCircle,
+  MessagesSquare,
+  ShieldCheck,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { AccountContactMethod } from "@/lib/analytics";
+import { copyText } from "@/lib/clipboard";
 import { SHOP_WECHAT_ID, SHOP_XIANYU_URL } from "@/lib/contact";
 
-type ContactButtonVariant = "full" | "floating";
+type ContactButtonVariant = "full" | "header" | "outline";
 
 export function ContactOptionsButton({
-  avoidBottomTabs = false,
   className,
+  label = "联系卖家",
   onContactClick,
   variant = "full",
 }: {
-  avoidBottomTabs?: boolean;
   className?: string;
+  label?: string;
   onContactClick?: (method: AccountContactMethod) => void;
   variant?: ContactButtonVariant;
 }) {
   const [open, setOpen] = useState(false);
-  const isFloating = variant === "floating";
+  const isHeader = variant === "header";
+  const isOutline = variant === "outline";
 
   async function openWechat() {
     onContactClick?.("wechat");
@@ -47,6 +55,16 @@ export function ContactOptionsButton({
     window.location.href = "weixin://";
   }
 
+  async function copyWechatOnly() {
+    const copied = await copyText(SHOP_WECHAT_ID);
+
+    if (copied) {
+      toast.success(`已复制微信号：${SHOP_WECHAT_ID}`);
+    } else {
+      toast.error("复制失败，请手动长按复制");
+    }
+  }
+
   function openXianyu() {
     onContactClick?.("xianyu");
     setOpen(false);
@@ -56,51 +74,67 @@ export function ContactOptionsButton({
   return (
     <>
       <Button
-        aria-label="联系卖家"
+        aria-label={label}
         className={cn(
-          isFloating
-            ? [
-                "fixed right-4 z-40 h-12 rounded-full px-4 shadow-lg shadow-black/15",
-                "sm:right-6 sm:h-11 sm:px-5",
-                avoidBottomTabs
-                  ? "bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)] sm:bottom-6"
-                  : "bottom-[calc(env(safe-area-inset-bottom)+1rem)] sm:bottom-6",
-              ]
-            : "h-11 w-full rounded-md",
+          isHeader
+            ? "h-9 rounded-lg bg-primary px-3.5 text-xs font-extrabold text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+            : isOutline
+              ? "h-11 w-full rounded-lg border-border bg-secondary/80 font-bold text-foreground hover:border-primary/60 hover:bg-accent"
+              : "h-11 w-full rounded-lg bg-primary font-extrabold text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90",
           className,
         )}
-        title="联系卖家"
+        title={label}
         type="button"
+        variant={isOutline ? "outline" : "default"}
         onClick={() => setOpen(true)}
       >
-        <MessagesSquare size={isFloating ? 19 : 18} />
-        <span className={cn(isFloating && "hidden sm:inline")}>联系卖家</span>
+        <MessagesSquare size={isHeader ? 15 : 17} />
+        <span>{label}</span>
       </Button>
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
-          className="left-1/2 max-h-[calc(100vh-2rem)] w-full max-w-md -translate-x-1/2 rounded-t-lg p-0"
+          className="left-1/2 max-h-[calc(100vh-2rem)] w-full max-w-md -translate-x-1/2 rounded-t-2xl border-border bg-card p-0"
           side="bottom"
         >
           <SheetHeader className="border-b border-border px-5 py-4 text-left">
-            <SheetTitle>选择联系方式</SheetTitle>
-            <SheetDescription>
-              微信号：{SHOP_WECHAT_ID}
+            <div className="flex items-center justify-between gap-2 pr-8">
+              <SheetTitle className="text-base font-extrabold">
+                联系官方客服
+              </SheetTitle>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                <ShieldCheck size={12} />
+                567手游店
+              </span>
+            </div>
+            <SheetDescription className="flex items-center justify-between gap-2 pt-1 text-xs">
+              <span>官方微信号：{SHOP_WECHAT_ID}</span>
+              <button
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-bold text-foreground transition-colors hover:border-primary/60"
+                type="button"
+                onClick={copyWechatOnly}
+              >
+                <Copy size={11} />
+                仅复制
+              </button>
             </SheetDescription>
           </SheetHeader>
 
           <div className="space-y-3 p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
             <ContactOption
-              description="复制微信号并打开微信"
-              icon={<MessageCircle size={20} />}
-              title="微信联系"
-              onClick={openWechat}
+              accentClassName="bg-primary text-primary-foreground"
+              description="跳转闲鱼「567手游店」，平台担保交易更安心"
+              icon={<ExternalLink size={19} />}
+              tag="担保推荐"
+              title="闲鱼店铺沟通"
+              onClick={openXianyu}
             />
             <ContactOption
-              description="通过闲鱼店铺沟通"
-              icon={<ExternalLink size={20} />}
-              title="闲鱼联系"
-              onClick={openXianyu}
+              accentClassName="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+              description="自动复制微信号并拉起微信，售前答疑 / 分期 / 预定"
+              icon={<MessageCircle size={19} />}
+              title="微信直接联系"
+              onClick={openWechat}
             />
           </div>
         </SheetContent>
@@ -110,28 +144,42 @@ export function ContactOptionsButton({
 }
 
 function ContactOption({
+  accentClassName,
   description,
   icon,
   onClick,
+  tag,
   title,
 }: {
+  accentClassName: string;
   description: string;
   icon: ReactNode;
   onClick: () => void;
+  tag?: string;
   title: string;
 }) {
   return (
     <button
-      className="flex w-full items-center gap-3 rounded-md border border-border bg-card p-4 text-left transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+      className="flex w-full items-center gap-3.5 rounded-xl border border-border bg-background/80 p-4 text-left transition-all hover:border-primary/60 hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       type="button"
       onClick={onClick}
     >
-      <span className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+      <span
+        className={cn(
+          "grid size-11 shrink-0 place-items-center rounded-xl",
+          accentClassName,
+        )}
+      >
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-foreground">
-          {title}
+        <span className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+          <span>{title}</span>
+          {tag ? (
+            <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-primary">
+              {tag}
+            </span>
+          ) : null}
         </span>
         <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
           {description}
@@ -139,32 +187,4 @@ function ContactOption({
       </span>
     </button>
   );
-}
-
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return fallbackCopyText(text);
-  }
-}
-
-function fallbackCopyText(text: string) {
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.left = "-9999px";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    document.body.removeChild(textarea);
-  }
 }

@@ -14,24 +14,34 @@ export function getSystemTheme(): Theme {
   return window.matchMedia(DARK_THEME_QUERY).matches ? "dark" : "light";
 }
 
-export function getPreferredTheme(storageKey: string): Theme {
+export function getPreferredTheme(
+  storageKey: string,
+  defaultTheme?: Theme,
+): Theme {
   if (typeof window === "undefined") {
-    return "light";
+    return defaultTheme ?? "light";
   }
 
   const storedTheme = window.localStorage.getItem(storageKey);
 
-  return isTheme(storedTheme) ? storedTheme : getSystemTheme();
+  return isTheme(storedTheme)
+    ? storedTheme
+    : (defaultTheme ?? getSystemTheme());
 }
 
-export function getDocumentTheme(storageKey: string): Theme {
+export function getDocumentTheme(
+  storageKey: string,
+  defaultTheme?: Theme,
+): Theme {
   if (typeof document === "undefined") {
-    return getPreferredTheme(storageKey);
+    return getPreferredTheme(storageKey, defaultTheme);
   }
 
   const documentTheme = document.documentElement.dataset.theme;
 
-  return isTheme(documentTheme) ? documentTheme : getPreferredTheme(storageKey);
+  return isTheme(documentTheme)
+    ? documentTheme
+    : getPreferredTheme(storageKey, defaultTheme);
 }
 
 export function getNextTheme(theme: Theme): Theme {
@@ -55,17 +65,18 @@ export function persistTheme(storageKey: string, theme: Theme) {
   window.localStorage.setItem(storageKey, theme);
 }
 
-export function getThemeInitScript(storageKey: string) {
+export function getThemeInitScript(storageKey: string, defaultTheme?: Theme) {
+  const fallbackExpression = defaultTheme
+    ? JSON.stringify(defaultTheme)
+    : `(window.matchMedia && window.matchMedia(${JSON.stringify(DARK_THEME_QUERY)}).matches ? "dark" : "light")`;
+
   return `
     try {
       var storedTheme = localStorage.getItem(${JSON.stringify(storageKey)});
-      var systemTheme =
-        window.matchMedia && window.matchMedia(${JSON.stringify(DARK_THEME_QUERY)}).matches
-          ? "dark"
-          : "light";
+      var fallbackTheme = ${fallbackExpression};
       var theme = storedTheme === "light" || storedTheme === "dark"
         ? storedTheme
-        : systemTheme;
+        : fallbackTheme;
       document.documentElement.classList.toggle("dark", theme === "dark");
       document.documentElement.dataset.theme = theme;
     } catch (_) {}

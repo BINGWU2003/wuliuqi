@@ -18,22 +18,21 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "五六七手游店",
-  description: "CODM 账号展示、筛选和购买指引",
+  title: "五六七手游店 | CODM & 三国杀精品账号交易平台",
+  description:
+    "参考国际交易市场体验打造的 CODM 国际服与三国杀精品账号交易平台，支持多维筛选、实拍验号与闲鱼担保交易。",
 };
 
 export default function RootLayout({
   children,
-  modal,
 }: Readonly<{
   children: React.ReactNode;
-  modal: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
+    <html lang="zh-CN" className="dark" suppressHydrationWarning>
       <head>
         <Script id="theme-init" strategy="beforeInteractive">
-          {getThemeInitScript("wuliuqi-shop-theme")}
+          {getThemeInitScript("wuliuqi-shop-theme", "dark")}
         </Script>
       </head>
       <body
@@ -41,7 +40,6 @@ export default function RootLayout({
       >
         <PostHogProvider>
           <ShopFrame>{children}</ShopFrame>
-          {modal}
         </PostHogProvider>
         <Toaster />
         <Analytics />
