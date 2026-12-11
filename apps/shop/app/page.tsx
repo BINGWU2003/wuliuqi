@@ -1,148 +1,229 @@
-import { HomeAccountFeed } from "@/components/home-account-feed";
-import { HomeCarousel } from "@/components/home-carousel";
+import type { Metadata } from "next";
 import {
-  gameListHref,
-  homeFilterSearchParams,
-  parseHomeFilterState,
-} from "@/lib/shop-filters";
-import type { ShopSearchParams } from "@/lib/shop-filters";
-import { GAME_KEY } from "@wuliuqi/types";
-import {
+  ArrowRight,
   BadgeCheck,
   Camera,
-  ChevronRight,
   Headphones,
   ShieldCheck,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
+import { HomeCarousel } from "@/components/home-carousel";
+import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
+import { Container } from "@/components/ui/container";
+import { Page } from "@/components/ui/page";
+import { Sections } from "@/components/ui/sections";
+import { GAME_COLLECTIONS, SHOP_CONFIG } from "@/lib/config";
+import {
+  getFeaturedAccounts,
+  getGameAccountCounts,
+  getHomeCarouselItems,
+} from "@/lib/server/catalog";
+import { buildCollectionHref } from "@/lib/shop-filters";
 
-export default async function Home({
-  searchParams,
-}: {
-  searchParams: Promise<ShopSearchParams>;
-}) {
-  const initialFilters = parseHomeFilterState(await searchParams);
+export const dynamic = "force-dynamic";
 
-  return (
-    <main className="flex flex-col gap-5 sm:gap-6">
-      <HomeCarousel />
-      <TrustStrip />
-      <section
-        aria-label="游戏快捷入口"
-        className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-3"
-      >
-        <GameShortcut
-          description="使命召唤手游"
-          href={gameListHref(GAME_KEY.codm, initialFilters)}
-          imageAlt="Call of Duty: Mobile 国际服官方图标"
-          imageSrc="/game-icons/codm-global.png"
-          title="CODM"
-        />
-        <GameShortcut
-          description="武将皮肤账号"
-          href={gameListHref(GAME_KEY.sanguosha, initialFilters)}
-          imageAlt="三国杀官方图标"
-          imageClassName="object-left"
-          imageSrc="/game-icons/sanguosha.png"
-          title="三国杀"
-        />
-      </section>
-      <HomeAccountFeed
-        key={homeFilterSearchParams(initialFilters).toString()}
-        initialFilters={initialFilters}
-      />
-    </main>
-  );
-}
+export const metadata: Metadata = {
+  description: SHOP_CONFIG.siteDescription,
+  openGraph: {
+    description: SHOP_CONFIG.siteDescription,
+    title: `${SHOP_CONFIG.siteName} — 严选实拍手游账号`,
+    type: "website",
+    url: "/",
+  },
+  title: `${SHOP_CONFIG.siteName} — 严选实拍手游账号`,
+};
 
-function GameShortcut({
-  description,
-  href,
-  imageAlt,
-  imageClassName,
-  imageSrc,
-  title,
-}: {
-  description: string;
-  href: string;
-  imageAlt: string;
-  imageClassName?: string;
-  imageSrc: string;
-  title: string;
-}) {
-  return (
-    <Link
-      className="group flex min-h-20 items-center gap-3 rounded-xl border border-border/80 bg-card p-3 shadow-sm transition-[transform,border-color,box-shadow] hover:-translate-y-0.5 hover:border-foreground/30 hover:shadow-md active:translate-y-0 sm:min-h-24 sm:p-4"
-      href={href}
-    >
-      <span className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted shadow-sm ring-1 ring-black/5 sm:size-12">
-        <Image
-          alt={imageAlt}
-          className={`object-cover ${imageClassName ?? "object-center"}`}
-          fill
-          sizes="(min-width: 640px) 48px, 44px"
-          src={imageSrc}
-        />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold">{title}</span>
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
-          {description}
-        </span>
-      </span>
-      <ChevronRight
-        className="shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-        size={18}
-      />
-    </Link>
-  );
-}
-
-const trustItems = [
-  {
-    description: "平台联系更安心",
-    icon: <ShieldCheck size={18} />,
-    title: "闲鱼担保交易",
-  },
-  {
-    description: "多图展示账号内容",
-    icon: <Camera size={18} />,
-    title: "账号实拍截图",
-  },
-  {
-    description: "编号与价格先确认",
-    icon: <BadgeCheck size={18} />,
-    title: "购买前可核验",
-  },
-  {
-    description: "下单问题及时沟通",
-    icon: <Headphones size={18} />,
-    title: "售前咨询答疑",
-  },
+const TRUST_HIGHLIGHTS = [
+  { icon: ShieldCheck, label: "闲鱼担保交易" },
+  { icon: Camera, label: "多图实拍展示" },
+  { icon: BadgeCheck, label: "购前核验编号与价格" },
+  { icon: Headphones, label: "一对一售前答疑" },
 ] as const;
+
+export default async function HomePage() {
+  const carouselItems = await getHomeCarouselItems();
+
+  return (
+    <Page className="pt-5 lg:pt-8">
+      <Container>
+        <Sections>
+          <div className="space-y-5">
+            <HomeCarousel items={carouselItems} />
+            <TrustStrip />
+          </div>
+
+          <section aria-label="游戏专区入口" className="space-y-4">
+            <div className="flex items-end justify-between gap-4">
+              <h2 className="text-xl font-medium tracking-tight sm:text-2xl">
+                按游戏浏览
+              </h2>
+              <Link
+                className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                href="/collections/all"
+              >
+                全部账号
+                <ArrowRight className="size-4" />
+              </Link>
+            </div>
+            <Suspense fallback={<GameCollectionsFallback />}>
+              <GameCollectionsSection />
+            </Suspense>
+          </section>
+
+          <section aria-label="最新上架账号" className="space-y-5">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-medium tracking-tight sm:text-2xl">
+                  最新上架
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  严选在售实拍账号，点击即可查看完整截图与详细属性
+                </p>
+              </div>
+              <Link
+                className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                href="/collections/all"
+              >
+                查看全部
+                <ArrowRight className="size-4" />
+              </Link>
+            </div>
+
+            <Suspense fallback={<FeaturedAccountsFallback />}>
+              <FeaturedAccountsGrid />
+            </Suspense>
+          </section>
+        </Sections>
+      </Container>
+    </Page>
+  );
+}
 
 function TrustStrip() {
   return (
-    <section
+    <div
       aria-label="交易保障"
-      className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-x-3 gap-y-4 rounded-xl border border-border/80 bg-card px-3 py-4 shadow-xs sm:grid-cols-4 sm:px-4"
+      className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-y border-border/70 py-3.5 text-xs text-muted-foreground sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:text-sm"
     >
-      {trustItems.map((item) => (
-        <div className="flex min-w-0 items-center gap-2.5" key={item.title}>
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
-            {item.icon}
-          </span>
-          <span className="min-w-0">
-            <span className="block truncate text-xs font-bold sm:text-sm">
-              {item.title}
-            </span>
-            <span className="mt-0.5 block truncate text-[10px] text-muted-foreground sm:text-[11px]">
-              {item.description}
-            </span>
-          </span>
+      {TRUST_HIGHLIGHTS.map(({ icon: Icon, label }) => (
+        <div key={label} className="flex min-w-0 items-center gap-2">
+          <Icon className="size-4 shrink-0 text-foreground/75" />
+          <span className="truncate">{label}</span>
         </div>
       ))}
-    </section>
+    </div>
+  );
+}
+
+async function GameCollectionsSection() {
+  const counts = await getGameAccountCounts().catch(() => null);
+
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {GAME_COLLECTIONS.map((collection) => {
+        const count =
+          collection.gameKey && counts ? counts[collection.gameKey] : null;
+
+        return (
+          <Link
+            key={collection.handle}
+            className="group flex items-center gap-4 rounded-xl bg-muted/65 p-5 transition-colors hover:bg-muted"
+            href={buildCollectionHref(collection.handle)}
+          >
+            {collection.imageSrc ? (
+              <div className="relative size-14 shrink-0 overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-black/5 sm:size-16">
+                <Image
+                  alt={collection.imageAlt ?? collection.title}
+                  className={`object-cover transition-transform duration-300 group-hover:scale-105 ${collection.imageClassName ?? "object-center"}`}
+                  fill
+                  sizes="64px"
+                  src={collection.imageSrc}
+                />
+              </div>
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-base font-medium text-foreground sm:text-lg">
+                  {collection.title}
+                </span>
+                {count !== null ? (
+                  <span className="shrink-0 rounded-full bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground">
+                    {count}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground sm:text-sm">
+                {collection.description}
+              </p>
+            </div>
+            <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" />
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function GameCollectionsFallback() {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {[0, 1].map((index) => (
+        <div
+          key={index}
+          className="h-24 animate-pulse rounded-xl bg-muted/65 sm:h-28"
+        />
+      ))}
+    </div>
+  );
+}
+
+async function FeaturedAccountsGrid() {
+  const { list, total } = await getFeaturedAccounts(
+    SHOP_CONFIG.homeFeaturedLimit,
+  );
+
+  if (list.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border px-6 py-16 text-center text-sm text-muted-foreground">
+        暂无在售账号，稍后再来看看
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
+        {list.map((account, index) => (
+          <ProductCard
+            key={`${account.gameKey}-${account.id}`}
+            account={account}
+            eager={index < 4}
+          />
+        ))}
+      </div>
+      {total > list.length ? (
+        <div className="flex justify-center">
+          <Link
+            className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-background px-6 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+            href="/collections/all"
+          >
+            浏览全部 {total} 个在售账号
+            <ArrowRight className="size-4" />
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function FeaturedAccountsFallback() {
+  return (
+    <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
+      {Array.from({ length: SHOP_CONFIG.homeFeaturedLimit }).map((_, index) => (
+        <ProductCardSkeleton key={index} />
+      ))}
+    </div>
   );
 }

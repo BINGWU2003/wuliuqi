@@ -1,17 +1,16 @@
 import {
   ACCOUNT_SORT,
   ACCOUNT_SORT_VALUES,
-  GAME_KEY,
-  HOME_GAME_FILTER,
-  HOME_GAME_FILTERS,
   SHOP_GAME_ATTRIBUTE_FILTERS,
 } from "@wuliuqi/types";
 import type {
   AccountSort,
   GameKey,
-  HomeGameFilter,
+  ShopAttributeFilterConfig,
   ShopAttributeFilterOption,
 } from "@wuliuqi/types";
+import type { CollectionHandle } from "./config";
+import { isGameKey } from "./config";
 
 export interface ShopPriceRangeOption {
   label: string;
@@ -29,26 +28,34 @@ export const SHOP_PRICE_RANGES = [
   { label: "¥5000 以上", min: 5001, value: "5000+" },
 ] as const satisfies readonly ShopPriceRangeOption[];
 
+export const SHOP_SORT_OPTIONS: readonly { label: string; value: AccountSort }[] = [
+  { label: "最新上架", value: ACCOUNT_SORT.latest },
+  { label: "价格从低到高", value: ACCOUNT_SORT.priceAsc },
+  { label: "价格从高到低", value: ACCOUNT_SORT.priceDesc },
+];
+
 export type ShopPriceRangeValue = (typeof SHOP_PRICE_RANGES)[number]["value"];
 export type ShopAttributeSelections = Record<string, string>;
 
-export interface HomeFilterState {
-  gameKey: HomeGameFilter;
+export interface CollectionFilterState {
+  attributeSelections: ShopAttributeSelections;
+  keyword: string;
+  maxPrice?: number;
+  minPrice?: number;
   priceRange: ShopPriceRangeValue;
   sort: AccountSort;
 }
 
-export interface AccountListFilterState {
-  attributeSelections: ShopAttributeSelections;
-  keyword: string;
-  priceRange: ShopPriceRangeValue;
-  sort: AccountSort;
+export interface ActiveFilterBadge {
+  id: string;
+  label: string;
+  nextState: CollectionFilterState;
 }
 
 type SearchParamValue = string | string[] | undefined;
 export type ShopSearchParams = Record<string, SearchParamValue>;
 
-function firstParam(value: SearchParamValue) {
+function firstParam(value: SearchParamValue): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
@@ -64,27 +71,39 @@ function validPriceRange(value: string | undefined): ShopPriceRangeValue {
     : "all";
 }
 
-export function parseHomeFilterState(
-  searchParams: ShopSearchParams,
-): HomeFilterState {
-  const rawGameKey = firstParam(searchParams.game);
-  const gameKey = HOME_GAME_FILTERS.some((value) => value === rawGameKey)
-    ? (rawGameKey as HomeGameFilter)
-    : HOME_GAME_FILTER.all;
+function parseNonNegativeInt(value: string | undefined): number | undefined {
+  if (!value) {
+    return undefined;
+  }
 
-  return {
-    gameKey,
-    priceRange: validPriceRange(firstParam(searchParams.price)),
-    sort: validSort(firstParam(searchParams.sort)),
-  };
+  const trimmed = value.trim();
+
+  if (!trimmed || !/^\d+(\.\d+)?$/.test(trimmed)) {
+    return undefined;
+  }
+
+  const parsed = Number(trimmed);
+
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return undefined;
+  }
+
+  return Math.floor(parsed);
 }
 
-export function parseAccountListFilterState(
+export function getAttributeFilterConfigs(
+  handle: CollectionHandle,
+): readonly ShopAttributeFilterConfig[] {
+  return isGameKey(handle) ? SHOP_GAME_ATTRIBUTE_FILTERS[handle] : [];
+}
+
+export function parseCollectionFilterState(
   searchParams: ShopSearchParams,
-  gameKey: GameKey,
-): AccountListFilterState {
+  handle: CollectionHandle,
+): CollectionFilterState {
+  const configs = getAttributeFilterConfigs(handle);
   const attributeSelections = Object.fromEntries(
-    SHOP_GAME_ATTRIBUTE_FILTERS[gameKey].map((config) => {
+    configs.map((config) => {
       const rawValue = firstParam(searchParams[config.urlKey]);
       const value =
         rawValue && config.options.some((option) => option.value === rawValue)
@@ -95,10 +114,27 @@ export function parseAccountListFilterState(
     }),
   );
 
+  const rawMin = parseNonNegativeInt(firstParam(searchParams.min));
+  const rawMax = parseNonNegativeInt(firstParam(searchParams.max));
+  const hasCustomPrice = rawMin !== undefined || rawMax !== undefined;
+
+  let minPrice = rawMin;
+  let maxPrice = rawMax;
+
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
+    [minPrice, maxPrice] = [maxPrice, minPrice];
+  }
+
+  const priceRange = hasCustomPrice
+    ? "all"
+    : validPriceRange(firstParam(searchParams.price));
+
   return {
     attributeSelections,
     keyword: firstParam(searchParams.q)?.trim() ?? "",
-    priceRange: validPriceRange(firstParam(searchParams.price)),
+    ...(minPrice !== undefined ? { minPrice } : {}),
+    ...(maxPrice !== undefined ? { maxPrice } : {}),
+    priceRange,
     sort: validSort(firstParam(searchParams.sort)),
   };
 }
@@ -119,35 +155,45 @@ export function attributeRangeOption(
     ?.options.find((option) => option.value === value);
 }
 
-export function homeFilterSearchParams(state: HomeFilterState) {
-  const params = new URLSearchParams();
-
-  if (state.gameKey !== HOME_GAME_FILTER.all) {
-    params.set("game", state.gameKey);
+export function resolveEffectivePriceBounds(state: CollectionFilterState): {
+  max?: number;
+  min?: number;
+} {
+  if (state.minPrice !== undefined || state.maxPrice !== undefined) {
+    return {
+      ...(state.minPrice !== undefined ? { min: state.minPrice } : {}),
+      ...(state.maxPrice !== undefined ? { max: state.maxPrice } : {}),
+    };
   }
 
-  if (state.priceRange !== "all") {
-    params.set("price", state.priceRange);
-  }
+  const preset = priceRangeOption(state.priceRange);
 
-  if (state.sort !== ACCOUNT_SORT.latest) {
-    params.set("sort", state.sort);
-  }
-
-  return params;
+  return {
+    ...(preset?.min !== undefined ? { min: preset.min } : {}),
+    ...(preset?.max !== undefined ? { max: preset.max } : {}),
+  };
 }
 
-export function accountListSearchParams(
-  state: AccountListFilterState,
-  gameKey: GameKey,
-) {
+export function collectionFilterSearchParams(
+  state: CollectionFilterState,
+  handle: CollectionHandle,
+): URLSearchParams {
   const params = new URLSearchParams();
+  const keyword = state.keyword.trim();
 
-  if (state.keyword) {
-    params.set("q", state.keyword);
+  if (keyword) {
+    params.set("q", keyword);
   }
 
-  if (state.priceRange !== "all") {
+  if (state.minPrice !== undefined || state.maxPrice !== undefined) {
+    if (state.minPrice !== undefined) {
+      params.set("min", String(state.minPrice));
+    }
+
+    if (state.maxPrice !== undefined) {
+      params.set("max", String(state.maxPrice));
+    }
+  } else if (state.priceRange !== "all") {
     params.set("price", state.priceRange);
   }
 
@@ -155,7 +201,7 @@ export function accountListSearchParams(
     params.set("sort", state.sort);
   }
 
-  for (const config of SHOP_GAME_ATTRIBUTE_FILTERS[gameKey]) {
+  for (const config of getAttributeFilterConfigs(handle)) {
     const value = state.attributeSelections[config.urlKey];
 
     if (value && value !== "all") {
@@ -166,21 +212,151 @@ export function accountListSearchParams(
   return params;
 }
 
-export function gameListHref(gameKey: GameKey, state: HomeFilterState) {
-  const pathname =
-    gameKey === GAME_KEY.sanguosha
-      ? "/sanguosha-account-page"
-      : "/codm-account-page";
-  const params = accountListSearchParams(
-    {
-      attributeSelections: {},
-      keyword: "",
-      priceRange: state.priceRange,
-      sort: state.sort,
-    },
-    gameKey,
-  );
-  const query = params.toString();
+export function buildCollectionHref(
+  handle: CollectionHandle,
+  state?: Partial<CollectionFilterState>,
+): string {
+  const pathname = `/collections/${handle}`;
+
+  if (!state) {
+    return pathname;
+  }
+
+  const fullState: CollectionFilterState = {
+    attributeSelections: state.attributeSelections ?? {},
+    keyword: state.keyword ?? "",
+    ...(state.minPrice !== undefined ? { minPrice: state.minPrice } : {}),
+    ...(state.maxPrice !== undefined ? { maxPrice: state.maxPrice } : {}),
+    priceRange: state.priceRange ?? "all",
+    sort: state.sort ?? ACCOUNT_SORT.latest,
+  };
+  const query = collectionFilterSearchParams(fullState, handle).toString();
 
   return query ? `${pathname}?${query}` : pathname;
+}
+
+export function buildAccountHref(gameKey: GameKey, id: number): string {
+  return `/accounts/${gameKey}/${id}`;
+}
+
+export function buildSearchHref(
+  keyword: string,
+  state?: Partial<CollectionFilterState>,
+): string {
+  const params = new URLSearchParams();
+  const trimmed = keyword.trim();
+
+  if (trimmed) {
+    params.set("q", trimmed);
+  }
+
+  if (state) {
+    const extra = collectionFilterSearchParams(
+      {
+        attributeSelections: {},
+        keyword: "",
+        ...(state.minPrice !== undefined ? { minPrice: state.minPrice } : {}),
+        ...(state.maxPrice !== undefined ? { maxPrice: state.maxPrice } : {}),
+        priceRange: state.priceRange ?? "all",
+        sort: state.sort ?? ACCOUNT_SORT.latest,
+      },
+      "all",
+    );
+
+    for (const [key, value] of extra.entries()) {
+      params.set(key, value);
+    }
+  }
+
+  const query = params.toString();
+
+  return query ? `/search?${query}` : "/search";
+}
+
+export function getActiveFilterBadges(
+  state: CollectionFilterState,
+  handle: CollectionHandle,
+): ActiveFilterBadge[] {
+  const badges: ActiveFilterBadge[] = [];
+
+  if (state.minPrice !== undefined || state.maxPrice !== undefined) {
+    const label =
+      state.minPrice !== undefined && state.maxPrice !== undefined
+        ? `¥${state.minPrice}–${state.maxPrice}`
+        : state.minPrice !== undefined
+          ? `¥${state.minPrice} 以上`
+          : `¥${state.maxPrice} 以下`;
+
+    badges.push({
+      id: "custom-price",
+      label,
+      nextState: {
+        ...state,
+        minPrice: undefined,
+        maxPrice: undefined,
+      },
+    });
+  } else if (state.priceRange !== "all") {
+    const option = priceRangeOption(state.priceRange);
+
+    if (option) {
+      badges.push({
+        id: `price-${option.value}`,
+        label: option.label,
+        nextState: {
+          ...state,
+          priceRange: "all",
+        },
+      });
+    }
+  }
+
+  for (const config of getAttributeFilterConfigs(handle)) {
+    const value = state.attributeSelections[config.urlKey];
+
+    if (!value || value === "all") {
+      continue;
+    }
+
+    const option = config.options.find((item) => item.value === value);
+
+    if (option) {
+      badges.push({
+        id: `${config.urlKey}-${value}`,
+        label: option.label,
+        nextState: {
+          ...state,
+          attributeSelections: {
+            ...state.attributeSelections,
+            [config.urlKey]: "all",
+          },
+        },
+      });
+    }
+  }
+
+  return badges;
+}
+
+export function countActiveFilters(
+  state: CollectionFilterState,
+  handle: CollectionHandle,
+): number {
+  return getActiveFilterBadges(state, handle).length;
+}
+
+export function clearCollectionFilters(
+  state: CollectionFilterState,
+  handle: CollectionHandle,
+): CollectionFilterState {
+  const attributeSelections = Object.fromEntries(
+    getAttributeFilterConfigs(handle).map((config) => [config.urlKey, "all"]),
+  );
+
+  return {
+    attributeSelections,
+    keyword: state.keyword,
+    priceRange: "all",
+    sort: state.sort,
+  };
 }

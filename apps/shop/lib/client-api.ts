@@ -1,11 +1,6 @@
-import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
-import type {
-  ApiResponse,
-  Carousel,
-  ShopAccount,
-  ShopHomeAccountListResult,
-  ShopAccountListResult,
-} from "@wuliuqi/types";
+import type { ApiResponse, PublicShopAccount } from "@wuliuqi/types";
+import type { CollectionHandle } from "@/lib/config";
+import type { CatalogPageResult } from "@/lib/server/catalog";
 
 async function readApi<T>(response: Response): Promise<T> {
   let payload: ApiResponse<T>;
@@ -25,39 +20,44 @@ async function readApi<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-export async function fetchAccounts(
+export async function fetchCollectionPage(
+  handle: CollectionHandle,
   params: URLSearchParams,
   init?: RequestInit,
-): Promise<ShopAccountListResult> {
-  return readApi<ShopAccountListResult>(
-    await fetch(`/api/accounts?${params}`, init),
-  );
+): Promise<CatalogPageResult> {
+  const query = params.toString();
+  const url = query
+    ? `/api/collections/${handle}?${query}`
+    : `/api/collections/${handle}`;
+
+  return readApi<CatalogPageResult>(await fetch(url, init));
 }
 
-export async function fetchHomeAccounts(
+export interface SearchApiResult extends CatalogPageResult {
+  keyword: string;
+}
+
+export async function fetchSearchResults(
   params: URLSearchParams,
   init?: RequestInit,
-): Promise<ShopHomeAccountListResult> {
-  return readApi<ShopHomeAccountListResult>(
-    await fetch(`/api/home/accounts?${params}`, init),
-  );
+): Promise<SearchApiResult> {
+  const query = params.toString();
+  const url = query ? `/api/search?${query}` : "/api/search";
+
+  return readApi<SearchApiResult>(await fetch(url, init));
 }
 
-export async function fetchAccount(
-  id: number,
-  gameKey = DEFAULT_GAME_KEY,
+export async function fetchPredictiveSearch(
+  keyword: string,
+  limit = 5,
   init?: RequestInit,
-): Promise<ShopAccount> {
-  const params = new URLSearchParams({ game_key: gameKey });
+): Promise<PublicShopAccount[]> {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    page: "1",
+    q: keyword.trim(),
+  });
+  const result = await fetchSearchResults(params, init);
 
-  return readApi<ShopAccount>(
-    await fetch(`/api/accounts/${id}?${params}`, init),
-  );
-}
-
-export async function fetchCarousel(
-  name: string,
-  init?: RequestInit,
-): Promise<Carousel> {
-  return readApi<Carousel>(await fetch(`/api/carousels/${name}`, init));
+  return result.list;
 }
