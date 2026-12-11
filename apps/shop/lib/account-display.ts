@@ -3,7 +3,18 @@ import {
   ACCOUNT_STATUS_LABELS,
   GAME_KEY,
 } from "@wuliuqi/types";
-import type { AccountStatus, PublicShopAccount } from "@wuliuqi/types";
+import type {
+  AccountStatus,
+  GameKey,
+  PublicShopAccount,
+} from "@wuliuqi/types";
+
+export type HighlightTone = "mythic" | "legendary" | "default";
+
+export interface AccountHighlight {
+  label: string;
+  tone: HighlightTone;
+}
 
 export function formatPrice(price: number) {
   return new Intl.NumberFormat("zh-CN", {
@@ -26,69 +37,61 @@ export function formatDate(date?: string) {
   });
 }
 
-export function getAccountName(account: PublicShopAccount) {
-  return `[${account.serialNumber}]${account.title}`;
+export function getGameLabel(gameKey: GameKey) {
+  return gameKey === GAME_KEY.sanguosha ? "三国杀" : "CODM";
 }
 
-export function getAccountBadges(account: PublicShopAccount) {
-  if (account.gameKey === GAME_KEY.sanguosha) {
-    return getGenericAttributeBadgesWithImages(account);
-  }
-
-  const badges = getCodmAttributeBadges(account);
-
-  if (account.images.length > 0) {
-    badges.push(`${account.images.length} 图`);
-  }
-
-  return badges.slice(0, 3);
+export function getAccountName(account: Pick<PublicShopAccount, "serialNumber" | "title">) {
+  return `[${account.serialNumber}] ${account.title}`;
 }
 
-export function getAccountCardBadges(account: PublicShopAccount) {
-  const gameLabel =
-    account.gameKey === GAME_KEY.sanguosha ? "三国杀" : "CODM";
+export function getAccountHighlights(
+  account: PublicShopAccount,
+  limit = 2,
+): AccountHighlight[] {
+  if (account.gameKey === GAME_KEY.codm) {
+    const highlights: AccountHighlight[] = [];
+    const mythic = account.attributes.mythic_skins;
+    const legendary = account.attributes.legendary_skins;
 
-  return [gameLabel, ...getGenericAttributeBadges(account)].slice(0, 3);
-}
+    if (typeof mythic === "number" && Number.isFinite(mythic) && mythic > 0) {
+      highlights.push({ label: `${mythic} 神话`, tone: "mythic" });
+    }
 
-function getCodmAttributeBadges(account: PublicShopAccount) {
-  const badges: string[] = [];
-  const mythic = account.attributes.mythic_skins;
-  const legendary = account.attributes.legendary_skins;
+    if (
+      typeof legendary === "number" &&
+      Number.isFinite(legendary) &&
+      legendary > 0
+    ) {
+      highlights.push({ label: `${legendary} 传说`, tone: "legendary" });
+    }
 
-  if (typeof mythic === "number" && Number.isFinite(mythic)) {
-    badges.push(`${mythic} 神话`);
+    if (highlights.length > 0) {
+      return highlights.slice(0, limit);
+    }
   }
 
-  if (typeof legendary === "number" && Number.isFinite(legendary)) {
-    badges.push(`${legendary} 传说`);
-  }
-
-  return badges;
-}
-
-function getGenericAttributeBadges(account: PublicShopAccount) {
   return account.attributeValues
     .filter((attribute) => attribute.displayValue)
-    .slice(0, 2)
-    .map((attribute) => `${attribute.label} ${attribute.displayValue}`);
-}
-
-function getGenericAttributeBadgesWithImages(account: PublicShopAccount) {
-  const badges = getGenericAttributeBadges(account);
-  if (account.images.length > 0) {
-    badges.push(`${account.images.length} 图`);
-  }
-
-  return badges.slice(0, 3);
+    .slice(0, limit)
+    .map((attribute) => ({
+      label: `${attribute.label} ${attribute.displayValue}`,
+      tone: "default" as const,
+    }));
 }
 
 export function getStatusLabel(status: AccountStatus) {
   if (status === ACCOUNT_STATUS.listed) {
-    return "可购买";
+    return "在售";
   }
 
   return status === ACCOUNT_STATUS.sold
     ? ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]
     : ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted];
+}
+
+export function buildAccountInquiryText(
+  account: Pick<PublicShopAccount, "gameKey" | "price" | "serialNumber" | "title">,
+) {
+  return `你好，我想咨询五六七手游店的${getGameLabel(account.gameKey)}账号：${account.serialNumber}（${account.title}），标价 ${formatPrice(account.price)}，请问还在吗？`;
 }

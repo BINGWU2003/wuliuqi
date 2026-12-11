@@ -1,13 +1,10 @@
 "use client";
 
 import type { CarouselItem } from "@wuliuqi/types";
-import { Button } from "@wuliuqi/ui/components/button";
-import { Skeleton } from "@wuliuqi/ui/components/skeleton";
-import { toast } from "@wuliuqi/ui/components/sonner";
-import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -16,17 +13,13 @@ import {
   type FocusEvent,
   type PointerEvent,
 } from "react";
-import { fetchCarousel } from "@/lib/client-api";
+import { SHOP_CONFIG } from "@/lib/config";
 
-const CAROUSEL_NAME = "home_ads";
 const SWIPE_THRESHOLD = 48;
 const AUTO_PLAY_INTERVAL_MS = 5000;
-const AUTO_PLAY_PAUSE_AFTER_INTERACTION_MS = 5000;
+const AUTO_PLAY_PAUSE_AFTER_INTERACTION_MS = 6000;
 
-export function HomeCarousel() {
-  const [items, setItems] = useState<CarouselItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+export function HomeCarousel({ items }: { items: CarouselItem[] }) {
   const [active, setActive] = useState(0);
   const [focusPaused, setFocusPaused] = useState(false);
   const [hoverPaused, setHoverPaused] = useState(false);
@@ -34,62 +27,15 @@ export function HomeCarousel() {
   const dragStartXRef = useRef<number | null>(null);
   const dragPointerIdRef = useRef<number | null>(null);
   const autoPlayPausedUntilRef = useRef(0);
-  const requestIdRef = useRef(0);
-  const requestControllerRef = useRef<AbortController | null>(null);
-
-  const loadCarousel = useCallback(async (retry = false) => {
-    const requestId = ++requestIdRef.current;
-    const controller = new AbortController();
-
-    requestControllerRef.current?.abort();
-    requestControllerRef.current = controller;
-    setLoading(true);
-
-    if (!retry) {
-      setError("");
-    }
-
-    try {
-      const carousel = await fetchCarousel(CAROUSEL_NAME, {
-        signal: controller.signal,
-      });
-
-      if (requestId !== requestIdRef.current) {
-        return;
-      }
-
-      setItems(carousel.items);
-      setError("");
-    } catch (loadError) {
-      if (
-        controller.signal.aborted ||
-        requestId !== requestIdRef.current ||
-        isAbortError(loadError)
-      ) {
-        return;
-      }
-
-      const message =
-        loadError instanceof Error ? loadError.message : "轮播图加载失败";
-      setItems([]);
-      setError(message);
-      toast.error(message);
-    } finally {
-      if (requestId === requestIdRef.current) {
-        requestControllerRef.current = null;
-        setLoading(false);
-      }
-    }
-  }, []);
 
   useEffect(() => {
-    void loadCarousel();
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => setPrefersReducedMotion(mediaQuery.matches);
 
-    return () => {
-      requestIdRef.current += 1;
-      requestControllerRef.current?.abort();
-    };
-  }, [loadCarousel]);
+    updatePreference();
+    mediaQuery.addEventListener("change", updatePreference);
+    return () => mediaQuery.removeEventListener("change", updatePreference);
+  }, []);
 
   useEffect(() => {
     if (
@@ -128,26 +74,11 @@ export function HomeCarousel() {
 
     return () => {
       disposed = true;
-
       if (timer !== undefined) {
         window.clearTimeout(timer);
       }
     };
   }, [focusPaused, hoverPaused, items.length, prefersReducedMotion]);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const updatePreference = () => setPrefersReducedMotion(mediaQuery.matches);
-
-    updatePreference();
-    mediaQuery.addEventListener("change", updatePreference);
-
-    return () => mediaQuery.removeEventListener("change", updatePreference);
-  }, []);
-
-  useEffect(() => {
-    setActive((current) => (items[current] ? current : 0));
-  }, [items]);
 
   const pauseAutoPlay = useCallback(() => {
     autoPlayPausedUntilRef.current =
@@ -163,6 +94,16 @@ export function HomeCarousel() {
     pauseAutoPlay();
     setActive((current) => (current + 1) % items.length);
   }, [items.length, pauseAutoPlay]);
+
+  if (items.length === 0) {
+    return <HomeEditorialHero />;
+  }
+
+  const current = items[active] ?? items[0];
+
+  if (!current) {
+    return <HomeEditorialHero />;
+  }
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (items.length < 2) {
@@ -183,9 +124,11 @@ export function HomeCarousel() {
     }
 
     const deltaX = event.clientX - dragStartXRef.current;
+
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+
     dragStartXRef.current = null;
     dragPointerIdRef.current = null;
 
@@ -218,58 +161,10 @@ export function HomeCarousel() {
     }
   }
 
-  if (loading && !error) {
-    return (
-      <section
-        aria-label="首页轮播图占位"
-        className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
-      >
-        <Skeleton className="size-full rounded-none" />
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section
-        aria-label="首页轮播图加载失败"
-        className="relative mx-auto flex aspect-[3/1] w-full max-w-6xl items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-card p-4 text-center shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
-      >
-        <div className="flex flex-col items-center gap-3">
-          <div className="space-y-1">
-            <div className="text-sm font-medium">轮播图加载失败</div>
-            <div className="text-sm text-muted-foreground">{error}</div>
-          </div>
-          <Button
-            className="h-9 rounded-md"
-            disabled={loading}
-            title="重新加载轮播图"
-            type="button"
-            variant="outline"
-            onClick={() => void loadCarousel(true)}
-          >
-            {loading ? <Spinner /> : <RefreshCw size={16} />}
-            {loading ? "重试中..." : "重新加载"}
-          </Button>
-        </div>
-      </section>
-    );
-  }
-
-  if (items.length === 0) {
-    return null;
-  }
-
-  const current = items[active] ?? items[0];
-
-  if (!current) {
-    return null;
-  }
-
   return (
     <section
       aria-label="首页轮播图"
-      className="relative mx-auto aspect-[3/1] w-full max-w-6xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm sm:aspect-[11/5] sm:min-h-[150px]"
+      className="relative aspect-[16/9] w-full overflow-hidden rounded-xl bg-muted sm:aspect-[21/9] lg:aspect-[11/4]"
       style={{ touchAction: "pan-y" }}
       onBlurCapture={handleBlur}
       onFocusCapture={() => setFocusPaused(true)}
@@ -280,44 +175,48 @@ export function HomeCarousel() {
       onPointerUp={handlePointerUp}
     >
       <Image
-        fill
-        priority
+        alt={`${SHOP_CONFIG.siteName}活动轮播图`}
         className="select-none object-cover"
         draggable={false}
-        sizes="(min-width: 1152px) 1152px, 100vw"
+        fill
+        priority
+        sizes="(min-width: 1536px) 1456px, 100vw"
         src={current.url}
-        alt="首页轮播图"
         unoptimized
       />
+
       {items.length > 1 ? (
         <>
           <button
             aria-label="上一张轮播图"
-            className="absolute left-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-r-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
-            title="上一张"
+            className="absolute left-3 top-1/2 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 text-foreground backdrop-blur-sm transition-colors hover:bg-background sm:flex"
             type="button"
             onClick={showPrevious}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronLeft aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronLeft className="size-5" />
           </button>
           <button
             aria-label="下一张轮播图"
-            className="absolute right-0 top-1/2 hidden h-16 w-9 -translate-y-1/2 place-items-center rounded-l-md bg-black/35 text-white/90 backdrop-blur-sm transition-colors hover:bg-black/50 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white sm:grid"
-            title="下一张"
+            className="absolute right-3 top-1/2 hidden size-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/80 text-foreground backdrop-blur-sm transition-colors hover:bg-background sm:flex"
             type="button"
             onClick={showNext}
             onPointerDown={(event) => event.stopPropagation()}
           >
-            <ChevronRight aria-hidden="true" size={26} strokeWidth={2} />
+            <ChevronRight className="size-5" />
           </button>
-          <div className="absolute bottom-1 right-2 flex items-center rounded-full bg-black/25 px-1 py-0.5 backdrop-blur-sm sm:hidden">
+
+          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1.5 backdrop-blur-sm">
             {items.map((item, index) => (
               <button
                 key={`${item.url}-${item.sortOrder}`}
                 aria-label={`切换到第 ${index + 1} 张轮播图`}
-                className="group grid size-5 cursor-pointer place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white"
-                title={`切换到第 ${index + 1} 张轮播图`}
+                className={cn(
+                  "h-1.5 rounded-full transition-all",
+                  index === active
+                    ? "w-6 bg-white"
+                    : "w-1.5 bg-white/50 hover:bg-white/80",
+                )}
                 type="button"
                 onClick={() => {
                   pauseAutoPlay();
@@ -327,14 +226,7 @@ export function HomeCarousel() {
                   pauseAutoPlay();
                   event.stopPropagation();
                 }}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full bg-white/60 transition-colors group-hover:bg-white",
-                    index === active && "bg-white",
-                  )}
-                />
-              </button>
+              />
             ))}
           </div>
         </>
@@ -343,6 +235,33 @@ export function HomeCarousel() {
   );
 }
 
-function isAbortError(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
+function HomeEditorialHero() {
+  return (
+    <section className="flex flex-col items-center justify-center rounded-xl bg-muted/60 px-6 py-14 text-center sm:py-20">
+      <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+        {SHOP_CONFIG.siteName} · 闲鱼担保交易
+      </p>
+      <h1 className="mt-3 max-w-2xl text-3xl font-medium tracking-tight text-foreground sm:text-5xl">
+        严选实拍手游账号
+      </h1>
+      <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
+        精选 CODM 国际服与三国杀高价值账号，全部多图实拍、购前可核验，支持闲鱼平台担保与一对一答疑。
+      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <Link
+          className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-6 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+          href="/collections/all"
+        >
+          浏览全部账号
+          <ArrowRight className="size-4" />
+        </Link>
+        <Link
+          className="inline-flex h-11 items-center rounded-lg border border-border bg-background px-5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          href="/recharge"
+        >
+          CODM 充值计算
+        </Link>
+      </div>
+    </section>
+  );
 }
