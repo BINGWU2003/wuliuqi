@@ -172,7 +172,8 @@ export function CodmRechargeCalculator() {
             CODM 充值计算
           </h1>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            输入当前已有 CP 与目标数量，自动计算常规档位与首充双倍活动下的最优充值方案。
+            输入当前已有 CP
+            与目标数量，自动计算常规档位与首充双倍活动下的最优充值方案。
           </p>
         </div>
         <ContactOptionsButton className="h-10 sm:w-auto sm:px-5" />
@@ -194,6 +195,11 @@ export function CodmRechargeCalculator() {
               min={0}
               type="number"
               value={currentCpText}
+              max={maxInputCp}
+              onBlur={() => {
+                if (currentCpText)
+                  setCurrentCpText(String(parseCp(currentCpText)));
+              }}
               onChange={(event) => setCurrentCpText(event.target.value)}
             />
           </div>
@@ -235,6 +241,11 @@ export function CodmRechargeCalculator() {
                     placeholder="例如 3000"
                     type="number"
                     value={customTargetText}
+                    max={maxInputCp}
+                    onBlur={() => {
+                      if (customTargetText)
+                        setCustomTargetText(String(parseCp(customTargetText)));
+                    }}
                     onChange={(event) =>
                       setCustomTargetText(event.target.value)
                     }
@@ -366,7 +377,8 @@ export function CodmRechargeCalculator() {
                   当前 CP 已满足目标
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  现在已有 {currentCp} CP，目标需要 {targetCp} CP，暂不需要继续充值。
+                  现在已有 {currentCp} CP，目标需要 {targetCp}{" "}
+                  CP，暂不需要继续充值。
                 </p>
               </div>
               <Button
@@ -381,11 +393,7 @@ export function CodmRechargeCalculator() {
           ) : (
             <div className="space-y-4">
               {result?.plans.map((plan) => (
-                <PlanCard
-                  key={plan.id}
-                  plan={plan}
-                  onCopy={handleCopyText}
-                />
+                <PlanCard key={plan.id} plan={plan} onCopy={handleCopyText} />
               ))}
             </div>
           )}
@@ -483,7 +491,7 @@ function QuantityStepper({
   quantity: number;
 }) {
   return (
-    <div className="grid h-9 grid-cols-[34px_1fr_34px] items-center rounded-lg border border-border bg-background">
+    <div className="grid h-11 grid-cols-[minmax(32px,1fr)_minmax(36px,1fr)_minmax(32px,1fr)] focus-within:ring-2 focus-within:ring-ring/60 items-center rounded-lg border border-border bg-background">
       <button
         aria-label={`${ariaLabel}减少`}
         className="flex h-full items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-35"
@@ -495,13 +503,14 @@ function QuantityStepper({
       </button>
       <input
         aria-label={ariaLabel}
-        className="h-full min-w-0 border-x border-border bg-transparent text-center font-mono text-sm font-medium outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="h-full min-w-0 border-x border-border bg-transparent text-center font-mono text-base font-medium outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         id={id}
         inputMode="numeric"
         max={maxTargetQuantity}
         min={0}
         type="number"
         value={quantity}
+        onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => onChange(parseQuantity(event.target.value))}
       />
       <button
@@ -538,7 +547,9 @@ function SummaryPanel({
         <Metric label="当前已有" value={`${currentCp} CP`} />
         <Metric
           label="已选目标"
-          value={valid ? `${targetItems.length} 项 / ${totalTargetQuantity}` : "-"}
+          value={
+            valid ? `${targetItems.length} 项 / ${totalTargetQuantity}` : "-"
+          }
         />
         <Metric label="目标合计" value={valid ? `${targetCp} CP` : "-"} />
         <Metric label="还差" value={valid ? `${needCp} CP` : "-"} />

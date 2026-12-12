@@ -39,8 +39,7 @@ import { SHOP_CONFIG } from "@/lib/config";
 import { recordRecentlyViewed } from "@/lib/recently-viewed";
 
 const HIGHLIGHT_TONE_CLASSES: Record<HighlightTone, string> = {
-  mythic:
-    "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
+  mythic: "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
   legendary:
     "bg-amber-500/12 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
   default: "bg-secondary text-secondary-foreground",
@@ -274,7 +273,8 @@ export function AccountDetailClient({
           <section className="space-y-2.5 rounded-xl border border-border/80 bg-muted/35 p-4 text-xs leading-6 text-muted-foreground">
             <div className="text-sm font-medium text-foreground">交易提醒</div>
             <NoticeRow>
-              点击链接跳入闲鱼联系，认准店铺：{SHOP_CONFIG.siteName}；微信咨询认准：
+              点击链接跳入闲鱼联系，认准店铺：{SHOP_CONFIG.siteName}
+              ；微信咨询认准：
               <span className="font-mono text-foreground">
                 {SHOP_CONFIG.wechatId}
               </span>
@@ -291,7 +291,14 @@ export function AccountDetailClient({
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-2xl grid-cols-[auto_minmax(0,0.9fr)_minmax(0,1.1fr)] items-center gap-2.5 pb-[env(safe-area-inset-bottom)]">
+        <div
+          className={cn(
+            "mx-auto grid max-w-2xl items-center gap-2 pb-[env(safe-area-inset-bottom)]",
+            account.xianyuUrl
+              ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
+              : "grid-cols-[auto_1fr]",
+          )}
+        >
           <div className="min-w-20 pr-1">
             <div className="text-[11px] text-muted-foreground">售价</div>
             <div className="truncate font-mono text-lg font-semibold tabular-nums text-price">
@@ -299,9 +306,9 @@ export function AccountDetailClient({
             </div>
           </div>
           <ContactOptionsButton
-            className="h-11"
+            className="h-11 min-w-0 px-2"
             inquiryText={inquiryText}
-            variant="outline"
+            variant={account.xianyuUrl ? "outline" : "full"}
             onContactClick={(method) =>
               captureAccountContactClicked(account, "page", method)
             }
@@ -309,7 +316,7 @@ export function AccountDetailClient({
           {account.xianyuUrl ? (
             <Button
               asChild
-              className="h-11 w-full rounded-lg text-sm font-medium"
+              className="h-11 w-full gap-1 rounded-lg px-1 text-sm font-medium"
             >
               <a
                 href={account.xianyuUrl}
@@ -321,11 +328,7 @@ export function AccountDetailClient({
                 <ExternalLink className="size-4" />
               </a>
             </Button>
-          ) : (
-            <Button className="h-11 w-full rounded-lg text-sm" disabled>
-              暂无链接
-            </Button>
-          )}
+          ) : null}
         </div>
       </div>
     </>

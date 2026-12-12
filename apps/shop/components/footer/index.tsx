@@ -17,7 +17,8 @@ export function Footer() {
               {SHOP_CONFIG.siteName}
             </Link>
             <p className="max-w-md text-sm leading-6 text-muted-foreground">
-              严选 CODM 国际服与三国杀实拍账号，全部支持购前核验与闲鱼平台担保交易，交易过程清晰透明。
+              严选 CODM
+              国际服与三国杀实拍账号，全部支持购前核验与闲鱼平台担保交易，交易过程清晰透明。
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
@@ -33,7 +34,7 @@ export function Footer() {
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/collections/all"
                 >
                   全部在售账号
@@ -41,7 +42,7 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/collections/codm"
                 >
                   CODM 国际服专区
@@ -49,7 +50,7 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/collections/sanguosha"
                 >
                   三国杀专区
@@ -57,7 +58,7 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/search"
                 >
                   全站账号搜索
@@ -71,7 +72,7 @@ export function Footer() {
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/recharge"
                 >
                   CODM CP 充值计算
@@ -79,7 +80,7 @@ export function Footer() {
               </li>
               <li>
                 <Link
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href="/guide"
                 >
                   CODM 新手与下载指南
@@ -87,7 +88,7 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  className="transition-colors hover:text-foreground"
+                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
                   href={SHOP_CONFIG.xianyuUrl}
                   rel="noreferrer"
                   target="_blank"
@@ -104,7 +105,8 @@ export function Footer() {
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center">
           <p>
-            {SHOP_CONFIG.siteName} · 未成年人禁止参与虚拟物品交易，数字商品不支持七天无理由退货。
+            {SHOP_CONFIG.siteName} ·
+            未成年人禁止参与虚拟物品交易，数字商品不支持七天无理由退货。
           </p>
           <p className="font-mono">{SHOP_CONFIG.watermarkText}</p>
         </div>

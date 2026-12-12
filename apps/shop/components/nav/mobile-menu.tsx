@@ -25,7 +25,7 @@ export function MobileMenu() {
       <SheetTrigger asChild>
         <button
           aria-label="打开导航菜单"
-          className="flex size-9 items-center justify-center rounded-lg text-foreground/80 transition-colors hover:bg-accent hover:text-foreground md:hidden"
+          className="flex size-11 items-center justify-center rounded-lg text-foreground/80 transition-colors hover:bg-accent hover:text-foreground md:hidden"
           type="button"
         >
           <Menu className="size-5" />
@@ -46,7 +46,7 @@ export function MobileMenu() {
           </div>
           <button
             aria-label="关闭导航菜单"
-            className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex size-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             type="button"
             onClick={() => setOpen(false)}
           >
@@ -56,7 +56,7 @@ export function MobileMenu() {
 
         <nav
           aria-label="移动端主导航"
-          className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4"
+          className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-3 py-4"
         >
           <Link
             className={cn(
@@ -73,7 +73,9 @@ export function MobileMenu() {
           {MAIN_NAV_ITEMS.map((item) => {
             const active =
               pathname === item.href ||
-              (item.matchPrefix ? pathname.startsWith(item.matchPrefix) : false);
+              (item.matchPrefix
+                ? pathname.startsWith(item.matchPrefix)
+                : false);
 
             return (
               <Link

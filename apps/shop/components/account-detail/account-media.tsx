@@ -42,6 +42,7 @@ export function AccountMedia({
     <div className={className}>
       <div className="lg:hidden">
         <MobileMediaCarousel
+          previewIndex={previewIndex}
           images={images}
           title={title}
           onPreview={openLightbox}
@@ -72,9 +73,9 @@ export function AccountMedia({
             >
               <Image
                 alt={`${title} 截图 ${index + 1}`}
-                className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                className="object-cover transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.03]"
                 fill
-                loading={index < 4 ? "eager" : "lazy"}
+                loading={index === 0 ? "eager" : "lazy"}
                 priority={index === 0}
                 sizes="(min-width: 1280px) 30vw, 45vw"
                 src={image}
@@ -104,18 +105,23 @@ export function AccountMedia({
         open={previewOpen}
         startIndex={previewIndex}
         title={title}
-        onClose={() => setPreviewOpen(false)}
+        onClose={(index) => {
+          setPreviewIndex(index);
+          setPreviewOpen(false);
+        }}
       />
     </div>
   );
 }
 
 function MobileMediaCarousel({
+  previewIndex,
   images,
   onPreview,
   title,
 }: {
   images: string[];
+  previewIndex: number;
   onPreview: (index: number) => void;
   title: string;
 }) {
@@ -139,7 +145,10 @@ function MobileMediaCarousel({
       setSelectedIndex(next);
     };
 
-    container.scrollTo({ left: 0 });
+    container.scrollTo({
+      left: previewIndex * container.offsetWidth,
+      behavior: "instant",
+    });
     sync();
     container.addEventListener("scroll", sync, { passive: true });
     const resizeObserver = new ResizeObserver(sync);
@@ -149,7 +158,7 @@ function MobileMediaCarousel({
       container.removeEventListener("scroll", sync);
       resizeObserver.disconnect();
     };
-  }, [container, images.length]);
+  }, [container, images.length, previewIndex]);
 
   function scrollToImage(index: number) {
     if (!container) {
@@ -157,7 +166,9 @@ function MobileMediaCarousel({
     }
 
     container.scrollTo({
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
       left: index * container.offsetWidth,
     });
     setSelectedIndex(index);
@@ -180,7 +191,7 @@ function MobileMediaCarousel({
             >
               <Image
                 alt={`${title} 截图 ${index + 1}`}
-                className="object-cover"
+                className="object-contain"
                 draggable={false}
                 fill
                 loading={index === 0 ? "eager" : "lazy"}
@@ -195,7 +206,7 @@ function MobileMediaCarousel({
 
         <button
           aria-label="全屏查看截图"
-          className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 font-mono text-xs text-white backdrop-blur-sm"
+          className="absolute bottom-3 right-3 inline-flex min-h-10 items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 font-mono text-xs text-white backdrop-blur-sm"
           type="button"
           onClick={() => onPreview(selectedIndex)}
         >
@@ -207,16 +218,17 @@ function MobileMediaCarousel({
       </div>
 
       {images.length > 1 && images.length <= 12 ? (
-        <div className="flex justify-center gap-1.5">
+        <div className="flex justify-center">
           {images.map((_, index) => (
             <button
               key={index}
               aria-label={`切换到第 ${index + 1} 张截图`}
+              aria-current={index === selectedIndex ? "true" : undefined}
               className={cn(
-                "h-1.5 rounded-full transition-all",
+                "flex h-9 w-7 min-w-0 items-center justify-center rounded-md after:h-1.5 after:rounded-full motion-safe:after:transition-all after:duration-200",
                 index === selectedIndex
-                  ? "w-6 bg-foreground"
-                  : "w-1.5 bg-muted-foreground/30",
+                  ? "after:w-5 after:bg-foreground"
+                  : "after:w-1.5 after:bg-muted-foreground/30",
               )}
               type="button"
               onClick={() => scrollToImage(index)}

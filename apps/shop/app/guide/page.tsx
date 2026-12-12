@@ -61,7 +61,7 @@ export default function GuidePage() {
                 转盘保底 CP 参考
               </h2>
               <Link
-                className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                className="inline-flex min-h-10 shrink-0 items-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
                 href="/recharge"
               >
                 去充值计算器估算
@@ -116,7 +116,8 @@ export default function GuidePage() {
             </h2>
             <ol className="list-decimal space-y-2 pl-5 text-sm leading-7 text-foreground/90">
               <li>
-                安卓国际服：下载光环助手，搜索「使命召唤」，选择欧美服即为国际服（OPPO 部分机型可能不兼容）。
+                安卓国际服：下载光环助手，搜索「使命召唤」，选择欧美服即为国际服（OPPO
+                部分机型可能不兼容）。
               </li>
               <li>苹果国际服：需使用美区或日区 Apple ID 在 App Store 下载。</li>
               <li>
@@ -133,7 +134,8 @@ export default function GuidePage() {
             <div>
               <h2 className="text-lg font-medium tracking-tight">还有疑问？</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                微信号：<span className="font-mono">{SHOP_WECHAT_ID}</span> · 支持闲鱼担保沟通
+                微信号：<span className="font-mono">{SHOP_WECHAT_ID}</span> ·
+                支持闲鱼担保沟通
               </p>
             </div>
             <ContactOptionsButton className="h-11 sm:w-auto sm:px-6" />

@@ -21,8 +21,7 @@ import { copyText } from "@/lib/clipboard";
 import { buildAccountHref } from "@/lib/shop-filters";
 
 const HIGHLIGHT_TONE_CLASSES: Record<HighlightTone, string> = {
-  mythic:
-    "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
+  mythic: "bg-rose-500/10 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300",
   legendary:
     "bg-amber-500/12 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
   default: "bg-secondary text-secondary-foreground",
@@ -84,7 +83,7 @@ export function ProductCard({
         {account.images[0] ? (
           <Image
             alt={name}
-            className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            className="object-cover transition-transform duration-200 ease-out motion-safe:group-hover:scale-[1.03]"
             fill
             loading={eager ? "eager" : "lazy"}
             sizes="(min-width: 1280px) 24vw, (min-width: 768px) 32vw, 48vw"
@@ -145,7 +144,7 @@ export function ProductCard({
           <span className="truncate font-mono">{account.serialNumber}</span>
         </div>
 
-        <h3 className="line-clamp-2 text-sm font-medium leading-snug text-foreground">
+        <h3 className="line-clamp-2 min-h-10 break-words text-sm font-medium leading-5 text-foreground">
           <Link
             className="outline-none after:absolute after:inset-0 focus-visible:underline"
             href={href}
@@ -171,7 +170,7 @@ export function ProductCard({
           </div>
         ) : null}
 
-        <div className="mt-auto pt-1 font-mono text-base font-semibold tabular-nums text-price sm:text-[17px]">
+        <div className="mt-auto pt-1 font-mono text-lg font-semibold tabular-nums text-price">
           {formatPrice(account.price)}
         </div>
       </div>
@@ -187,7 +186,7 @@ export function ProductCardSkeleton() {
         <div className="h-3 w-20 animate-pulse rounded bg-muted" />
         <div className="h-4 w-full animate-pulse rounded bg-muted" />
         <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
-        <div className="h-5 w-20 animate-pulse rounded bg-muted" />
+        <div className="h-7 w-20 animate-pulse rounded bg-muted" />
       </div>
     </div>
   );

@@ -21,7 +21,7 @@ export function AccountLightbox({
   title,
 }: {
   images: string[];
-  onClose: () => void;
+  onClose: (index: number) => void;
   open: boolean;
   startIndex: number;
   title: string;
@@ -94,8 +94,8 @@ export function AccountLightbox({
 
   return (
     <Lightbox
-      carousel={{ finite: false, preload: 2 }}
-      close={onClose}
+      carousel={{ finite: images.length === 1, preload: 1 }}
+      close={() => onClose(currentIndex)}
       controller={{ closeOnBackdropClick: true, closeOnPullDown: true }}
       counter={{
         container: {

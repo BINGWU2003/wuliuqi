@@ -17,15 +17,9 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@wuliuqi/ui/components/sheet";
-import { toast } from "@wuliuqi/ui/components/sonner";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
 import { cn } from "@wuliuqi/ui/lib/utils";
-import {
-  Check,
-  RefreshCw,
-  SlidersHorizontal,
-  X,
-} from "lucide-react";
+import { Check, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -50,10 +44,7 @@ import {
   saveBrowseSnapshot,
   type BrowseListSnapshot,
 } from "@/lib/browse-position";
-import {
-  fetchCollectionPage,
-  fetchSearchResults,
-} from "@/lib/client-api";
+import { fetchCollectionPage, fetchSearchResults } from "@/lib/client-api";
 import {
   COLLECTION_HANDLES,
   COLLECTIONS_META,
@@ -211,7 +202,10 @@ export function BrowseClient({
   }, []);
 
   const navigateWithState = useCallback(
-    (nextState: CollectionFilterState, nextHandle: CollectionHandle = handle) => {
+    (
+      nextState: CollectionFilterState,
+      nextHandle: CollectionHandle = handle,
+    ) => {
       const href =
         mode === "search"
           ? buildSearchHref(nextState.keyword, nextState)
@@ -260,7 +254,9 @@ export function BrowseClient({
       }
 
       setAccounts((current) => {
-        const seen = new Set(current.map((item) => `${item.gameKey}-${item.id}`));
+        const seen = new Set(
+          current.map((item) => `${item.gameKey}-${item.id}`),
+        );
         const nextItems = result.list.filter(
           (item) => !seen.has(`${item.gameKey}-${item.id}`),
         );
@@ -277,8 +273,9 @@ export function BrowseClient({
       }
 
       const message = error instanceof Error ? error.message : "加载更多失败";
-      setLoadMoreError(message);
-      toast.error(message);
+      setLoadMoreError(
+        message === "Failed to fetch" ? "加载失败，请检查网络后重试" : message,
+      );
     } finally {
       if (!controller.signal.aborted) {
         loadingMoreRef.current = false;
@@ -494,7 +491,7 @@ export function BrowseClient({
                   </div>
                   <button
                     aria-label="关闭筛选面板"
-                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    className="flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                     type="button"
                     onClick={() => handleSheetOpenChange(false)}
                   >
@@ -502,7 +499,7 @@ export function BrowseClient({
                   </button>
                 </SheetHeader>
 
-                <div className="flex-1 space-y-7 overflow-y-auto px-5 py-5">
+                <div className="min-h-0 flex-1 space-y-7 overflow-y-auto overscroll-contain px-5 py-5">
                   {draftBadges.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-2">
                       {draftBadges.map((badge) => (
@@ -533,14 +530,15 @@ export function BrowseClient({
                       自定义价格（¥）
                     </h3>
                     <form
+                      id="price-filter"
                       className="flex items-center gap-2"
                       onSubmit={handleApplyDraftFilters}
                     >
-                      <div className="flex h-9 flex-1 items-center rounded-lg bg-input px-2.5">
+                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-lg bg-input focus-within:ring-2 focus-within:ring-ring/60 px-2.5">
                         <span className="text-xs text-muted-foreground">¥</span>
                         <input
                           aria-label="最低价格"
-                          className="w-full min-w-0 bg-transparent px-1.5 text-sm text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          className="w-full min-w-0 bg-transparent px-1.5 text-base text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           inputMode="numeric"
                           min={0}
                           placeholder="最低价"
@@ -552,11 +550,11 @@ export function BrowseClient({
                         />
                       </div>
                       <span className="text-muted-foreground">–</span>
-                      <div className="flex h-9 flex-1 items-center rounded-lg bg-input px-2.5">
+                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-lg bg-input focus-within:ring-2 focus-within:ring-ring/60 px-2.5">
                         <span className="text-xs text-muted-foreground">¥</span>
                         <input
                           aria-label="最高价格"
-                          className="w-full min-w-0 bg-transparent px-1.5 text-sm text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          className="w-full min-w-0 bg-transparent px-1.5 text-base text-foreground outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           inputMode="numeric"
                           min={0}
                           placeholder="最高价"
@@ -568,6 +566,16 @@ export function BrowseClient({
                         />
                       </div>
                     </form>
+                    {minPriceText &&
+                    maxPriceText &&
+                    Number(minPriceText) > Number(maxPriceText) ? (
+                      <p
+                        className="text-sm text-muted-foreground"
+                        role="status"
+                      >
+                        将自动交换最低价和最高价
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="space-y-2.5">
@@ -646,7 +654,9 @@ export function BrowseClient({
                 <div className="grid grid-cols-[1fr_1.6fr] gap-2.5 border-t border-border p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
                   <Button
                     className="h-10 rounded-lg"
-                    disabled={draftFilterCount === 0}
+                    disabled={
+                      draftFilterCount === 0 && !minPriceText && !maxPriceText
+                    }
                     type="button"
                     variant="outline"
                     onClick={handleResetDraftFilters}
@@ -655,8 +665,8 @@ export function BrowseClient({
                   </Button>
                   <Button
                     className="h-10 rounded-lg"
-                    type="button"
-                    onClick={() => handleApplyDraftFilters()}
+                    type="submit"
+                    form="price-filter"
                   >
                     {hasDraftChanges
                       ? draftFilterCount > 0
@@ -752,6 +762,8 @@ export function BrowseClient({
         </div>
       ) : (
         <div
+          aria-busy={isNavigating}
+          inert={isNavigating}
           className={cn(
             "grid grid-cols-2 gap-x-4 gap-y-8 transition-opacity duration-200 md:grid-cols-3 lg:grid-cols-4",
             isNavigating && "opacity-60",
@@ -770,7 +782,9 @@ export function BrowseClient({
 
       {loadMoreError ? (
         <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-5 py-4 sm:flex-row">
-          <div className="text-sm text-destructive">{loadMoreError}</div>
+          <div role="alert" className="text-sm text-destructive">
+            {loadMoreError}
+          </div>
           <Button
             className="h-9 rounded-lg"
             type="button"

@@ -40,18 +40,8 @@ export function ContactOptionsButton({
 }) {
   const [open, setOpen] = useState(false);
 
-  async function openWechat() {
+  function openWechat() {
     onContactClick?.("wechat");
-    const copied = await copyText(SHOP_WECHAT_ID);
-
-    setOpen(false);
-
-    if (copied) {
-      toast.success("微信号已复制，打开微信即可粘贴搜索");
-    } else {
-      toast.warning(`微信号：${SHOP_WECHAT_ID}，请手动复制添加`);
-    }
-
     window.location.href = "weixin://";
   }
 
@@ -61,7 +51,6 @@ export function ContactOptionsButton({
 
     if (copied) {
       toast.success(`已复制微信号：${SHOP_WECHAT_ID}`);
-      setOpen(false);
     } else {
       toast.error("复制失败，请手动长按复制");
     }
@@ -139,13 +128,13 @@ export function ContactOptionsButton({
               <SheetTitle className="text-base font-medium">
                 联系五六七手游店
               </SheetTitle>
-              <SheetDescription className="mt-0.5 text-xs">
+              <SheetDescription className="mt-0.5 select-text text-xs">
                 微信号：{SHOP_WECHAT_ID} · 支持闲鱼担保交易
               </SheetDescription>
             </div>
             <button
               aria-label="关闭联系方式"
-              className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="flex size-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               type="button"
               onClick={() => setOpen(false)}
             >
@@ -153,15 +142,15 @@ export function ContactOptionsButton({
             </button>
           </SheetHeader>
 
-          <div className="space-y-2.5 p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+          <div className="space-y-2.5 overflow-y-auto overscroll-contain p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
             <ContactOption
-              description={`复制微信号 ${SHOP_WECHAT_ID} 并尝试打开微信`}
+              description="保留已复制的内容，切换到微信粘贴"
               icon={<MessageCircle className="size-4" />}
-              title="微信联系"
-              onClick={() => void openWechat()}
+              title="打开微信"
+              onClick={openWechat}
             />
             <ContactOption
-              description="仅复制微信号到剪贴板"
+              description="复制卖家微信号，在微信中搜索添加"
               icon={<Copy className="size-4" />}
               title="复制微信号"
               onClick={() => void copyWechatOnly()}

@@ -12,6 +12,19 @@ import {
 } from "./shop-filters";
 
 describe("商城筛选与路由工具", () => {
+  it("换词搜索沿用预算和排序，不保留旧关键词", () => {
+    const previous = parseCollectionFilterState(
+      { q: "CODM", min: "0", max: "5000", sort: ACCOUNT_SORT.priceAsc },
+      "all",
+    );
+    const href = buildSearchHref(" CODM-218 ", previous);
+    const params = new URL(href, "https://example.com").searchParams;
+    expect(params.getAll("q")).toEqual(["CODM-218"]);
+    expect(
+      parseCollectionFilterState(Object.fromEntries(params), "all"),
+    ).toEqual({ ...previous, keyword: "CODM-218" });
+  });
+
   it("解析全站通用筛选并忽略无效排序", () => {
     expect(
       parseCollectionFilterState(

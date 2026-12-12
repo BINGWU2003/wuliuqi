@@ -206,16 +206,17 @@ export function HomeCarousel({ items }: { items: CarouselItem[] }) {
             <ChevronRight className="size-5" />
           </button>
 
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1.5 backdrop-blur-sm">
+          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 max-w-[95%] items-center rounded-full bg-black/35 px-1 backdrop-blur-sm">
             {items.map((item, index) => (
               <button
                 key={`${item.url}-${item.sortOrder}`}
                 aria-label={`切换到第 ${index + 1} 张轮播图`}
+                aria-current={index === active ? "true" : undefined}
                 className={cn(
-                  "h-1.5 rounded-full transition-all",
+                  "flex h-9 w-7 min-w-0 items-center justify-center rounded-md after:h-1.5 after:rounded-full motion-safe:after:transition-all after:duration-200",
                   index === active
-                    ? "w-6 bg-white"
-                    : "w-1.5 bg-white/50 hover:bg-white/80",
+                    ? "after:w-5 after:bg-white"
+                    : "after:w-1.5 after:bg-white/50",
                 )}
                 type="button"
                 onClick={() => {
@@ -245,7 +246,8 @@ function HomeEditorialHero() {
         严选实拍手游账号
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-        精选 CODM 国际服与三国杀高价值账号，全部多图实拍、购前可核验，支持闲鱼平台担保与一对一答疑。
+        精选 CODM
+        国际服与三国杀高价值账号，全部多图实拍、购前可核验，支持闲鱼平台担保与一对一答疑。
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link

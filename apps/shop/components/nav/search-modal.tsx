@@ -23,11 +23,7 @@ import {
 } from "react";
 import { formatPrice, getGameLabel } from "@/lib/account-display";
 import { fetchPredictiveSearch } from "@/lib/client-api";
-import {
-  COLLECTIONS_META,
-  GAME_COLLECTIONS,
-  SHOP_CONFIG,
-} from "@/lib/config";
+import { COLLECTIONS_META, GAME_COLLECTIONS, SHOP_CONFIG } from "@/lib/config";
 import {
   useRecentlyViewed,
   type RecentlyViewedItem,
@@ -97,6 +93,8 @@ function SearchModalBody({
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PublicShopAccount[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const { clear: clearRecentlyViewed, items: recentlyViewed } =
@@ -119,8 +117,9 @@ function SearchModalBody({
   }, [open]);
 
   useEffect(() => {
+    setFailed(false);
+    setResults(null);
     if (!open || !hasQuery) {
-      setResults(null);
       setLoading(false);
       setActiveIndex(-1);
       return;
@@ -139,7 +138,7 @@ function SearchModalBody({
         })
         .catch(() => {
           if (!controller.signal.aborted) {
-            setResults([]);
+            setFailed(true);
           }
         })
         .finally(() => {
@@ -153,7 +152,14 @@ function SearchModalBody({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [hasQuery, open, trimmedQuery]);
+  }, [attempt, hasQuery, open, trimmedQuery]);
+
+  useEffect(() => {
+    if (activeIndex >= 0)
+      document
+        .getElementById(`shop-option-${activeIndex}`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
 
   const navigate = useCallback(
     (href: string) => {
@@ -184,6 +190,7 @@ function SearchModalBody({
   }
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown" && totalInteractiveItems > 0) {
       event.preventDefault();
       setActiveIndex((current) =>
@@ -217,7 +224,7 @@ function SearchModalBody({
   }
 
   return (
-    <DialogContent className="top-[12vh] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-xl border border-border bg-background p-0 shadow-2xl">
+    <DialogContent className="top-[8dvh] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-xl border border-border bg-background p-0 shadow-2xl">
       <DialogTitle className="sr-only">搜索账号</DialogTitle>
       <DialogDescription className="sr-only">
         输入账号编号或关键词，快速搜索 CODM 与三国杀在售账号。
@@ -230,8 +237,14 @@ function SearchModalBody({
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
           ref={inputRef}
+          aria-label="搜索账号编号或关键词"
+          enterKeyHint="search"
+          aria-autocomplete="list"
+          aria-activedescendant={
+            activeIndex >= 0 ? `shop-option-${activeIndex}` : undefined
+          }
           aria-controls="shop-search-results"
-          aria-expanded={hasQuery ? results !== null : true}
+          aria-expanded={open}
           autoComplete="off"
           className="min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground/70 focus:outline-none sm:text-sm"
           maxLength={SHOP_CONFIG.searchTermMaxLength}
@@ -245,7 +258,7 @@ function SearchModalBody({
         />
         {hasQuery ? (
           <button
-            className="shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="h-10 shrink-0 px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             type="button"
             onClick={() => {
               setQuery("");
@@ -259,7 +272,7 @@ function SearchModalBody({
         <DialogClose asChild>
           <button
             aria-label="关闭搜索"
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             type="button"
           >
             <X className="size-4" />
@@ -268,10 +281,23 @@ function SearchModalBody({
       </form>
 
       <div
-        className="max-h-[60vh] overflow-y-auto overscroll-contain border-t border-border/70"
+        className="max-h-[60dvh] overflow-y-auto overscroll-contain border-t border-border/70"
+        aria-busy={loading}
         id="shop-search-results"
         role="listbox"
       >
+        {hasQuery && failed ? (
+          <div role="alert" className="p-4 text-center text-sm">
+            搜索暂时不可用
+            <button
+              className="ml-3 h-10 px-3 underline"
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              重试
+            </button>
+          </div>
+        ) : null}
         {hasQuery && loading && !results ? <SearchSkeleton /> : null}
 
         {!hasQuery ? (
@@ -282,6 +308,7 @@ function SearchModalBody({
             {collectionLinks.map((collection, index) => (
               <button
                 key={collection.handle}
+                id={`shop-option-${index}`}
                 aria-selected={activeIndex === index}
                 className={cn(
                   "flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-accent/60",
@@ -324,6 +351,7 @@ function SearchModalBody({
               return (
                 <button
                   key={item.key}
+                  id={`shop-option-${optionIndex}`}
                   aria-selected={activeIndex === optionIndex}
                   className={cn(
                     "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/60",
@@ -365,12 +393,15 @@ function SearchModalBody({
         ) : null}
 
         {hasQuery && !loading && results !== null && results.length === 0 ? (
-          <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+          <div
+            role="status"
+            className="px-4 py-8 text-center text-sm text-muted-foreground"
+          >
             未找到与「{trimmedQuery}」相关的在售账号
           </div>
         ) : null}
 
-        {hasQuery && results !== null && results.length > 0 ? (
+        {hasQuery && (failed || (results !== null && results.length > 0)) ? (
           <div className="border-t border-border/60 px-4 py-3 text-center">
             <button
               className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
