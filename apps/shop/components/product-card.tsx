@@ -106,6 +106,14 @@ export function ProductCard({
           </span>
         </div>
 
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 top-2 hidden items-center rounded-md bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground shadow-xs ring-1 ring-black/5 backdrop-blur-sm dark:ring-white/10"
+          data-slot="return-badge"
+        >
+          刚刚看过
+        </div>
+
         {!isAvailable ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55">
             <span className="rounded-md bg-background/95 px-2.5 py-1 text-xs font-medium text-foreground">

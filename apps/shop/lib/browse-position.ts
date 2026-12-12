@@ -8,7 +8,7 @@ export const BROWSE_ORIGIN_CHANGE_EVENT = "wuliuqi:browse-origin-changed";
 export const BROWSE_SNAPSHOT_TTL_MS = 15 * 60 * 1000;
 export const MAX_BROWSE_SNAPSHOTS = 8;
 export const RESTORE_INTENT_TTL_MS = 15 * 1000;
-export const CARD_HIGHLIGHT_DURATION_MS = 1500;
+export const CARD_HIGHLIGHT_DURATION_MS = 1800;
 
 export interface BrowseCatalogState {
   accounts: PublicShopAccount[];
