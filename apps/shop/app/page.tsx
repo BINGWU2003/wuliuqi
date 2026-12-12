@@ -10,7 +10,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { HomeCarousel } from "@/components/home-carousel";
-import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
+import { HomeFeaturedGrid } from "@/components/home-featured-grid";
+import { ProductCardSkeleton } from "@/components/product-card";
 import { Container } from "@/components/ui/container";
 import { Page } from "@/components/ui/page";
 import { Sections } from "@/components/ui/sections";
@@ -194,15 +195,7 @@ async function FeaturedAccountsGrid() {
 
   return (
     <div className="space-y-8">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4">
-        {list.map((account, index) => (
-          <ProductCard
-            key={`${account.gameKey}-${account.id}`}
-            account={account}
-            eager={index < 4}
-          />
-        ))}
-      </div>
+      <HomeFeaturedGrid accounts={list} />
       {total > list.length ? (
         <div className="flex justify-center">
           <Link

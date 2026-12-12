@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { ACCOUNT_STATUS, type GameKey } from "@wuliuqi/types";
-import { ArrowRight, ChevronRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AccountDetailClient } from "@/components/account-detail/account-detail-client";
+import { DetailTopBar } from "@/components/account-detail/detail-top-bar";
 import { RecentlyViewedSection } from "@/components/account-detail/recently-viewed-section";
 import { ProductCard, ProductCardSkeleton } from "@/components/product-card";
 import { BreadcrumbSchema } from "@/components/schema/site-schema";
@@ -128,25 +129,11 @@ export default async function AccountDetailPage({ params }: PageProps) {
       <Container>
         <Sections className="gap-12">
           <div className="space-y-5">
-            <nav
-              aria-label="面包屑导航"
-              className="flex items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground scrollbar-hide"
-            >
-              <Link className="shrink-0 hover:text-foreground" href="/">
-                首页
-              </Link>
-              <ChevronRight className="size-3.5 shrink-0" />
-              <Link
-                className="shrink-0 hover:text-foreground"
-                href={buildCollectionHref(collectionMeta.handle)}
-              >
-                {collectionMeta.title}
-              </Link>
-              <ChevronRight className="size-3.5 shrink-0" />
-              <span className="truncate font-mono text-foreground">
-                {account.serialNumber}
-              </span>
-            </nav>
+            <DetailTopBar
+              collectionHref={buildCollectionHref(collectionMeta.handle)}
+              collectionTitle={collectionMeta.title}
+              serialNumber={account.serialNumber}
+            />
 
             <AccountDetailClient account={account} />
           </div>

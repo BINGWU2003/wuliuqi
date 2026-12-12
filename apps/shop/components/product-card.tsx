@@ -16,6 +16,7 @@ import {
   getStatusLabel,
   type HighlightTone,
 } from "@/lib/account-display";
+import { getAccountCardId } from "@/lib/browse-position";
 import { copyText } from "@/lib/clipboard";
 import { buildAccountHref } from "@/lib/shop-filters";
 
@@ -30,9 +31,11 @@ const HIGHLIGHT_TONE_CLASSES: Record<HighlightTone, string> = {
 export function ProductCard({
   account,
   eager = false,
+  onNavigate,
 }: {
   account: PublicShopAccount;
   eager?: boolean;
+  onNavigate?: (account: PublicShopAccount) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const href = buildAccountHref(account.gameKey, account.id);
@@ -40,6 +43,21 @@ export function ProductCard({
   const gameLabel = getGameLabel(account.gameKey);
   const highlights = getAccountHighlights(account, 2);
   const isAvailable = account.status === ACCOUNT_STATUS.listed;
+
+  function handleCardLinkClick(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    onNavigate?.(account);
+  }
 
   async function handleCopySerial(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -60,7 +78,7 @@ export function ProductCard({
     <article
       className="group relative flex h-full flex-col"
       data-slot="product-card"
-      id={`account-card-${account.gameKey}-${account.id}`}
+      id={getAccountCardId(account.gameKey, account.id)}
     >
       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-muted">
         {account.images[0] ? (
@@ -123,6 +141,7 @@ export function ProductCard({
           <Link
             className="outline-none after:absolute after:inset-0 focus-visible:underline"
             href={href}
+            onClick={handleCardLinkClick}
           >
             {account.title}
           </Link>

@@ -27,16 +27,29 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useTransition,
   type FormEvent,
 } from "react";
 import { ProductCard } from "@/components/product-card";
+import {
+  clearBrowseSnapshot,
+  clearPendingListRestore,
+  consumeListRestoreSnapshot,
+  getAccountCardId,
+  normalizeBrowseUrl,
+  recordListToDetailTransition,
+  restoreBrowseViewportPosition,
+  saveBrowseSnapshot,
+  type BrowseListSnapshot,
+} from "@/lib/browse-position";
 import {
   fetchCollectionPage,
   fetchSearchResults,
@@ -49,6 +62,7 @@ import {
 } from "@/lib/config";
 import type { CatalogPageResult } from "@/lib/server/catalog";
 import {
+  buildAccountHref,
   buildCollectionHref,
   buildSearchHref,
   clearCollectionFilters,
@@ -61,6 +75,9 @@ import {
   type CollectionFilterState,
   type ShopPriceRangeValue,
 } from "@/lib/shop-filters";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 interface BrowseClientProps {
   filters: CollectionFilterState;
@@ -76,6 +93,9 @@ export function BrowseClient({
   mode,
 }: BrowseClientProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const rawSearch = searchParams.toString();
   const [isNavigating, startTransition] = useTransition();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [draftFilters, setDraftFilters] =
@@ -102,9 +122,24 @@ export function BrowseClient({
   const pageRef = useRef(initialResult.pagination.page);
   const totalPagesRef = useRef(initialResult.pagination.totalPages);
   const abortRef = useRef<AbortController | null>(null);
+  const previousInitialResultRef = useRef(initialResult);
+  const consumedRestoreUrlRef = useRef<string | null>(null);
+  const [viewportRestoreTarget, setViewportRestoreTarget] =
+    useState<BrowseListSnapshot | null>(null);
+
+  const listUrl = useMemo(
+    () => normalizeBrowseUrl(rawSearch ? `${pathname}?${rawSearch}` : pathname),
+    [pathname, rawSearch],
+  );
 
   useEffect(() => {
+    if (previousInitialResultRef.current === initialResult) {
+      return;
+    }
+
+    previousInitialResultRef.current = initialResult;
     abortRef.current?.abort();
+    setViewportRestoreTarget(null);
     setAccounts(initialResult.list);
     setPage(initialResult.pagination.page);
     setTotal(initialResult.pagination.total);
@@ -115,6 +150,49 @@ export function BrowseClient({
     pageRef.current = initialResult.pagination.page;
     totalPagesRef.current = initialResult.pagination.totalPages;
   }, [initialResult]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (consumedRestoreUrlRef.current === listUrl) {
+      return;
+    }
+
+    consumedRestoreUrlRef.current = listUrl;
+    const snapshot = consumeListRestoreSnapshot(listUrl);
+
+    if (!snapshot) {
+      return;
+    }
+
+    if (snapshot.catalog && snapshot.catalog.accounts.length > 0) {
+      abortRef.current?.abort();
+      setAccounts(snapshot.catalog.accounts);
+      setPage(snapshot.catalog.page);
+      setTotal(snapshot.catalog.total);
+      setTotalPages(snapshot.catalog.totalPages);
+      setLoadingMore(false);
+      setLoadMoreError("");
+      loadingMoreRef.current = false;
+      pageRef.current = snapshot.catalog.page;
+      totalPagesRef.current = snapshot.catalog.totalPages;
+    }
+
+    setViewportRestoreTarget(snapshot);
+  }, [listUrl]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!viewportRestoreTarget) {
+      return;
+    }
+
+    if (
+      viewportRestoreTarget.catalog &&
+      accounts !== viewportRestoreTarget.catalog.accounts
+    ) {
+      return;
+    }
+
+    return restoreBrowseViewportPosition(viewportRestoreTarget);
+  }, [accounts, viewportRestoreTarget]);
 
   useEffect(() => {
     setDraftFilters(filters);
@@ -139,6 +217,10 @@ export function BrowseClient({
           ? buildSearchHref(nextState.keyword, nextState)
           : buildCollectionHref(nextHandle, nextState);
 
+      clearPendingListRestore();
+      clearBrowseSnapshot(href);
+      setViewportRestoreTarget(null);
+
       startTransition(() => {
         router.replace(href, { scroll: false });
       });
@@ -157,6 +239,7 @@ export function BrowseClient({
     abortRef.current = controller;
 
     loadingMoreRef.current = true;
+    setViewportRestoreTarget(null);
     setLoadingMore(true);
     setLoadMoreError("");
 
@@ -223,6 +306,27 @@ export function BrowseClient({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [loadMoreError, loadNextPage, page, totalPages]);
+
+  const handleCardNavigate = useCallback(
+    (account: PublicShopAccount) => {
+      const detailHref = buildAccountHref(account.gameKey, account.id);
+      setViewportRestoreTarget(null);
+      saveBrowseSnapshot({
+        anchorCardId: getAccountCardId(account.gameKey, account.id),
+        catalog: {
+          accounts,
+          page: pageRef.current,
+          total,
+          totalPages: totalPagesRef.current,
+        },
+        scrollY: window.scrollY,
+        url: listUrl,
+        viewportWidth: window.innerWidth,
+      });
+      recordListToDetailTransition(listUrl, detailHref);
+    },
+    [accounts, listUrl, total],
+  );
 
   const activeFilterCount = countActiveFilters(filters, handle);
   const activeBadges = getActiveFilterBadges(filters, handle);
@@ -658,6 +762,7 @@ export function BrowseClient({
               key={`${account.gameKey}-${account.id}`}
               account={account}
               eager={index < 4}
+              onNavigate={handleCardNavigate}
             />
           ))}
         </div>

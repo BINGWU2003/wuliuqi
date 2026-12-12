@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { Toaster } from "@wuliuqi/ui/components/sonner";
 import { getThemeInitScript } from "@wuliuqi/ui/lib/theme";
 import { Footer } from "@/components/footer";
+import { BrowsePositionTracker } from "@/components/browse-position-tracker";
 import { Nav } from "@/components/nav";
 import { PostHogProvider } from "@/components/posthog-provider";
 import { SiteSchema } from "@/components/schema/site-schema";
@@ -67,6 +68,7 @@ export default function RootLayout({
         </a>
         <SiteSchema />
         <PostHogProvider>
+          <BrowsePositionTracker />
           <Nav />
           <main className="flex min-w-0 flex-1 flex-col" id="main-content">
             {children}
