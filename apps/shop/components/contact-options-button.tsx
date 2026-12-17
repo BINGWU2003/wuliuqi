@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import type { AccountContactMethod } from "@/lib/analytics";
 import { copyText } from "@/lib/clipboard";
 import { SHOP_WECHAT_ID, SHOP_XIANYU_URL } from "@/lib/contact";
 
@@ -29,24 +28,20 @@ export function ContactOptionsButton({
   className,
   inquiryText,
   label = "联系卖家",
-  onContactClick,
   variant = "full",
 }: {
   className?: string;
   inquiryText?: string;
   label?: string;
-  onContactClick?: (method: AccountContactMethod) => void;
   variant?: ContactButtonVariant;
 }) {
   const [open, setOpen] = useState(false);
 
   function openWechat() {
-    onContactClick?.("wechat");
     window.location.href = "weixin://";
   }
 
   async function copyWechatOnly() {
-    onContactClick?.("wechat");
     const copied = await copyText(SHOP_WECHAT_ID);
 
     if (copied) {
@@ -57,7 +52,6 @@ export function ContactOptionsButton({
   }
 
   function openXianyu() {
-    onContactClick?.("xianyu");
     setOpen(false);
     window.open(SHOP_XIANYU_URL, "_blank", "noopener,noreferrer");
   }

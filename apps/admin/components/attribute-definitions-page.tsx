@@ -1,11 +1,10 @@
 "use client";
 
-import { DEFAULT_GAME_KEY, GAME_KEY } from "@wuliuqi/types";
+import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import type {
   GameAttributeDefinition,
   GameAttributeOption,
   GameAttributeType,
-  GameKey,
 } from "@wuliuqi/types";
 import {
   AlertDialog,
@@ -106,13 +105,9 @@ const emptyForm: AttributeFormState = {
   sortOrder: 0,
   options: [],
 };
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
-];
 
 export function AttributeDefinitionsPage() {
-  const [gameKey, setGameKey] = useState<GameKey>(DEFAULT_GAME_KEY);
+  const gameKey = DEFAULT_GAME_KEY;
   const [definitions, setDefinitions] = useState<GameAttributeDefinition[]>([]);
   const [form, setForm] = useState<AttributeFormState>(emptyForm);
   const [loading, setLoading] = useState(true);
@@ -321,30 +316,10 @@ export function AttributeDefinitionsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-normal">属性配置</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            共 {definitions.length} 个
-            {gameOptions.find((game) => game.value === gameKey)?.label}属性
+            共 {definitions.length} 个 CODM 属性
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-          <Select
-            value={gameKey}
-            onValueChange={(value) => {
-              setGameKey(value as GameKey);
-              resetForm();
-              setFormOpen(false);
-            }}
-          >
-            <SelectTrigger className="col-span-2 w-full sm:col-span-1 sm:w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex items-center gap-2">
           <Button
             className="w-full sm:w-auto"
             disabled={loading}
@@ -524,22 +499,22 @@ export function AttributeDefinitionsPage() {
                                 编辑
                               </Button>
                               {usageCount > 0 ? (
-                              <Button
-                                disabled={confirmPending}
-                                size="sm"
-                                title={`清空 ${usageCount} 个账号中的该属性值`}
-                                type="button"
-                                variant="ghost"
-                                onClick={() =>
-                                  setConfirmTarget({
-                                    type: "clear",
-                                    definition,
-                                  })
-                                }
-                              >
-                                <Eraser size={15} />
-                                清空值
-                              </Button>
+                                <Button
+                                  disabled={confirmPending}
+                                  size="sm"
+                                  title={`清空 ${usageCount} 个账号中的该属性值`}
+                                  type="button"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    setConfirmTarget({
+                                      type: "clear",
+                                      definition,
+                                    })
+                                  }
+                                >
+                                  <Eraser size={15} />
+                                  清空值
+                                </Button>
                               ) : null}
                               <Button
                                 disabled={usageCount > 0 || confirmPending}
@@ -875,7 +850,12 @@ function AttributeDefinitionForm({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium">下拉选项</span>
-            <Button size="sm" type="button" variant="outline" onClick={addOption}>
+            <Button
+              size="sm"
+              type="button"
+              variant="outline"
+              onClick={addOption}
+            >
               <Plus size={15} />
               添加
             </Button>

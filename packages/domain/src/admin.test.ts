@@ -32,28 +32,6 @@ const { prismaMock } = vi.hoisted(() => {
       update: vi.fn(),
       updateMany: vi.fn(),
     },
-    sanguoshaAccount: {
-      aggregate: vi.fn(),
-      count: vi.fn(),
-      create: vi.fn(),
-      delete: vi.fn(),
-      findFirst: vi.fn(),
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      groupBy: vi.fn(),
-      update: vi.fn(),
-      updateMany: vi.fn(),
-    },
-    sanguoshaEmail: {
-      count: vi.fn(),
-      create: vi.fn(),
-      delete: vi.fn(),
-      findFirst: vi.fn(),
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      update: vi.fn(),
-      updateMany: vi.fn(),
-    },
     gameAttributeDefinition: {
       create: vi.fn(),
       findFirst: vi.fn(),
@@ -416,54 +394,53 @@ describe("后台属性标签", () => {
 
 describe("后台账号", () => {
   it("按游戏查询后台账号列表并加载对应属性", async () => {
-    prismaMock.sanguoshaAccount.count.mockResolvedValue(1);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
+    prismaMock.codmAccount.count.mockResolvedValue(1);
+    prismaMock.codmAccount.findMany.mockResolvedValue([
       accountRecord({
         id: 61n,
-        serialNumber: "#SGS-61",
-        title: "三国杀账号",
-        attributes: { generals: 120 },
+        serialNumber: "#CODM-61",
+        title: "CODM账号",
+        attributes: { mythic: 120 },
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([
       attributeDefinitionRecord({
-        gameKey: "sanguosha",
-        attrKey: "generals",
-        label: "武将数",
+        gameKey: "codm",
+        attrKey: "mythic",
+        label: "神话皮肤数",
       }),
     ]);
 
     const result = await listAdminAccounts({
-      game_key: "sanguosha",
+      game_key: "codm",
       keyword: undefined,
       page: 1,
       limit: 10,
       sort: ACCOUNT_SORT.latest,
     });
 
-    expect(prismaMock.sanguoshaAccount.count).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({
       where: {},
     });
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: {},
       orderBy: { updatedAt: "desc" },
       skip: 0,
       take: 10,
     });
-    expect(prismaMock.codmAccount.findMany).not.toHaveBeenCalled();
     expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
       where: {
-        gameKey: "sanguosha",
+        gameKey: "codm",
         deletedAt: null,
       },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     });
     expect(result.list[0]).toMatchObject({
-      serialNumber: "#SGS-61",
+      serialNumber: "#CODM-61",
       attributeValues: [
         expect.objectContaining({
-          key: "generals",
-          label: "武将数",
+          key: "mythic",
+          label: "神话皮肤数",
           value: 120,
         }),
       ],
@@ -639,61 +616,6 @@ describe("后台账号", () => {
     expect(statistics.staleListed[0]).toMatchObject({
       id: 12,
       serialNumber: "#CODM-12",
-    });
-  });
-
-  it("按游戏统计三国杀账号，不读取 CODM 账号表", async () => {
-    prismaMock.sanguoshaAccount.aggregate.mockResolvedValue({
-      _count: { _all: 2 },
-      _sum: { price: 1200, costPrice: 720, soldPrice: 460 },
-    });
-    prismaMock.sanguoshaAccount.groupBy.mockResolvedValue([
-      {
-        status: 1,
-        _count: { _all: 1 },
-        _sum: { price: 700, costPrice: 420, soldPrice: null },
-      },
-      {
-        status: 3,
-        _count: { _all: 1 },
-        _sum: { price: 500, costPrice: 300, soldPrice: 460 },
-      },
-    ]);
-    prismaMock.sanguoshaAccount.findMany
-      .mockResolvedValueOnce([
-        accountRecord({ id: 62n, serialNumber: "#SGS-62", status: 3 }),
-      ])
-      .mockResolvedValueOnce([
-        accountRecord({ id: 61n, serialNumber: "#SGS-61", status: 1 }),
-      ])
-      .mockResolvedValueOnce([
-        accountRecord({ id: 61n, serialNumber: "#SGS-61", status: 1 }),
-      ]);
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([
-      attributeDefinitionRecord({ gameKey: "sanguosha" }),
-    ]);
-
-    const statistics = await getAdminAccountStatistics("sanguosha");
-
-    expect(prismaMock.sanguoshaAccount.aggregate).toHaveBeenCalledOnce();
-    expect(prismaMock.sanguoshaAccount.groupBy).toHaveBeenCalledOnce();
-    expect(prismaMock.codmAccount.aggregate).not.toHaveBeenCalled();
-    expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
-      where: {
-        gameKey: "sanguosha",
-        deletedAt: null,
-      },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-    });
-    expect(statistics.summary).toMatchObject({
-      totalCount: 2,
-      listedCount: 1,
-      soldCount: 1,
-      availableValue: 700,
-      soldCost: 300,
-      soldProfit: 160,
-      soldRevenue: 460,
-      soldValue: 460,
     });
   });
 
@@ -913,86 +835,33 @@ describe("后台账号", () => {
     });
   });
 
-  it("创建三国杀账号时使用独立的序号计数器", async () => {
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-    prismaMock.sanguoshaEmail.findFirst.mockResolvedValue(
-      emailRecord({ id: 9n, prefix: "sgs", postfix: "@163.com" }),
-    );
-    prismaMock.sanguoshaAccount.findFirst.mockResolvedValue(null);
-    prismaMock.sequenceCounter.update.mockResolvedValue(
-      sequenceCounterRecord({
-        counterName: "SANGUOSHA_ACCOUNT",
-        currentValue: 11n,
-      }),
-    );
-    prismaMock.sanguoshaAccount.findUnique.mockResolvedValue(null);
-    prismaMock.sanguoshaAccount.create.mockResolvedValue(
-      accountRecord({
-        serialNumber: "#SGS-11",
-        email: "sgs@163.com",
-        status: 1,
-      }),
-    );
-
-    const account = await createAdminAccount({
-      gameKey: "sanguosha",
-      serialNumber: undefined,
-      images: ["https://cdn.example.com/sgs.jpg"],
-      attributes: {},
-      price: 199,
-      costPrice: 120,
-      title: "三国杀账号",
-      description: "测试描述",
-      xianyuUrl: undefined,
-      email: "sgs@163.com",
-      status: 1,
-    });
-
-    expect(prismaMock.sequenceCounter.update).toHaveBeenCalledWith({
-      where: { counterName: "SANGUOSHA_ACCOUNT" },
-      data: { currentValue: { increment: 1 } },
-    });
-    expect(prismaMock.sanguoshaAccount.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        serialNumber: "#SGS-11",
-        email: "sgs@163.com",
-      }),
-    });
-    expect(prismaMock.codmAccount.create).not.toHaveBeenCalled();
-    expect(account).toMatchObject({
-      gameKey: "sanguosha",
-      serialNumber: "#SGS-11",
-    });
-  });
-
   it("创建账号缺少序号计数器时返回带游戏名称的错误", async () => {
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-    prismaMock.sanguoshaEmail.findFirst.mockResolvedValue(
-      emailRecord({ id: 9n, prefix: "sgs", postfix: "@163.com" }),
+    prismaMock.codmEmail.findFirst.mockResolvedValue(
+      emailRecord({ id: 9n, prefix: "codm", postfix: "@163.com" }),
     );
-    prismaMock.sanguoshaAccount.findFirst.mockResolvedValue(null);
+    prismaMock.codmAccount.findFirst.mockResolvedValue(null);
     prismaMock.sequenceCounter.update.mockRejectedValue(new Error("missing"));
 
     await expect(
       createAdminAccount({
-        gameKey: "sanguosha",
+        gameKey: "codm",
         serialNumber: undefined,
-        images: ["https://cdn.example.com/sgs.jpg"],
+        images: ["https://cdn.example.com/codm.jpg"],
         attributes: {},
         price: 199,
         costPrice: 120,
-        title: "三国杀账号",
+        title: "CODM账号",
         description: "测试描述",
         xianyuUrl: undefined,
-        email: "sgs@163.com",
+        email: "codm@163.com",
         status: 1,
       }),
     ).rejects.toMatchObject({
       code: "COUNTER_NOT_FOUND",
-      message:
-        "三国杀账号序号计数器 SANGUOSHA_ACCOUNT 不存在，请先初始化该计数器",
+      message: "CODM账号序号计数器 CODM_ACCOUNT 不存在，请先初始化该计数器",
     });
-    expect(prismaMock.sanguoshaAccount.create).not.toHaveBeenCalled();
+    expect(prismaMock.codmAccount.create).not.toHaveBeenCalled();
   });
 
   it("拒绝无效的账号属性值", async () => {
@@ -1336,55 +1205,55 @@ describe("后台账号", () => {
 
 describe("后台邮箱", () => {
   it("查询邮箱详情时返回绑定账号序列号", async () => {
-    prismaMock.sanguoshaEmail.findUnique.mockResolvedValue(
-      emailRecord({ id: 8n, prefix: "sgs", postfix: "@example.com" }),
+    prismaMock.codmEmail.findUnique.mockResolvedValue(
+      emailRecord({ id: 8n, prefix: "codm", postfix: "@example.com" }),
     );
-    prismaMock.sanguoshaAccount.findFirst.mockResolvedValue({
+    prismaMock.codmAccount.findFirst.mockResolvedValue({
       id: 61n,
-      serialNumber: "#SGS-61",
+      serialNumber: "#CODM-61",
     });
 
-    const result = await getAdminEmailById(8, "sanguosha");
+    const result = await getAdminEmailById(8, "codm");
 
     expect(result).toMatchObject({
-      email: "sgs@example.com",
+      email: "codm@example.com",
       boundAccountId: 61,
-      boundAccountSerialNumber: "#SGS-61",
+      boundAccountSerialNumber: "#CODM-61",
     });
   });
 
   it("按游戏查询邮箱列表并匹配对应游戏的绑定账号", async () => {
-    prismaMock.sanguoshaEmail.count.mockResolvedValue(1);
-    prismaMock.sanguoshaEmail.findMany.mockResolvedValue([
-      emailRecord({ id: 8n, prefix: "sgs", postfix: "@example.com" }),
+    prismaMock.codmEmail.count.mockResolvedValue(1);
+    prismaMock.codmEmail.findMany.mockResolvedValue([
+      emailRecord({ id: 8n, prefix: "codm", postfix: "@example.com" }),
     ]);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
+    prismaMock.codmAccount.findMany.mockResolvedValue([
       {
-        email: "sgs@example.com",
+        email: "codm@example.com",
         id: 61n,
-        serialNumber: "#SGS-61",
+        serialNumber: "#CODM-61",
       },
     ]);
 
     const result = await listAdminEmails({
-      game_key: "sanguosha",
+      game_key: "codm",
       keyword: undefined,
       page: 1,
       limit: 10,
     });
 
-    expect(prismaMock.sanguoshaEmail.count).toHaveBeenCalledWith({
+    expect(prismaMock.codmEmail.count).toHaveBeenCalledWith({
       where: {},
     });
-    expect(prismaMock.sanguoshaEmail.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmEmail.findMany).toHaveBeenCalledWith({
       where: {},
       orderBy: [{ postfix: "asc" }, { updatedAt: "desc" }],
       skip: 0,
       take: 10,
     });
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: {
-        email: { in: ["sgs@example.com"] },
+        email: { in: ["codm@example.com"] },
       },
       orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
       select: {
@@ -1393,11 +1262,10 @@ describe("后台邮箱", () => {
         serialNumber: true,
       },
     });
-    expect(prismaMock.codmEmail.findMany).not.toHaveBeenCalled();
     expect(result.list[0]).toMatchObject({
-      email: "sgs@example.com",
+      email: "codm@example.com",
       boundAccountId: 61,
-      boundAccountSerialNumber: "#SGS-61",
+      boundAccountSerialNumber: "#CODM-61",
     });
   });
 
@@ -1476,7 +1344,7 @@ describe("后台邮箱", () => {
 });
 
 describe("后台邮箱后缀", () => {
-  it("列出全局邮箱后缀并统计所有游戏的使用数量", async () => {
+  it("列出全局邮箱后缀并统计CODM的使用数量", async () => {
     prismaMock.gameEmailPostfix.findMany.mockResolvedValue([
       emailPostfixRecord({ id: 1n, postfix: "@163.com" }),
       emailPostfixRecord({
@@ -1489,9 +1357,6 @@ describe("后台邮箱后缀", () => {
     prismaMock.codmEmail.count
       .mockResolvedValueOnce(10)
       .mockResolvedValueOnce(0);
-    prismaMock.sanguoshaEmail.count
-      .mockResolvedValueOnce(3)
-      .mockResolvedValueOnce(0);
 
     const postfixes = await listAdminEmailPostfixes();
 
@@ -1501,20 +1366,14 @@ describe("后台邮箱后缀", () => {
     expect(prismaMock.codmEmail.count).toHaveBeenNthCalledWith(1, {
       where: { postfix: "@163.com" },
     });
-    expect(prismaMock.sanguoshaEmail.count).toHaveBeenNthCalledWith(1, {
-      where: { postfix: "@163.com" },
-    });
     expect(prismaMock.codmEmail.count).toHaveBeenNthCalledWith(2, {
-      where: { postfix: "@gmail.com" },
-    });
-    expect(prismaMock.sanguoshaEmail.count).toHaveBeenNthCalledWith(2, {
       where: { postfix: "@gmail.com" },
     });
     expect(postfixes).toMatchObject([
       {
         postfix: "@163.com",
         enabled: true,
-        usageCount: 13,
+        usageCount: 10,
       },
       {
         postfix: "@gmail.com",
@@ -1579,7 +1438,6 @@ describe("后台邮箱后缀", () => {
       emailPostfixRecord({ enabled: false }),
     );
     prismaMock.codmEmail.count.mockResolvedValue(6);
-    prismaMock.sanguoshaEmail.count.mockResolvedValue(2);
 
     const postfix = await updateAdminEmailPostfix(5, { enabled: false });
 
@@ -1589,7 +1447,7 @@ describe("后台邮箱后缀", () => {
     });
     expect(postfix).toMatchObject({
       enabled: false,
-      usageCount: 8,
+      usageCount: 6,
     });
   });
 
@@ -1598,7 +1456,6 @@ describe("后台邮箱后缀", () => {
       emailPostfixRecord(),
     );
     prismaMock.codmEmail.count.mockResolvedValue(1);
-    prismaMock.sanguoshaEmail.count.mockResolvedValue(0);
 
     await expect(deleteAdminEmailPostfix(5)).rejects.toMatchObject({
       code: "EMAIL_POSTFIX_IN_USE",
@@ -1612,7 +1469,6 @@ describe("后台邮箱后缀", () => {
       emailPostfixRecord({ postfix: "@gmail.com" }),
     );
     prismaMock.codmEmail.count.mockResolvedValue(0);
-    prismaMock.sanguoshaEmail.count.mockResolvedValue(0);
 
     await deleteAdminEmailPostfix(5);
 
@@ -1631,11 +1487,6 @@ describe("后台序号计数器", () => {
         currentValue: 42n,
       }),
       sequenceCounterRecord({
-        id: 2n,
-        counterName: "SANGUOSHA_ACCOUNT",
-        currentValue: 11n,
-      }),
-      sequenceCounterRecord({
         id: 3n,
         counterName: "CUSTOM_COUNTER",
         currentValue: 3n,
@@ -1652,14 +1503,6 @@ describe("后台序号计数器", () => {
         gameLabel: "CODM",
         purpose: "账号编号",
         displayName: "CODM 账号编号",
-      },
-      {
-        counterName: "SANGUOSHA_ACCOUNT",
-        currentValue: 11,
-        gameKey: "sanguosha",
-        gameLabel: "三国杀",
-        purpose: "账号编号",
-        displayName: "三国杀 账号编号",
       },
       {
         counterName: "CUSTOM_COUNTER",

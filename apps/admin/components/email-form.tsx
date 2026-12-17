@@ -4,9 +4,12 @@ import {
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
   EMAIL_BIND_STATUS_LABELS,
-  GAME_KEY,
 } from "@wuliuqi/types";
-import type { AdminEmailPostfix, EmailBindStatus, GameKey } from "@wuliuqi/types";
+import type {
+  AdminEmailPostfix,
+  EmailBindStatus,
+  GameKey,
+} from "@wuliuqi/types";
 import { Button } from "@wuliuqi/ui/components/button";
 import {
   Card,
@@ -39,10 +42,6 @@ import { ADMIN_EMAILS_CHANGED_EVENT } from "@/lib/events";
 import { errorMessage } from "@/lib/feedback";
 
 type EmailFormPresentation = "page" | "modal";
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
-];
 
 export function EmailForm({
   emailId,
@@ -57,12 +56,10 @@ export function EmailForm({
 }) {
   const router = useRouter();
   const isModal = presentation === "modal";
-  const [gameKey, setGameKey] = useState<GameKey>(initialGameKey);
+  const gameKey = initialGameKey;
   const [prefix, setPrefix] = useState("");
   const [postfix, setPostfix] = useState("@163.com");
-  const [postfixOptions, setPostfixOptions] = useState<AdminEmailPostfix[]>(
-    [],
-  );
+  const [postfixOptions, setPostfixOptions] = useState<AdminEmailPostfix[]>([]);
   const [bindStatus, setBindStatus] = useState<EmailBindStatus>(
     EMAIL_BIND_STATUS.unbound,
   );
@@ -224,25 +221,6 @@ export function EmailForm({
           <CardTitle className="text-base">邮箱信息</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 pt-4 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">游戏</span>
-            <Select
-              disabled={Boolean(emailId)}
-              value={gameKey}
-              onValueChange={(value) => setGameKey(value as GameKey)}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {gameOptions.map((game) => (
-                  <SelectItem key={game.value} value={game.value}>
-                    {game.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </label>
           <label className="block space-y-1.5">
             <span className="text-sm font-medium">前缀</span>
             <Input

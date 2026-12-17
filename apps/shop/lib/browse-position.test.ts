@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ACCOUNT_STATUS, GAME_KEY, type PublicShopAccount } from "@wuliuqi/types";
+import {
+  ACCOUNT_STATUS,
+  GAME_KEY,
+  type PublicShopAccount,
+} from "@wuliuqi/types";
 import {
   __resetBrowsePositionForTest,
   armListRestore,
@@ -21,7 +25,9 @@ import {
   type StorageLike,
 } from "./browse-position";
 
-function createMemoryStorage(options?: { failOnSetWhenSizeOver?: number }): StorageLike {
+function createMemoryStorage(options?: {
+  failOnSetWhenSizeOver?: number;
+}): StorageLike {
   const store = new Map<string, string>();
 
   return {
@@ -84,9 +90,6 @@ describe("列表浏览位置缓存与返回追踪", () => {
     expect(getListReturnLabel("/collections/all")).toBe("返回全部账号");
     expect(getListReturnLabel("/collections/codm?price=0-500")).toBe(
       "返回 CODM 列表",
-    );
-    expect(getListReturnLabel("/collections/sanguosha")).toBe(
-      "返回 三国杀 列表",
     );
   });
 
@@ -187,22 +190,32 @@ describe("列表浏览位置缓存与返回追踪", () => {
     );
 
     expect(
-      consumeListRestoreSnapshot("/collections/codm?price=0-500&sort=price_asc", {
-        navigationType: "navigate",
-        now,
-        storage,
-      }),
+      consumeListRestoreSnapshot(
+        "/collections/codm?price=0-500&sort=price_asc",
+        {
+          navigationType: "navigate",
+          now,
+          storage,
+        },
+      ),
     ).toBeNull();
 
     expect(
-      consumeListRestoreSnapshot("/collections/codm?price=0-500&sort=price_asc", {
-        navigationType: "reload",
-        now,
-        storage,
-      }),
+      consumeListRestoreSnapshot(
+        "/collections/codm?price=0-500&sort=price_asc",
+        {
+          navigationType: "reload",
+          now,
+          storage,
+        },
+      ),
     ).toBeNull();
 
-    armListRestore("/collections/codm?price=0-500&sort=price_asc", "popstate", now);
+    armListRestore(
+      "/collections/codm?price=0-500&sort=price_asc",
+      "popstate",
+      now,
+    );
     const restored = consumeListRestoreSnapshot(
       "/collections/codm?sort=price_asc&price=0-500",
       { navigationType: "navigate", now: now + 500, storage },
@@ -210,20 +223,30 @@ describe("列表浏览位置缓存与返回追踪", () => {
     expect(restored?.scrollY).toBe(1200);
 
     expect(
-      consumeListRestoreSnapshot("/collections/codm?price=0-500&sort=price_asc", {
-        navigationType: "navigate",
-        now: now + 600,
-        storage,
-      }),
+      consumeListRestoreSnapshot(
+        "/collections/codm?price=0-500&sort=price_asc",
+        {
+          navigationType: "navigate",
+          now: now + 600,
+          storage,
+        },
+      ),
     ).toBeNull();
 
-    armListRestore("/collections/codm?price=0-500&sort=price_asc", "popstate", now);
+    armListRestore(
+      "/collections/codm?price=0-500&sort=price_asc",
+      "popstate",
+      now,
+    );
     expect(
-      consumeListRestoreSnapshot("/collections/codm?price=0-500&sort=price_asc", {
-        navigationType: "navigate",
-        now: now + RESTORE_INTENT_TTL_MS + 1,
-        storage,
-      }),
+      consumeListRestoreSnapshot(
+        "/collections/codm?price=0-500&sort=price_asc",
+        {
+          navigationType: "navigate",
+          now: now + RESTORE_INTENT_TTL_MS + 1,
+          storage,
+        },
+      ),
     ).toBeNull();
 
     const hardBack = consumeListRestoreSnapshot(
@@ -233,11 +256,14 @@ describe("列表浏览位置缓存与返回追踪", () => {
     expect(hardBack?.scrollY).toBe(1200);
 
     expect(
-      consumeListRestoreSnapshot("/collections/codm?price=0-500&sort=price_asc", {
-        navigationType: "back_forward",
-        now: now + 1200,
-        storage,
-      }),
+      consumeListRestoreSnapshot(
+        "/collections/codm?price=0-500&sort=price_asc",
+        {
+          navigationType: "back_forward",
+          now: now + 1200,
+          storage,
+        },
+      ),
     ).toBeNull();
 
     clearBrowseSnapshot("/collections/codm?price=0-500&sort=price_asc", {
@@ -305,7 +331,7 @@ describe("列表浏览位置缓存与返回追踪", () => {
     expect(leftDetail).toBeNull();
     expect(getBrowseReturnOrigin({ now: now + 500, storage })).toBeNull();
 
-    recordListToDetailTransition("/", "/accounts/sanguosha/8", {
+    recordListToDetailTransition("/", "/accounts/codm/8", {
       now: now + 600,
       storage,
     });

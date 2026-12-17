@@ -58,8 +58,4 @@ export const SHOP_GAME_ATTRIBUTE_FILTERS = {
       ],
     },
   ],
-  // Only two Sanguosha accounts are currently listed. Keep its existing
-  // attributes on cards/details until the inventory is large enough for a
-  // filter to narrow results meaningfully.
-  [GAME_KEY.sanguosha]: [],
 } as const satisfies Record<GameKey, readonly ShopAttributeFilterConfig[]>;

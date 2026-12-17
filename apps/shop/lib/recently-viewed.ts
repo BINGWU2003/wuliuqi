@@ -47,7 +47,10 @@ function writeStoredItems(items: RecentlyViewedItem[]) {
   }
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_ITEMS)));
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(items.slice(0, MAX_ITEMS)),
+    );
     window.dispatchEvent(new Event(CHANGE_EVENT));
   } catch {
     // Ignore storage quota or private-mode errors.
@@ -62,7 +65,7 @@ function isRecentlyViewedItem(value: unknown): value is RecentlyViewedItem {
   const candidate = value as Record<string, unknown>;
 
   return (
-    (candidate.gameKey === "codm" || candidate.gameKey === "sanguosha") &&
+    candidate.gameKey === "codm" &&
     typeof candidate.id === "number" &&
     typeof candidate.price === "number" &&
     typeof candidate.serialNumber === "string" &&

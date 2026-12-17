@@ -9,15 +9,10 @@ import {
   GAME_KEY,
   SHOP_GAME_ATTRIBUTE_FILTERS,
 } from "@wuliuqi/types";
-import type {
-  AccountSort,
-  CarouselItem,
-  GameKey,
-  PublicShopAccount,
-} from "@wuliuqi/types";
+import type { CarouselItem, GameKey, PublicShopAccount } from "@wuliuqi/types";
 import type { AccountListQuery } from "@wuliuqi/validators";
 import type { CollectionHandle } from "@/lib/config";
-import { isGameKey, SHOP_CONFIG } from "@/lib/config";
+import { SHOP_CONFIG } from "@/lib/config";
 import {
   attributeRangeOption,
   resolveEffectivePriceBounds,
@@ -32,44 +27,6 @@ export interface CatalogPageResult {
     total: number;
     totalPages: number;
   };
-}
-
-const ALL_GAMES: readonly GameKey[] = [GAME_KEY.codm, GAME_KEY.sanguosha];
-const GAME_ORDER: Record<GameKey, number> = {
-  [GAME_KEY.codm]: 0,
-  [GAME_KEY.sanguosha]: 1,
-};
-
-function compareAccounts(
-  first: PublicShopAccount,
-  second: PublicShopAccount,
-  sort: AccountSort,
-): number {
-  if (sort === ACCOUNT_SORT.priceAsc || sort === ACCOUNT_SORT.priceDesc) {
-    const priceDelta =
-      sort === ACCOUNT_SORT.priceAsc
-        ? first.price - second.price
-        : second.price - first.price;
-
-    if (priceDelta !== 0) {
-      return priceDelta;
-    }
-  }
-
-  const firstTime = Date.parse(first.updatedAt ?? first.createdAt ?? "") || 0;
-  const secondTime = Date.parse(second.updatedAt ?? second.createdAt ?? "") || 0;
-
-  if (secondTime !== firstTime) {
-    return secondTime - firstTime;
-  }
-
-  const gameDelta = GAME_ORDER[first.gameKey] - GAME_ORDER[second.gameKey];
-
-  if (gameDelta !== 0) {
-    return gameDelta;
-  }
-
-  return second.id - first.id;
 }
 
 function buildSingleGameQuery(
@@ -126,39 +83,14 @@ export async function listCollectionAccounts({
   const safePage = Math.max(1, Math.floor(page));
   const safeLimit = Math.min(48, Math.max(1, Math.floor(limit)));
 
-  if (isGameKey(handle)) {
-    const result = await listShopAccounts(
-      buildSingleGameQuery(handle, filters, safePage, safeLimit),
-    );
-
-    return {
-      list: result.list,
-      pagination: result.pagination,
-    };
-  }
-
-  const fetchLimit = safePage * safeLimit;
-  const results = await Promise.all(
-    ALL_GAMES.map((gameKey) =>
-      listShopAccounts(buildSingleGameQuery(gameKey, filters, 1, fetchLimit)),
+  return listShopAccounts(
+    buildSingleGameQuery(
+      handle === "all" ? GAME_KEY.codm : handle,
+      filters,
+      safePage,
+      safeLimit,
     ),
   );
-
-  const total = results.reduce((sum, item) => sum + item.pagination.total, 0);
-  const merged = results
-    .flatMap((item) => item.list)
-    .sort((first, second) => compareAccounts(first, second, filters.sort));
-  const start = (safePage - 1) * safeLimit;
-
-  return {
-    list: merged.slice(start, start + safeLimit),
-    pagination: {
-      limit: safeLimit,
-      page: safePage,
-      total,
-      totalPages: Math.ceil(total / safeLimit),
-    },
-  };
 }
 
 export async function getFeaturedAccounts(
@@ -183,23 +115,15 @@ export async function getFeaturedAccounts(
 }
 
 export async function getGameAccountCounts(): Promise<Record<GameKey, number>> {
-  const results = await Promise.all(
-    ALL_GAMES.map((gameKey) =>
-      listShopAccounts({
-        game_key: gameKey,
-        keyword: undefined,
-        limit: 1,
-        page: 1,
-        sort: ACCOUNT_SORT.latest,
-        status: ACCOUNT_STATUS.listed,
-      }),
-    ),
-  );
-
-  return {
-    [GAME_KEY.codm]: results[0]?.pagination.total ?? 0,
-    [GAME_KEY.sanguosha]: results[1]?.pagination.total ?? 0,
-  };
+  const result = await listShopAccounts({
+    game_key: GAME_KEY.codm,
+    keyword: undefined,
+    limit: 1,
+    page: 1,
+    sort: ACCOUNT_SORT.latest,
+    status: ACCOUNT_STATUS.listed,
+  });
+  return { [GAME_KEY.codm]: result.pagination.total };
 }
 
 export async function getHomeCarouselItems(): Promise<CarouselItem[]> {
@@ -255,26 +179,19 @@ export async function getSitemapAccounts(): Promise<
   Array<{ gameKey: GameKey; id: number; updatedAt?: string }>
 > {
   try {
-    const results = await Promise.all(
-      ALL_GAMES.map((gameKey) =>
-        listShopAccounts({
-          game_key: gameKey,
-          keyword: undefined,
-          limit: 200,
-          page: 1,
-          sort: ACCOUNT_SORT.latest,
-          status: ACCOUNT_STATUS.listed,
-        }),
-      ),
-    );
-
-    return results.flatMap((result) =>
-      result.list.map((account) => ({
-        gameKey: account.gameKey,
-        id: account.id,
-        updatedAt: account.updatedAt,
-      })),
-    );
+    const result = await listShopAccounts({
+      game_key: GAME_KEY.codm,
+      keyword: undefined,
+      limit: 200,
+      page: 1,
+      sort: ACCOUNT_SORT.latest,
+      status: ACCOUNT_STATUS.listed,
+    });
+    return result.list.map((account) => ({
+      gameKey: account.gameKey,
+      id: account.id,
+      updatedAt: account.updatedAt,
+    }));
   } catch {
     return [];
   }

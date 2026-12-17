@@ -17,8 +17,6 @@
     "@ant-design/nextjs-registry": "catalog:",
     "@wuliuqi/auth": "workspace:*",
     "@wuliuqi/domain": "workspace:*",
-    "@wuliuqi/rag": "workspace:*",
-    "@wuliuqi/rag-db": "workspace:*",
     "@wuliuqi/storage": "workspace:*",
     "@wuliuqi/types": "workspace:*",
     "@wuliuqi/ui": "workspace:*",

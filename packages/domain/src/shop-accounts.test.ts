@@ -8,11 +8,6 @@ const { prismaMock } = vi.hoisted(() => {
       findMany: vi.fn(),
       findUnique: vi.fn(),
     },
-    sanguoshaAccount: {
-      count: vi.fn(),
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-    },
     gameAttributeDefinition: {
       findMany: vi.fn(),
     },
@@ -104,7 +99,7 @@ beforeEach(() => {
 });
 
 describe("商城账号", () => {
-  it("首页账号流同时查询 CODM 和三国杀最近三个月已上架账号并合并分页", async () => {
+  it("首页账号流查询 CODM 最近三个月已上架账号并分页", async () => {
     prismaMock.codmAccount.findMany.mockResolvedValue([
       accountRecord({
         id: 11n,
@@ -118,22 +113,9 @@ describe("商城账号", () => {
         createdAt: new Date("2026-07-03T00:00:00.000Z"),
       }),
     ]);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 62n,
-        email: "sgs62@example.com",
-        serialNumber: "#SGS-62",
-        createdAt: new Date("2026-07-07T00:00:00.000Z"),
-      }),
-      accountRecord({
-        id: 61n,
-        serialNumber: "#SGS-61",
-        createdAt: new Date("2026-07-05T00:00:00.000Z"),
-      }),
-    ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
-    const result = await listShopHomeAccounts({ limit: 3, months: 3 });
+    const result = await listShopHomeAccounts({ limit: 1, months: 3 });
 
     expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: {
@@ -143,22 +125,10 @@ describe("商城账号", () => {
         },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 4,
-    });
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 4,
+      take: 2,
     });
     expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#SGS-62",
       "#CODM-11",
-      "#SGS-61",
     ]);
     expect(result.list[0]).not.toHaveProperty("email");
     expect(result.nextCursor).toBeTruthy();
@@ -168,7 +138,7 @@ describe("商城账号", () => {
     const cursor = Buffer.from(
       JSON.stringify({
         createdAt: "2026-07-05T00:00:00.000Z",
-        gameKey: "sanguosha",
+        gameKey: "codm",
         id: 61,
       }),
       "utf8",
@@ -179,13 +149,6 @@ describe("商城账号", () => {
         id: 10n,
         serialNumber: "#CODM-10",
         createdAt: new Date("2026-07-03T00:00:00.000Z"),
-      }),
-    ]);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 60n,
-        serialNumber: "#SGS-60",
-        createdAt: new Date("2026-07-05T00:00:00.000Z"),
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
@@ -199,13 +162,6 @@ describe("商城账号", () => {
     expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: [{ createdAt: { lt: new Date("2026-07-05T00:00:00.000Z") } }],
-        }),
-      }),
-    );
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
           OR: [
             { createdAt: { lt: new Date("2026-07-05T00:00:00.000Z") } },
             {
@@ -217,29 +173,58 @@ describe("商城账号", () => {
       }),
     );
     expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#SGS-60",
       "#CODM-10",
     ]);
   });
 
+  it("价格排序的下一页沿用价格、时间和编号", async () => {
+    prismaMock.codmAccount.findMany.mockResolvedValue([]);
+    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
+    const createdAt = new Date("2026-07-05T00:00:00.000Z");
+    const cursor = Buffer.from(
+      JSON.stringify({
+        createdAt,
+        gameKey: "codm",
+        id: 61,
+        price: 900,
+        sort: ACCOUNT_SORT.priceAsc,
+      }),
+    ).toString("base64url");
+    await listShopHomeAccounts({
+      cursor,
+      limit: 2,
+      sort: ACCOUNT_SORT.priceAsc,
+    });
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { price: { gt: 900 } },
+            { price: 900, createdAt: { lt: createdAt } },
+            { price: 900, createdAt, id: { lt: 61 } },
+          ],
+        }),
+      }),
+    );
+  });
+
   it("首页账号流支持按游戏分类筛选", async () => {
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
+    prismaMock.codmAccount.findMany.mockResolvedValue([
       accountRecord({
         id: 61n,
-        serialNumber: "#SGS-61",
+        serialNumber: "#CODM-61",
         createdAt: new Date("2026-07-05T00:00:00.000Z"),
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
     const result = await listShopHomeAccounts({
-      game_key: "sanguosha",
+      game_key: "codm",
       limit: 12,
       months: 3,
     });
 
-    expect(prismaMock.codmAccount.findMany).not.toHaveBeenCalled();
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: {
         status: 1,
         createdAt: {
@@ -251,13 +236,13 @@ describe("商城账号", () => {
     });
     expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
       where: {
-        gameKey: "sanguosha",
+        gameKey: "codm",
         deletedAt: null,
       },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     });
     expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#SGS-61",
+      "#CODM-61",
     ]);
   });
 
@@ -268,14 +253,6 @@ describe("商城账号", () => {
         serialNumber: "#CODM-11",
         price: 1200,
         createdAt: new Date("2026-07-06T00:00:00.000Z"),
-      }),
-    ]);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 62n,
-        serialNumber: "#SGS-62",
-        price: 900,
-        createdAt: new Date("2026-07-07T00:00:00.000Z"),
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
@@ -302,47 +279,32 @@ describe("商城账号", () => {
       orderBy: [{ price: "asc" }, { createdAt: "desc" }, { id: "desc" }],
       take: 3,
     });
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
-        price: {
-          gte: 500,
-          lte: 2000,
-        },
-      },
-      orderBy: [{ price: "asc" }, { createdAt: "desc" }, { id: "desc" }],
-      take: 3,
-    });
     expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#SGS-62",
       "#CODM-11",
     ]);
   });
 
-  it("按游戏查询三国杀账号列表并加载三国杀属性", async () => {
-    prismaMock.sanguoshaAccount.count.mockResolvedValue(1);
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
+  it("按游戏查询CODM账号列表并加载CODM属性", async () => {
+    prismaMock.codmAccount.count.mockResolvedValue(1);
+    prismaMock.codmAccount.findMany.mockResolvedValue([
       accountRecord({
         id: 61n,
-        serialNumber: "#SGS-61",
-        email: "sgs61@example.com",
-        attributes: { generals: 120 },
-        title: "三国杀账号",
+        serialNumber: "#CODM-61",
+        email: "codm61@example.com",
+        attributes: { mythic: 120 },
+        title: "CODM账号",
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([
       attributeDefinitionRecord({
-        gameKey: "sanguosha",
-        attrKey: "generals",
-        label: "武将数",
+        gameKey: "codm",
+        attrKey: "mythic",
+        label: "神话皮肤数",
       }),
     ]);
 
     const result = await listShopAccounts({
-      game_key: "sanguosha",
+      game_key: "codm",
       keyword: undefined,
       page: 1,
       limit: 12,
@@ -350,29 +312,28 @@ describe("商城账号", () => {
       sort: ACCOUNT_SORT.latest,
     });
 
-    expect(prismaMock.sanguoshaAccount.count).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({
       where: { status: 1 },
     });
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: { status: 1 },
       orderBy: { updatedAt: "desc" },
       skip: 0,
       take: 12,
     });
-    expect(prismaMock.codmAccount.findMany).not.toHaveBeenCalled();
     expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
       where: {
-        gameKey: "sanguosha",
+        gameKey: "codm",
         deletedAt: null,
       },
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     });
     expect(result.list[0]).toMatchObject({
-      serialNumber: "#SGS-61",
+      serialNumber: "#CODM-61",
       attributeValues: [
         expect.objectContaining({
-          key: "generals",
-          label: "武将数",
+          key: "mythic",
+          label: "神话皮肤数",
           value: 120,
         }),
       ],
@@ -426,22 +387,22 @@ describe("商城账号", () => {
   });
 
   it("首页分区只查询最近三个月的已上架账号", async () => {
-    prismaMock.sanguoshaAccount.findMany.mockResolvedValue([
+    prismaMock.codmAccount.findMany.mockResolvedValue([
       accountRecord({
         id: 62n,
-        email: "sgs62@example.com",
-        serialNumber: "#SGS-62",
+        email: "codm62@example.com",
+        serialNumber: "#CODM-62",
         createdAt: new Date("2026-06-18T00:00:00.000Z"),
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
-    const accounts = await listShopRecentAccountsByGame("sanguosha", {
+    const accounts = await listShopRecentAccountsByGame("codm", {
       limit: 6,
       months: 3,
     });
 
-    expect(prismaMock.sanguoshaAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
       where: {
         status: 1,
         createdAt: {
@@ -452,7 +413,7 @@ describe("商城账号", () => {
       take: 6,
     });
     expect(accounts[0]).toMatchObject({
-      serialNumber: "#SGS-62",
+      serialNumber: "#CODM-62",
     });
     expect(accounts[0]).not.toHaveProperty("email");
   });

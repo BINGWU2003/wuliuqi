@@ -1,0 +1,11 @@
+SELECT to_regclass('public.sanguosha_accounts') IS NULL AS sanguosha_accounts,
+to_regclass('public.sanguosha_emails') IS NULL AS sanguosha_emails,
+to_regclass('public.knowledge_bases') IS NULL AS knowledge_bases,
+to_regclass('public.knowledge_categories') IS NULL AS knowledge_categories,
+to_regclass('public.knowledge_articles') IS NULL AS knowledge_articles,
+to_regclass('public.faq_items') IS NULL AS faq_items,
+to_regclass('public.knowledge_chunks') IS NULL AS knowledge_chunks,
+to_regclass('public.rag_conversations') IS NULL AS rag_conversations,
+to_regclass('public.rag_messages') IS NULL AS rag_messages,
+NOT EXISTS (SELECT FROM public.game_attribute_definitions WHERE game_key = 'sanguosha') AS game_attribute_definitions,
+NOT EXISTS (SELECT FROM public.sequence_counters WHERE counter_name = 'SANGUOSHA_ACCOUNT') AS sequence_counters;

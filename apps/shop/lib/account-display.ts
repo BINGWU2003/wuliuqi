@@ -3,11 +3,7 @@ import {
   ACCOUNT_STATUS_LABELS,
   GAME_KEY,
 } from "@wuliuqi/types";
-import type {
-  AccountStatus,
-  GameKey,
-  PublicShopAccount,
-} from "@wuliuqi/types";
+import type { AccountStatus, GameKey, PublicShopAccount } from "@wuliuqi/types";
 
 export type HighlightTone = "mythic" | "legendary" | "default";
 
@@ -38,10 +34,12 @@ export function formatDate(date?: string) {
 }
 
 export function getGameLabel(gameKey: GameKey) {
-  return gameKey === GAME_KEY.sanguosha ? "三国杀" : "CODM";
+  return gameKey.toUpperCase();
 }
 
-export function getAccountName(account: Pick<PublicShopAccount, "serialNumber" | "title">) {
+export function getAccountName(
+  account: Pick<PublicShopAccount, "serialNumber" | "title">,
+) {
   return `[${account.serialNumber}] ${account.title}`;
 }
 
@@ -91,7 +89,10 @@ export function getStatusLabel(status: AccountStatus) {
 }
 
 export function buildAccountInquiryText(
-  account: Pick<PublicShopAccount, "gameKey" | "price" | "serialNumber" | "title">,
+  account: Pick<
+    PublicShopAccount,
+    "gameKey" | "price" | "serialNumber" | "title"
+  >,
 ) {
   return `你好，我想咨询五六七手游店的${getGameLabel(account.gameKey)}账号：${account.serialNumber}（${account.title}），标价 ${formatPrice(account.price)}，请问还在吗？`;
 }

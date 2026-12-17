@@ -19,7 +19,7 @@ import type {
   ShopHomeAccountListQuery,
 } from "@wuliuqi/validators";
 import { prisma } from "@wuliuqi/db";
-import { GAME_OPTIONS, accountDelegate, normalizeGameKey } from "./games";
+import { accountDelegate, normalizeGameKey } from "./games";
 import {
   serializeAccount,
   serializeGameAttributeDefinition,
@@ -29,10 +29,6 @@ import type { AccountRecord } from "./serializers";
 const CODM_GAME_KEY: GameKey = DEFAULT_GAME_KEY;
 const ACCOUNT_LISTED_STATUS = ACCOUNT_STATUS.listed;
 const HOME_RECENT_MONTHS = 3;
-const gameOrder = new Map<GameKey, number>([
-  [GAME_KEY.codm, 0],
-  [GAME_KEY.sanguosha, 1],
-]);
 
 type HomeSort = AccountSort;
 
@@ -42,11 +38,6 @@ type HomeCursor = {
   id: number;
   price?: number;
   sort?: HomeSort;
-};
-
-type HomeAccountRecord = {
-  account: AccountRecord;
-  gameKey: GameKey;
 };
 
 function stripShopAccountEmail(account: ShopAccount): PublicShopAccount {
@@ -89,8 +80,7 @@ function decodeHomeCursor(cursor?: string): HomeCursor | null {
 
     if (
       typeof parsed.createdAt === "string" &&
-      (parsed.gameKey === GAME_KEY.codm ||
-        parsed.gameKey === GAME_KEY.sanguosha) &&
+      parsed.gameKey === GAME_KEY.codm &&
       typeof parsed.id === "number" &&
       Number.isSafeInteger(parsed.id)
     ) {
@@ -98,6 +88,8 @@ function decodeHomeCursor(cursor?: string): HomeCursor | null {
         createdAt: parsed.createdAt,
         gameKey: parsed.gameKey,
         id: parsed.id,
+        price: parsed.price,
+        sort: parsed.sort,
       };
     }
   } catch {
@@ -124,11 +116,7 @@ function encodeHomeCursor(account: PublicShopAccount, sort: HomeSort) {
   ).toString("base64url");
 }
 
-function homeCursorWhere(
-  gameKey: GameKey,
-  cursor: HomeCursor | null,
-  sort: HomeSort,
-) {
+function homeCursorWhere(cursor: HomeCursor | null, sort: HomeSort) {
   if (!cursor) {
     return {};
   }
@@ -138,15 +126,11 @@ function homeCursorWhere(
   }
 
   const cursorDate = new Date(cursor.createdAt);
-  const currentGameOrder = gameOrder.get(gameKey) ?? 0;
-  const cursorGameOrder = gameOrder.get(cursor.gameKey) ?? 0;
   const conditions: Prisma.CodmAccountWhereInput[] =
     sort === ACCOUNT_SORT.priceAsc || sort === ACCOUNT_SORT.priceDesc
       ? homePriceCursorConditions({
-          currentGameOrder,
           cursor,
           cursorDate,
-          cursorGameOrder,
           sort,
         })
       : [{ createdAt: { lt: cursorDate } }];
@@ -155,29 +139,21 @@ function homeCursorWhere(
     return conditions.length > 0 ? { OR: conditions } : {};
   }
 
-  if (currentGameOrder > cursorGameOrder) {
-    conditions.push({ createdAt: cursorDate });
-  } else if (currentGameOrder === cursorGameOrder) {
-    conditions.push({
-      createdAt: cursorDate,
-      id: { lt: cursor.id },
-    });
-  }
+  conditions.push({
+    createdAt: cursorDate,
+    id: { lt: cursor.id },
+  });
 
   return { OR: conditions };
 }
 
 function homePriceCursorConditions({
-  currentGameOrder,
   cursor,
   cursorDate,
-  cursorGameOrder,
   sort,
 }: {
-  currentGameOrder: number;
   cursor: HomeCursor;
   cursorDate: Date;
-  cursorGameOrder: number;
   sort: Extract<
     HomeSort,
     typeof ACCOUNT_SORT.priceAsc | typeof ACCOUNT_SORT.priceDesc
@@ -199,18 +175,11 @@ function homePriceCursorConditions({
     },
   ];
 
-  if (currentGameOrder > cursorGameOrder) {
-    conditions.push({
-      price: cursor.price,
-      createdAt: cursorDate,
-    });
-  } else if (currentGameOrder === cursorGameOrder) {
-    conditions.push({
-      price: cursor.price,
-      createdAt: cursorDate,
-      id: { lt: cursor.id },
-    });
-  }
+  conditions.push({
+    price: cursor.price,
+    createdAt: cursorDate,
+    id: { lt: cursor.id },
+  });
 
   return conditions;
 }
@@ -227,12 +196,6 @@ function homeOrderBy(
   }
 
   return [{ createdAt: "desc" }, { id: "desc" }];
-}
-
-function accountPrice(account: AccountRecord) {
-  const price = Number(account.price);
-
-  return Number.isFinite(price) ? price : 0;
 }
 
 function shopAttributeWhere(
@@ -259,39 +222,6 @@ function shopAttributeWhere(
   });
 }
 
-function sortHomeAccounts(
-  first: HomeAccountRecord,
-  second: HomeAccountRecord,
-  sort: HomeSort,
-) {
-  if (sort === ACCOUNT_SORT.priceAsc || sort === ACCOUNT_SORT.priceDesc) {
-    const priceDelta =
-      sort === ACCOUNT_SORT.priceAsc
-        ? accountPrice(first.account) - accountPrice(second.account)
-        : accountPrice(second.account) - accountPrice(first.account);
-
-    if (priceDelta !== 0) {
-      return priceDelta;
-    }
-  }
-
-  const createdDelta =
-    second.account.createdAt.getTime() - first.account.createdAt.getTime();
-
-  if (createdDelta !== 0) {
-    return createdDelta;
-  }
-
-  const gameDelta =
-    (gameOrder.get(first.gameKey) ?? 0) - (gameOrder.get(second.gameKey) ?? 0);
-
-  if (gameDelta !== 0) {
-    return gameDelta;
-  }
-
-  return Number(second.account.id - first.account.id);
-}
-
 export async function listShopHomeAccounts(
   query: Partial<ShopHomeAccountListQuery> & { limit: number; months?: number },
 ): Promise<ShopHomeAccountListResult> {
@@ -299,10 +229,9 @@ export async function listShopHomeAccounts(
   const cursor = decodeHomeCursor(query.cursor);
   const createdAfter = recentCreatedAfter(query.months);
   const sort = query.sort ?? ACCOUNT_SORT.latest;
-  const games =
-    query.game_key === GAME_KEY.codm || query.game_key === GAME_KEY.sanguosha
-      ? GAME_OPTIONS.filter((game) => game.key === query.game_key)
-      : GAME_OPTIONS;
+  const gameKey = normalizeGameKey(
+    query.game_key === "all" ? undefined : query.game_key,
+  );
   const priceWhere =
     query.min_price !== undefined || query.max_price !== undefined
       ? {
@@ -313,46 +242,26 @@ export async function listShopHomeAccounts(
         }
       : {};
 
-  const [definitionEntries, accountEntries] = await Promise.all([
-    Promise.all(
-      games.map(
-        async (game) =>
-          [game.key, await listAttributeDefinitions(game.key)] as const,
-      ),
-    ),
-    Promise.all(
-      games.map(async (game) => {
-        const accounts = await accountDelegate(prisma, game.key).findMany({
-          where: {
-            status: ACCOUNT_LISTED_STATUS,
-            createdAt: {
-              gte: createdAfter,
-            },
-            ...priceWhere,
-            ...homeCursorWhere(game.key, cursor, sort),
-          },
-          orderBy: homeOrderBy(sort),
-          take: limit + 1,
-        });
-
-        return (accounts as AccountRecord[]).map((account) => ({
-          account,
-          gameKey: game.key,
-        }));
-      }),
-    ),
+  const [definitions, accounts] = await Promise.all([
+    listAttributeDefinitions(gameKey),
+    accountDelegate(prisma, gameKey).findMany({
+      where: {
+        status: ACCOUNT_LISTED_STATUS,
+        createdAt: { gte: createdAfter },
+        ...priceWhere,
+        ...homeCursorWhere(cursor, sort),
+      },
+      orderBy: homeOrderBy(sort),
+      take: limit + 1,
+    }),
   ]);
-  const definitionsByGame = new Map(definitionEntries);
-  const merged = accountEntries
-    .flat()
-    .sort((first, second) => sortHomeAccounts(first, second, sort));
-  const pageAccounts = merged.slice(0, limit);
-  const hasMore = merged.length > limit;
-  const list = pageAccounts.map(({ account, gameKey }) =>
-    stripShopAccountEmail(
-      serializeAccount(account, definitionsByGame.get(gameKey) ?? [], gameKey),
-    ),
-  );
+  const rows = accounts as AccountRecord[];
+  const hasMore = rows.length > limit;
+  const list = rows
+    .slice(0, limit)
+    .map((account) =>
+      stripShopAccountEmail(serializeAccount(account, definitions, gameKey)),
+    );
   const lastAccount = list.at(-1);
 
   return {

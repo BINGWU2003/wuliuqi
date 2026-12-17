@@ -13,7 +13,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@vercel/analytics": "catalog:",
     "@wuliuqi/domain": "workspace:*",
     "@wuliuqi/types": "workspace:*",
     "@wuliuqi/ui": "workspace:*",
@@ -21,7 +20,6 @@
     "@wuliuqi/validators": "workspace:*",
     "lucide-react": "catalog:",
     "next": "catalog:",
-    "posthog-js": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "yet-another-react-lightbox": "^3.33.1",

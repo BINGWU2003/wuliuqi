@@ -1,4 +1,4 @@
-import { CodmAccountForm } from "@/components/account-form";
+import { AccountForm } from "@/components/account-form";
 
 type Params = Promise<{ id: string }>;
 type SearchParams = Promise<{ mode?: string | string[] }>;
@@ -19,7 +19,7 @@ export default async function Page({
   const accountId = Number(id);
 
   return (
-    <CodmAccountForm
+    <AccountForm
       accountId={Number.isSafeInteger(accountId) ? accountId : undefined}
       mode={mode}
     />

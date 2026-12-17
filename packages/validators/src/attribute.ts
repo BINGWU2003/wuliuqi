@@ -8,7 +8,7 @@ export const gameAttributeOptionSchema = z.object({
 });
 
 const gameAttributeDefinitionBaseSchema = z.object({
-  gameKey: z.string().trim().min(1).max(50).default(DEFAULT_GAME_KEY),
+  gameKey: z.literal(DEFAULT_GAME_KEY).default(DEFAULT_GAME_KEY),
   attrKey: z
     .string()
     .trim()

@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import {
   ACCOUNT_SORT,
   ACCOUNT_STATUS,
@@ -180,12 +180,9 @@ async function getEmailPostfixUsageCount(
   client: unknown,
   postfix: string,
 ): Promise<number> {
-  const [codmUsageCount, sanguoshaUsageCount] = await Promise.all([
-    emailDelegate(client, GAME_KEY.codm).count({ where: { postfix } }),
-    emailDelegate(client, GAME_KEY.sanguosha).count({ where: { postfix } }),
-  ]);
-
-  return Number(codmUsageCount ?? 0) + Number(sanguoshaUsageCount ?? 0);
+  return Number(
+    await emailDelegate(client, GAME_KEY.codm).count({ where: { postfix } }),
+  );
 }
 
 async function serializeEmailPostfixWithUsage(
@@ -261,10 +258,7 @@ async function listAttributeDefinitionsForAccountUpdate(
   existingAttributes: AccountAttributes,
   gameKey: GameKey,
 ) {
-  const definitions = await listAttributeDefinitionsForGame(
-    client,
-    gameKey,
-  );
+  const definitions = await listAttributeDefinitionsForGame(client, gameKey);
 
   return definitions.filter(
     (definition) =>
@@ -278,14 +272,10 @@ async function countGameAttributeUsage(
   attrKey: string,
   gameKey: string | null = CODM_GAME_KEY,
 ) {
-  const accountTable = Prisma.raw(
-    normalizeGameKey(gameKey) === GAME_KEY.sanguosha
-      ? '"sanguosha_accounts"'
-      : '"codm_accounts"',
-  );
+  normalizeGameKey(gameKey);
   const [row] = await client.$queryRaw<Array<{ usageCount: bigint }>>`
     SELECT count(*)::bigint AS "usageCount"
-    FROM ${accountTable}
+    FROM "codm_accounts"
     WHERE "attributes" ? ${attrKey}
       AND "attributes" ->> ${attrKey} <> ''
   `;
@@ -295,11 +285,6 @@ async function countGameAttributeUsage(
 
 async function listGameAttributeUsageCounts(gameKey: string) {
   const normalizedGameKey = normalizeGameKey(gameKey);
-  const accountTable = Prisma.raw(
-    normalizedGameKey === GAME_KEY.sanguosha
-      ? '"sanguosha_accounts"'
-      : '"codm_accounts"',
-  );
   const rows = await prisma.$queryRaw<
     Array<{ id: bigint; usageCount: bigint }>
   >`
@@ -307,7 +292,7 @@ async function listGameAttributeUsageCounts(gameKey: string) {
       definitions."id",
       count(accounts."id")::bigint AS "usageCount"
     FROM "game_attribute_definitions" definitions
-    LEFT JOIN ${accountTable} accounts
+    LEFT JOIN "codm_accounts" accounts
       ON accounts."attributes" ? definitions."attr_key"
       AND accounts."attributes" ->> definitions."attr_key" <> ''
     WHERE definitions."game_key" = ${normalizedGameKey}
@@ -725,7 +710,9 @@ export async function getAdminAccountStatistics(
       take: 5,
     }),
     accountsDelegate.findMany({
-      where: { status: { in: [ACCOUNT_LISTED_STATUS, ACCOUNT_UNLISTED_STATUS] } },
+      where: {
+        status: { in: [ACCOUNT_LISTED_STATUS, ACCOUNT_UNLISTED_STATUS] },
+      },
       orderBy: [{ price: "desc" }, { updatedAt: "desc" }],
       take: 5,
     }),
@@ -737,11 +724,13 @@ export async function getAdminAccountStatistics(
     listAttributeDefinitionsForGame(prisma, gameKey),
   ]);
   const statusMap = new Map(
-    (statusGroups as Array<{
-      status: number;
-      _count: { _all: number };
-      _sum: { price: unknown; costPrice: unknown; soldPrice: unknown };
-    }>).map((group) => [
+    (
+      statusGroups as Array<{
+        status: number;
+        _count: { _all: number };
+        _sum: { price: unknown; costPrice: unknown; soldPrice: unknown };
+      }>
+    ).map((group) => [
       group.status,
       {
         count: group._count._all,
@@ -827,10 +816,9 @@ export async function getAdminAccountStatistics(
     recentSold: (recentSold as SerializedAccountRecord[]).map((account) =>
       serializeAdminAccount(account, attributeDefinitions, gameKey),
     ),
-    highValueAvailable: (
-      highValueAvailable as SerializedAccountRecord[]
-    ).map((account) =>
-      serializeAdminAccount(account, attributeDefinitions, gameKey),
+    highValueAvailable: (highValueAvailable as SerializedAccountRecord[]).map(
+      (account) =>
+        serializeAdminAccount(account, attributeDefinitions, gameKey),
     ),
     staleListed: (staleListed as SerializedAccountRecord[]).map((account) =>
       serializeAdminAccount(account, attributeDefinitions, gameKey),
@@ -1265,18 +1253,18 @@ export async function listAdminEmails(
   }
 
   const total = await emailsDelegate.count({ where });
-  const emails = await emailsDelegate.findMany({
+  const emails = (await emailsDelegate.findMany({
     where,
     orderBy: [{ postfix: "asc" }, { updatedAt: "desc" }],
     skip: (query.page - 1) * query.limit,
     take: query.limit,
-  }) as EmailRecord[];
+  })) as EmailRecord[];
   const emailAddresses = emails.map(
     (email) => `${email.prefix}${email.postfix}`,
   );
   const boundAccounts =
     emailAddresses.length > 0
-      ? await accounts.findMany({
+      ? ((await accounts.findMany({
           where: {
             email: { in: emailAddresses },
           },
@@ -1286,7 +1274,7 @@ export async function listAdminEmails(
             id: true,
             serialNumber: true,
           },
-        }) as Array<LinkedEmailAccount & { email: string | null }>
+        })) as Array<LinkedEmailAccount & { email: string | null }>)
       : [];
   const accountByEmail = new Map<string, LinkedEmailAccount>();
 
@@ -1302,11 +1290,14 @@ export async function listAdminEmails(
         `${email.prefix}${email.postfix}`,
       );
 
-      return serializeEmail({
-        ...email,
-        boundAccountId: boundAccount?.id,
-        boundAccountSerialNumber: boundAccount?.serialNumber,
-      }, gameKey);
+      return serializeEmail(
+        {
+          ...email,
+          boundAccountId: boundAccount?.id,
+          boundAccountSerialNumber: boundAccount?.serialNumber,
+        },
+        gameKey,
+      );
     }),
     pagination: {
       page: query.page,
@@ -1338,11 +1329,14 @@ export async function getAdminEmailById(
     gameKey,
   );
 
-  return serializeEmail({
-    ...email,
-    boundAccountId: linkedAccount?.id,
-    boundAccountSerialNumber: linkedAccount?.serialNumber,
-  }, gameKey);
+  return serializeEmail(
+    {
+      ...email,
+      boundAccountId: linkedAccount?.id,
+      boundAccountSerialNumber: linkedAccount?.serialNumber,
+    },
+    gameKey,
+  );
 }
 
 export async function createAdminEmail(
@@ -1717,12 +1711,9 @@ export async function clearAdminGameAttributeDefinitionValues(
     throw new DomainError("NOT_FOUND", "属性配置不存在", 404);
   }
 
+  normalizeGameKey(existing.gameKey);
   const clearedCount = await prisma.$executeRaw`
-    UPDATE ${Prisma.raw(
-      normalizeGameKey(existing.gameKey) === GAME_KEY.sanguosha
-        ? '"sanguosha_accounts"'
-        : '"codm_accounts"',
-    )}
+    UPDATE "codm_accounts"
     SET "attributes" = "attributes" - ${existing.attrKey}
     WHERE "attributes" ? ${existing.attrKey}
       AND "attributes" ->> ${existing.attrKey} <> ''

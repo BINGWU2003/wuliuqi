@@ -4,9 +4,8 @@ import {
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
   EMAIL_BIND_STATUS_LABELS,
-  GAME_KEY,
 } from "@wuliuqi/types";
-import type { AdminEmail, EmailBindStatus, GameKey } from "@wuliuqi/types";
+import type { AdminEmail, EmailBindStatus } from "@wuliuqi/types";
 import { ConfigProvider, Table as AntTable } from "antd";
 import type { TableProps as AntTableProps } from "antd";
 import {
@@ -65,10 +64,6 @@ const MOBILE_VIEWPORT_QUERY = "(max-width: 639px)";
 const EMAIL_TABLE_SCROLL_X = 920;
 const EMAIL_TABLE_SCROLL_Y = 520;
 const INITIAL_EMAIL_TABLE_SKELETON_ROW_COUNT = 10;
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
-];
 const initialEmailTableSkeletonRows: AdminEmail[] = Array.from(
   { length: INITIAL_EMAIL_TABLE_SKELETON_ROW_COUNT },
   (_, index) => ({
@@ -94,8 +89,7 @@ function isMobileViewport() {
 
 export function EmailsPage() {
   const [emails, setEmails] = useState<AdminEmail[]>([]);
-  const [gameKeyValue, setGameKeyValue] = useState<GameKey>(DEFAULT_GAME_KEY);
-  const [gameKey, setGameKey] = useState<GameKey>(DEFAULT_GAME_KEY);
+  const gameKey = DEFAULT_GAME_KEY;
   const [searchValue, setSearchValue] = useState("");
   const [keyword, setKeyword] = useState("");
   const [bindStatusValue, setBindStatusValue] = useState("all");
@@ -305,20 +299,14 @@ export function EmailsPage() {
     }
 
     const nextKeyword = searchValue.trim();
-    const nextGameKey = gameKeyValue;
     const nextBindStatus = bindStatusValue;
 
-    if (
-      nextKeyword === keyword &&
-      nextGameKey === gameKey &&
-      nextBindStatus === bindStatus
-    ) {
+    if (nextKeyword === keyword && nextBindStatus === bindStatus) {
       void loadPage(1, "replace");
       return;
     }
 
     setKeyword(nextKeyword);
-    setGameKey(nextGameKey);
     setBindStatus(nextBindStatus);
   }
 
@@ -328,20 +316,14 @@ export function EmailsPage() {
     }
 
     setSearchValue("");
-    setGameKeyValue(DEFAULT_GAME_KEY);
     setBindStatusValue("all");
 
-    if (
-      keyword === "" &&
-      gameKey === DEFAULT_GAME_KEY &&
-      bindStatus === "all"
-    ) {
+    if (keyword === "" && bindStatus === "all") {
       void loadPage(1, "replace");
       return;
     }
 
     setKeyword("");
-    setGameKey(DEFAULT_GAME_KEY);
     setBindStatus("all");
   }
 
@@ -534,7 +516,7 @@ export function EmailsPage() {
             </Link>
           </Button>
           <Button asChild className="w-full sm:w-auto">
-            <Link href={`/emails/new?game_key=${gameKeyValue}`}>
+            <Link href={`/emails/new?game_key=${gameKey}`}>
               <Plus size={16} />
               新建邮箱
             </Link>
@@ -543,7 +525,7 @@ export function EmailsPage() {
       </div>
 
       <div className="rounded-md border border-border bg-card p-3 shadow-xs">
-        <div className="grid gap-2 sm:grid-cols-[minmax(220px,1fr)_150px_160px_auto]">
+        <div className="grid gap-2 sm:grid-cols-[minmax(220px,1fr)_160px_auto]">
           <form
             className="min-w-0"
             onSubmit={(event) => {
@@ -561,21 +543,6 @@ export function EmailsPage() {
               />
             </div>
           </form>
-          <Select
-            value={gameKeyValue}
-            onValueChange={(value) => setGameKeyValue(value as GameKey)}
-          >
-            <SelectTrigger className="h-9 rounded-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Select value={bindStatusValue} onValueChange={setBindStatusValue}>
             <SelectTrigger className="h-9 rounded-md">
               <SelectValue />
@@ -915,10 +882,26 @@ function getPaginationItems(page: number, totalPages: number) {
   }
 
   if (page >= totalPages - (edgePageCount - 2)) {
-    return [1, "ellipsis", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages] as const;
+    return [
+      1,
+      "ellipsis",
+      totalPages - 4,
+      totalPages - 3,
+      totalPages - 2,
+      totalPages - 1,
+      totalPages,
+    ] as const;
   }
 
-  return [1, "ellipsis", page - 1, page, page + 1, "ellipsis", totalPages] as const;
+  return [
+    1,
+    "ellipsis",
+    page - 1,
+    page,
+    page + 1,
+    "ellipsis",
+    totalPages,
+  ] as const;
 }
 
 function EmailAddress({

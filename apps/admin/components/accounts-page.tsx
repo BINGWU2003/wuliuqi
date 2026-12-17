@@ -5,9 +5,8 @@ import {
   ACCOUNT_STATUS,
   ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
-  GAME_KEY,
 } from "@wuliuqi/types";
-import type { AccountSort, AdminAccount, GameKey } from "@wuliuqi/types";
+import type { AccountSort, AdminAccount } from "@wuliuqi/types";
 import { ConfigProvider, Table as AntTable } from "antd";
 import type { TableProps as AntTableProps } from "antd";
 import {
@@ -31,12 +30,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@wuliuqi/ui/components/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@wuliuqi/ui/components/dialog";
 import { Input } from "@wuliuqi/ui/components/input";
 import {
   Select,
@@ -56,24 +49,16 @@ import {
   Download,
   Edit,
   Eye,
-  Gamepad2,
   MoreHorizontal,
   Plus,
   RotateCcw,
   Search,
-  Swords,
   Trash2,
   Upload,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CellTooltip } from "@/components/cell-tooltip";
 import { AccountStatusBadge } from "@/components/status-badge";
 import {
@@ -115,10 +100,6 @@ const accountDateRangeOptions: Array<{
   { label: "上月", value: ACCOUNT_DATE_RANGE.lastMonth },
   { label: "近 7 天", value: ACCOUNT_DATE_RANGE.last7Days },
   { label: "近 30 天", value: ACCOUNT_DATE_RANGE.last30Days },
-];
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
 ];
 const initialAccountTableSkeletonRows: AdminAccount[] = Array.from(
   { length: INITIAL_ACCOUNT_TABLE_SKELETON_ROW_COUNT },
@@ -184,14 +165,8 @@ function getAccountDateRangeBounds(
   };
 }
 
-function getAccountDateRangeDates(
-  range: AccountDateRange,
-  now = new Date(),
-) {
-  if (
-    range === ACCOUNT_DATE_RANGE.all ||
-    range === ACCOUNT_DATE_RANGE.custom
-  ) {
+function getAccountDateRangeDates(range: AccountDateRange, now = new Date()) {
+  if (range === ACCOUNT_DATE_RANGE.all || range === ACCOUNT_DATE_RANGE.custom) {
     return undefined;
   }
 
@@ -245,8 +220,7 @@ function dateToInputValue(value?: Date) {
 
 export function AccountsPage() {
   const [accounts, setAccounts] = useState<AdminAccount[]>([]);
-  const [gameKeyValue, setGameKeyValue] = useState<GameKey>(DEFAULT_GAME_KEY);
-  const [gameKey, setGameKey] = useState<GameKey>(DEFAULT_GAME_KEY);
+  const gameKey = DEFAULT_GAME_KEY;
   const [searchValue, setSearchValue] = useState("");
   const [keyword, setKeyword] = useState("");
   const [statusValue, setStatusValue] = useState("all");
@@ -273,7 +247,6 @@ export function AccountsPage() {
   const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
   const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
   const [soldPriceValue, setSoldPriceValue] = useState("");
-  const [gameSelectorOpen, setGameSelectorOpen] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
   const pageRef = useRef(1);
@@ -483,7 +456,6 @@ export function AccountsPage() {
     }
 
     const nextKeyword = searchValue.trim();
-    const nextGameKey = gameKeyValue;
     const nextStatus = statusValue;
     const nextSort = sortValue;
     const nextDateRange = dateRangeValue;
@@ -507,7 +479,6 @@ export function AccountsPage() {
 
     if (
       nextKeyword === keyword &&
-      nextGameKey === gameKey &&
       nextStatus === status &&
       nextSort === sort &&
       nextDateRange === dateRange &&
@@ -519,7 +490,6 @@ export function AccountsPage() {
     }
 
     setKeyword(nextKeyword);
-    setGameKey(nextGameKey);
     setStatus(nextStatus);
     setSort(nextSort);
     setDateRange(nextDateRange);
@@ -535,7 +505,6 @@ export function AccountsPage() {
     }
 
     setSearchValue("");
-    setGameKeyValue(DEFAULT_GAME_KEY);
     setStatusValue("all");
     setSortValue(ACCOUNT_SORT.latest);
     setDateRangeValue(ACCOUNT_DATE_RANGE.all);
@@ -544,7 +513,6 @@ export function AccountsPage() {
 
     if (
       keyword === "" &&
-      gameKey === DEFAULT_GAME_KEY &&
       status === "all" &&
       sort === ACCOUNT_SORT.latest &&
       dateRange === ACCOUNT_DATE_RANGE.all &&
@@ -556,7 +524,6 @@ export function AccountsPage() {
     }
 
     setKeyword("");
-    setGameKey(DEFAULT_GAME_KEY);
     setStatus("all");
     setSort(ACCOUNT_SORT.latest);
     setDateRange(ACCOUNT_DATE_RANGE.all);
@@ -996,18 +963,16 @@ export function AccountsPage() {
             共 {total} 个账号，当前显示 {accounts.length} 个
           </p>
         </div>
-        <Button
-          className="w-full sm:w-auto"
-          type="button"
-          onClick={() => setGameSelectorOpen(true)}
-        >
-          <Plus size={16} />
-          新建账号
+        <Button asChild className="w-full sm:w-auto">
+          <Link href="/accounts/codm/new">
+            <Plus size={16} />
+            新建账号
+          </Link>
         </Button>
       </div>
 
       <div className="rounded-md border border-border bg-card p-3 shadow-xs">
-        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_150px_150px_150px_230px_auto]">
+        <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_150px_150px_230px_auto]">
           <form
             className="min-w-0"
             onSubmit={(event) => {
@@ -1025,21 +990,6 @@ export function AccountsPage() {
               />
             </div>
           </form>
-          <Select
-            value={gameKeyValue}
-            onValueChange={(value) => setGameKeyValue(value as GameKey)}
-          >
-            <SelectTrigger className="h-9 rounded-md">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Select value={statusValue} onValueChange={setStatusValue}>
             <SelectTrigger className="h-9 rounded-md">
               <SelectValue />
@@ -1406,30 +1356,6 @@ export function AccountsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      <Dialog open={gameSelectorOpen} onOpenChange={setGameSelectorOpen}>
-        <DialogContent className="max-w-md rounded-md">
-          <DialogTitle>选择账号游戏</DialogTitle>
-          <DialogDescription>
-            选择要新增的游戏类型，系统会打开对应的账号表单。
-          </DialogDescription>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <GameCreateLink
-              description="使命召唤手游账号"
-              href="/accounts/codm/new"
-              icon={<Gamepad2 size={22} />}
-              label="CODM"
-              onSelect={() => setGameSelectorOpen(false)}
-            />
-            <GameCreateLink
-              description="三国杀账号"
-              href="/accounts/sanguosha/new"
-              icon={<Swords size={22} />}
-              label="三国杀"
-              onSelect={() => setGameSelectorOpen(false)}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
       <AlertDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => {
@@ -1464,47 +1390,6 @@ export function AccountsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
-  );
-}
-
-function GameCreateLink({
-  description,
-  href,
-  icon,
-  label,
-  onSelect,
-}: {
-  description: string;
-  href: string;
-  icon: ReactNode;
-  label: string;
-  onSelect: () => void;
-}) {
-  const isSanguosha = label === "三国杀";
-
-  return (
-    <Link
-      className="group flex items-center gap-3 rounded-md border border-border bg-card p-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent"
-      href={href}
-      scroll={false}
-      onClick={onSelect}
-    >
-      <span
-        className={
-          isSanguosha
-            ? "grid size-11 shrink-0 place-items-center rounded-md bg-red-600 text-white"
-            : "grid size-11 shrink-0 place-items-center rounded-md bg-orange-500 text-white"
-        }
-      >
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold">{label}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">
-          {description}
-        </span>
-      </span>
-    </Link>
   );
 }
 
@@ -1711,8 +1596,24 @@ function getPaginationItems(page: number, totalPages: number) {
   }
 
   if (page >= totalPages - (edgePageCount - 2)) {
-    return [1, "ellipsis", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages] as const;
+    return [
+      1,
+      "ellipsis",
+      totalPages - 4,
+      totalPages - 3,
+      totalPages - 2,
+      totalPages - 1,
+      totalPages,
+    ] as const;
   }
 
-  return [1, "ellipsis", page - 1, page, page + 1, "ellipsis", totalPages] as const;
+  return [
+    1,
+    "ellipsis",
+    page - 1,
+    page,
+    page + 1,
+    "ellipsis",
+    totalPages,
+  ] as const;
 }

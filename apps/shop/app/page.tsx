@@ -58,7 +58,7 @@ export default async function HomePage() {
           <section aria-label="游戏专区入口" className="space-y-4">
             <div className="flex items-end justify-between gap-4">
               <h2 className="text-xl font-medium tracking-tight sm:text-2xl">
-                按游戏浏览
+                CODM 国际服专区
               </h2>
               <Link
                 className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -122,7 +122,7 @@ async function GameCollectionsSection() {
   const counts = await getGameAccountCounts().catch(() => null);
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4">
       {GAME_COLLECTIONS.map((collection) => {
         const count =
           collection.gameKey && counts ? counts[collection.gameKey] : null;
@@ -168,16 +168,7 @@ async function GameCollectionsSection() {
 }
 
 function GameCollectionsFallback() {
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      {[0, 1].map((index) => (
-        <div
-          key={index}
-          className="h-24 animate-pulse rounded-xl bg-muted/65 sm:h-28"
-        />
-      ))}
-    </div>
-  );
+  return <div className="h-24 animate-pulse rounded-xl bg-muted/65 sm:h-28" />;
 }
 
 async function FeaturedAccountsGrid() {
