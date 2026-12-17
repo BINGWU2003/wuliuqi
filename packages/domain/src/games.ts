@@ -17,8 +17,6 @@ type Delegate = {
 type GameClient = {
   codmAccount: Delegate;
   codmEmail: Delegate;
-  sanguoshaAccount: Delegate;
-  sanguoshaEmail: Delegate;
 };
 
 type GameConfig = GameOption & {
@@ -35,20 +33,14 @@ export const GAME_CONFIGS: Record<GameKey, GameConfig> = {
     accountCounterName: "CODM_ACCOUNT",
     serialPrefix: "#CODM-",
   },
-  [GAME_KEY.sanguosha]: {
-    key: GAME_KEY.sanguosha,
-    label: "三国杀",
-    shortLabel: "三国杀",
-    accountListPath: "/sanguosha-account-page",
-    accountCounterName: "SANGUOSHA_ACCOUNT",
-    serialPrefix: "#SGS-",
-  },
 };
 
 export const GAME_OPTIONS = Object.values(GAME_CONFIGS);
 
 export function normalizeGameKey(gameKey?: string | null): GameKey {
-  return gameKey === GAME_KEY.sanguosha ? GAME_KEY.sanguosha : DEFAULT_GAME_KEY;
+  if (gameKey != null && gameKey !== DEFAULT_GAME_KEY)
+    throw new RangeError("不支持的游戏");
+  return DEFAULT_GAME_KEY;
 }
 
 export function gameConfig(gameKey?: string | null): GameConfig {
@@ -58,15 +50,13 @@ export function gameConfig(gameKey?: string | null): GameConfig {
 export function accountDelegate(client: unknown, gameKey?: string | null) {
   const gameClient = client as GameClient;
 
-  return normalizeGameKey(gameKey) === GAME_KEY.sanguosha
-    ? gameClient.sanguoshaAccount
-    : gameClient.codmAccount;
+  normalizeGameKey(gameKey);
+  return gameClient.codmAccount;
 }
 
 export function emailDelegate(client: unknown, gameKey?: string | null) {
   const gameClient = client as GameClient;
 
-  return normalizeGameKey(gameKey) === GAME_KEY.sanguosha
-    ? gameClient.sanguoshaEmail
-    : gameClient.codmEmail;
+  normalizeGameKey(gameKey);
+  return gameClient.codmEmail;
 }

@@ -10,8 +10,6 @@ import {
   ChevronRight,
   GalleryHorizontalEnd,
   Hash,
-  Library,
-  MousePointerClick,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -21,12 +19,6 @@ const systemMenuItems = [
     title: "业务统计",
     description: "查看账号库存、销售金额和重点运营列表。",
     icon: BarChart3,
-  },
-  {
-    href: "/traffic-statistics",
-    title: "流量统计",
-    description: "查看商城账号详情的访客、浏览和闲鱼点击数据。",
-    icon: MousePointerClick,
   },
   {
     href: "/carousels/home_ads",
@@ -39,12 +31,6 @@ const systemMenuItems = [
     title: "序号计数器",
     description: "查看、推进或重置账号等业务序号的当前值。",
     icon: Hash,
-  },
-  {
-    href: "/knowledge",
-    title: "知识库",
-    description: "维护帮助中心知识库、分类、文章、FAQ 和索引。",
-    icon: Library,
   },
 ];
 

@@ -17,7 +17,7 @@ import {
   ShieldCheck,
   Store,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AccountMedia } from "@/components/account-detail/account-media";
 import { ContactOptionsButton } from "@/components/contact-options-button";
 import {
@@ -29,11 +29,6 @@ import {
   getStatusLabel,
   type HighlightTone,
 } from "@/lib/account-display";
-import {
-  captureAccountContactClicked,
-  captureAccountDetailViewedOnce,
-  captureAccountXianyuClicked,
-} from "@/lib/analytics";
 import { copyText } from "@/lib/clipboard";
 import { SHOP_CONFIG } from "@/lib/config";
 import { recordRecentlyViewed } from "@/lib/recently-viewed";
@@ -52,7 +47,6 @@ export function AccountDetailClient({
 }) {
   const [copiedSerial, setCopiedSerial] = useState(false);
   const [copiedInquiry, setCopiedInquiry] = useState(false);
-  const trackedViewRef = useRef<string | null>(null);
 
   const isListed = account.status === ACCOUNT_STATUS.listed;
   const highlights = getAccountHighlights(account, 4);
@@ -60,11 +54,6 @@ export function AccountDetailClient({
 
   useEffect(() => {
     recordRecentlyViewed(account);
-    trackedViewRef.current = captureAccountDetailViewedOnce(
-      account,
-      "page",
-      trackedViewRef.current,
-    );
   }, [account]);
 
   async function handleCopySerial() {
@@ -167,12 +156,7 @@ export function AccountDetailClient({
                 asChild
                 className="h-12 w-full rounded-lg text-sm font-medium"
               >
-                <a
-                  href={account.xianyuUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                  onClick={() => captureAccountXianyuClicked(account, "page")}
-                >
+                <a href={account.xianyuUrl} rel="noreferrer" target="_blank">
                   前往闲鱼购买
                   <ExternalLink className="size-4" />
                 </a>
@@ -191,9 +175,6 @@ export function AccountDetailClient({
                 className="h-11"
                 inquiryText={inquiryText}
                 variant="outline"
-                onContactClick={(method) =>
-                  captureAccountContactClicked(account, "page", method)
-                }
               />
               <Button
                 className="h-11 w-full rounded-lg text-sm font-medium"
@@ -309,21 +290,13 @@ export function AccountDetailClient({
             className="h-11 min-w-0 px-2"
             inquiryText={inquiryText}
             variant={account.xianyuUrl ? "outline" : "full"}
-            onContactClick={(method) =>
-              captureAccountContactClicked(account, "page", method)
-            }
           />
           {account.xianyuUrl ? (
             <Button
               asChild
               className="h-11 w-full gap-1 rounded-lg px-1 text-sm font-medium"
             >
-              <a
-                href={account.xianyuUrl}
-                rel="noreferrer"
-                target="_blank"
-                onClick={() => captureAccountXianyuClicked(account, "page")}
-              >
+              <a href={account.xianyuUrl} rel="noreferrer" target="_blank">
                 闲鱼购买
                 <ExternalLink className="size-4" />
               </a>

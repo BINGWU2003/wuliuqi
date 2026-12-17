@@ -1,7 +1,5 @@
 "use client";
 
-import { DEFAULT_GAME_KEY, GAME_KEY } from "@wuliuqi/types";
-import type { GameKey } from "@wuliuqi/types";
 import { Button } from "@wuliuqi/ui/components/button";
 import {
   Dialog,
@@ -13,22 +11,24 @@ import { preventOutsideDismiss } from "@wuliuqi/ui/lib/modal-interactions";
 import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CodmAccountForm, SanguoshaAccountForm } from "@/components/account-form";
+import { AccountForm } from "@/components/account-form";
 
 export function AccountEditModal({
   accountId,
-  initialGameKey = DEFAULT_GAME_KEY,
   mode = "edit",
 }: {
   accountId?: number | null;
-  initialGameKey?: GameKey;
   mode?: "edit" | "view";
 }) {
   const router = useRouter();
   const [formBusy, setFormBusy] = useState(false);
   const isInvalidAccountId = accountId === null;
   const title =
-    mode === "view" ? "查看账号" : accountId === undefined ? "新建账号" : "编辑账号";
+    mode === "view"
+      ? "查看账号"
+      : accountId === undefined
+        ? "新建账号"
+        : "编辑账号";
 
   function closeModal() {
     if (formBusy) {
@@ -80,15 +80,8 @@ export function AccountEditModal({
             <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
               无效的账号ID
             </div>
-          ) : initialGameKey === GAME_KEY.sanguosha ? (
-            <SanguoshaAccountForm
-              accountId={accountId}
-              mode={mode}
-              presentation="modal"
-              onBusyChange={setFormBusy}
-            />
           ) : (
-            <CodmAccountForm
+            <AccountForm
               accountId={accountId}
               mode={mode}
               presentation="modal"

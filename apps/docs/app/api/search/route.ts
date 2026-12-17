@@ -1,16 +1,5 @@
-import { searchPublishedKnowledge } from "@wuliuqi/rag-db";
-import { publicSearchQuerySchema } from "@wuliuqi/validators";
-import { NextResponse, type NextRequest } from "next/server";
+import { source } from "@/lib/source";
+import { flexsearchFromSource } from "fumadocs-core/search/flexsearch";
 
-export async function GET(request: NextRequest) {
-  const query = publicSearchQuerySchema.parse(
-    Object.fromEntries(request.nextUrl.searchParams),
-  );
-  const results = await searchPublishedKnowledge({
-    knowledgeBaseSlug: query.kbSlug,
-    query: query.q,
-    limit: 10,
-  });
-
-  return NextResponse.json({ success: true, data: results });
-}
+export const dynamic = "force-static";
+export const { staticGET: GET } = flexsearchFromSource(source);

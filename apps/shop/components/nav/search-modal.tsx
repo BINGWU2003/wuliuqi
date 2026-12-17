@@ -227,7 +227,7 @@ function SearchModalBody({
     <DialogContent className="top-[8dvh] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-xl border border-border bg-background p-0 shadow-2xl">
       <DialogTitle className="sr-only">搜索账号</DialogTitle>
       <DialogDescription className="sr-only">
-        输入账号编号或关键词，快速搜索 CODM 与三国杀在售账号。
+        输入账号编号或关键词，快速搜索 CODM 在售账号。
       </DialogDescription>
 
       <form

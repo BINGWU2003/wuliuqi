@@ -3,7 +3,6 @@ import type {
   AdminAccount,
   AdminAccountListResult,
   AdminAccountStatistics,
-  AdminTrafficStatistics,
   AdminEmail,
   AdminEmailListResult,
   AdminEmailPostfix,
@@ -21,8 +20,6 @@ import type {
   GameKey,
   EmailBindStatus,
   SequenceCounter,
-  TrafficGameFilter,
-  TrafficRange,
   UploadCredential,
   UploadResult,
 } from "@wuliuqi/types";
@@ -131,24 +128,19 @@ export async function fetchAccounts(values: {
   return requestJson<AdminAccountListResult>(`/api/accounts?${params}`);
 }
 
-export async function fetchAccountStatistics(gameKey: GameKey = DEFAULT_GAME_KEY) {
+export async function fetchAccountStatistics(
+  gameKey: GameKey = DEFAULT_GAME_KEY,
+) {
   const params = paramsFrom({ game_key: gameKey });
   return requestJson<AdminAccountStatistics>(
     `/api/statistics/accounts?${params}`,
   );
 }
 
-export async function fetchTrafficStatistics(values: {
-  range: TrafficRange;
-  game_key: TrafficGameFilter;
-}) {
-  const params = paramsFrom(values);
-  return requestJson<AdminTrafficStatistics>(
-    `/api/statistics/traffic?${params}`,
-  );
-}
-
-export async function fetchAccount(id: number, gameKey: GameKey = DEFAULT_GAME_KEY) {
+export async function fetchAccount(
+  id: number,
+  gameKey: GameKey = DEFAULT_GAME_KEY,
+) {
   const params = paramsFrom({ game_key: gameKey });
   return requestJson<AdminAccount>(`/api/accounts/${id}?${params}`);
 }
@@ -264,7 +256,10 @@ export async function fetchEmails(values: {
   return requestJson<AdminEmailListResult>(`/api/emails?${params}`);
 }
 
-export async function fetchEmail(id: number, gameKey: GameKey = DEFAULT_GAME_KEY) {
+export async function fetchEmail(
+  id: number,
+  gameKey: GameKey = DEFAULT_GAME_KEY,
+) {
   const params = paramsFrom({ game_key: gameKey });
   return requestJson<AdminEmail>(`/api/emails/${id}?${params}`);
 }
@@ -285,7 +280,10 @@ export async function updateEmail(id: number, payload: EmailPayload) {
   });
 }
 
-export async function deleteEmail(id: number, gameKey: GameKey = DEFAULT_GAME_KEY) {
+export async function deleteEmail(
+  id: number,
+  gameKey: GameKey = DEFAULT_GAME_KEY,
+) {
   const params = paramsFrom({ game_key: gameKey });
 
   return requestJson<{ deleted: boolean }>(`/api/emails/${id}?${params}`, {

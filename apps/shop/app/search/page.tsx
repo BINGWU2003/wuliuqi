@@ -31,8 +31,8 @@ export async function generateMetadata({
 
   return {
     description: filters.keyword
-      ? `搜索与「${filters.keyword}」相关的 CODM 与三国杀在售账号`
-      : "全站搜索五六七手游店 CODM 与三国杀在售账号编号和标题",
+      ? `搜索与「${filters.keyword}」相关的 CODM 在售账号`
+      : "全站搜索五六七手游店 CODM 在售账号编号和标题",
     robots: { follow: true, index: false },
     title: filters.keyword ? `搜索：${filters.keyword}` : "全站搜索",
   };
@@ -58,7 +58,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
               {filters.keyword ? `搜索「${filters.keyword}」` : "全站搜索"}
             </h1>
             <p className="text-sm text-muted-foreground">
-              同时检索 CODM 国际服与三国杀全部在售账号的编号和标题
+              检索 CODM 国际服全部在售账号的编号和标题
             </p>
           </div>
           <SearchPageForm key={filters.keyword} filters={filters} />
@@ -68,7 +68,7 @@ export default async function SearchPage({ searchParams }: PageProps) {
           <section className="space-y-4 rounded-xl border border-dashed border-border p-8 text-center">
             <p className="text-sm text-muted-foreground">
               请输入账号编号（如 CODM-101）或关键词（如
-              神话、传说、武将名）开始搜索，或直接进入游戏专区浏览：
+              神话、传说）开始搜索，或直接进入游戏专区浏览：
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Link

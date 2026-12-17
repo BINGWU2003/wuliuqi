@@ -77,15 +77,7 @@ describe("商城筛选与路由工具", () => {
         mythic: "10-19",
       },
     });
-
-    expect(
-      parseCollectionFilterState(
-        { legendary: "30-49", mythic: "10-19" },
-        GAME_KEY.sanguosha,
-      ).attributeSelections,
-    ).toEqual({});
   });
-
   it("生成可移除的已选筛选标签并统计数量", () => {
     const state = parseCollectionFilterState(
       {
@@ -127,9 +119,7 @@ describe("商城筛选与路由工具", () => {
         sort: ACCOUNT_SORT.priceAsc,
       }),
     ).toBe("/collections/codm?price=2001-5000&sort=price_asc");
-    expect(buildAccountHref(GAME_KEY.sanguosha, 42)).toBe(
-      "/accounts/sanguosha/42",
-    );
+    expect(buildAccountHref(GAME_KEY.codm, 42)).toBe("/accounts/codm/42");
     expect(buildSearchHref("神话")).toBe("/search?q=%E7%A5%9E%E8%AF%9D");
   });
 });

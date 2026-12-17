@@ -4,13 +4,11 @@ import type {
   AdminAccount,
   AdminAccountStatistics,
   AdminAccountStatisticsStatus,
-  GameKey,
 } from "@wuliuqi/types";
 import {
   ACCOUNT_STATUS,
   ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
-  GAME_KEY,
 } from "@wuliuqi/types";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
@@ -23,13 +21,7 @@ import {
 } from "@wuliuqi/ui/components/card";
 import { Skeleton } from "@wuliuqi/ui/components/skeleton";
 import { Spinner } from "@wuliuqi/ui/components/spinner";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@wuliuqi/ui/components/select";
+
 import { toast } from "@wuliuqi/ui/components/sonner";
 import {
   CircleDollarSign,
@@ -53,13 +45,9 @@ type Metric = {
   detail: string;
   icon: typeof PackageSearch;
 };
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
-];
 
 export function StatisticsPage() {
-  const [gameKey, setGameKey] = useState<GameKey>(DEFAULT_GAME_KEY);
+  const gameKey = DEFAULT_GAME_KEY;
   const [statistics, setStatistics] = useState<AdminAccountStatistics | null>(
     null,
   );
@@ -67,26 +55,29 @@ export function StatisticsPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  const loadStatistics = useCallback(async (refresh = false) => {
-    if (refresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
+  const loadStatistics = useCallback(
+    async (refresh = false) => {
+      if (refresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
 
-    setError("");
+      setError("");
 
-    try {
-      setStatistics(await fetchAccountStatistics(gameKey));
-    } catch (loadError) {
-      const message = errorMessage(loadError, "加载统计失败");
-      setError(message);
-      toast.error(message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [gameKey]);
+      try {
+        setStatistics(await fetchAccountStatistics(gameKey));
+      } catch (loadError) {
+        const message = errorMessage(loadError, "加载统计失败");
+        setError(message);
+        toast.error(message);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [gameKey],
+  );
 
   useEffect(() => {
     void loadStatistics();
@@ -106,21 +97,6 @@ export function StatisticsPage() {
           </p>
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <Select
-            value={gameKey}
-            onValueChange={(value) => setGameKey(value as GameKey)}
-          >
-            <SelectTrigger className="w-full sm:w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {gameOptions.map((game) => (
-                <SelectItem key={game.value} value={game.value}>
-                  {game.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
           <Button
             className="w-full sm:w-auto"
             disabled={refreshing}

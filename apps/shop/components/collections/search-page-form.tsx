@@ -32,7 +32,7 @@ export function SearchPageForm({
         aria-label="搜索账号关键词或编号"
         className="h-10 min-w-0 flex-1 bg-transparent text-base sm:text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
         maxLength={SHOP_CONFIG.searchTermMaxLength}
-        placeholder="输入账号编号、神话/传说、武将名..."
+        placeholder="输入账号编号、神话/传说..."
         enterKeyHint="search"
         type="text"
         value={value}

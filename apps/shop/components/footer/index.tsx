@@ -18,7 +18,7 @@ export function Footer() {
             </Link>
             <p className="max-w-md text-sm leading-6 text-muted-foreground">
               严选 CODM
-              国际服与三国杀实拍账号，全部支持购前核验与闲鱼平台担保交易，交易过程清晰透明。
+              国际服实拍账号，全部支持购前核验与闲鱼平台担保交易，交易过程清晰透明。
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
@@ -46,14 +46,6 @@ export function Footer() {
                   href="/collections/codm"
                 >
                   CODM 国际服专区
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="inline-flex min-h-9 items-center transition-colors hover:text-foreground sm:min-h-0"
-                  href="/collections/sanguosha"
-                >
-                  三国杀专区
                 </Link>
               </li>
               <li>

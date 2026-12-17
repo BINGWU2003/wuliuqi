@@ -1,12 +1,5 @@
-/** @type {import("next").NextConfig} */
-const nextConfig = {
-  transpilePackages: [
-    "@wuliuqi/rag",
-    "@wuliuqi/rag-db",
-    "@wuliuqi/types",
-    "@wuliuqi/ui",
-    "@wuliuqi/validators",
-  ],
-};
+import { createMDX } from "fumadocs-mdx/next";
 
-export default nextConfig;
+export default createMDX()({
+  reactStrictMode: true,
+});

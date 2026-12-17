@@ -5,7 +5,6 @@ import {
   ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
-  GAME_KEY,
 } from "@wuliuqi/types";
 import type {
   AccountAttributePrimitive,
@@ -14,7 +13,6 @@ import type {
   AccountWritableStatus,
   AdminEmail,
   GameAttributeDefinition,
-  GameKey,
 } from "@wuliuqi/types";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
@@ -86,34 +84,25 @@ const emptyForm: AccountFormState = {
 type AccountFormPresentation = "page" | "modal";
 type AccountFormMode = "edit" | "view";
 const EMPTY_SELECT_VALUE = "__empty";
-const gameOptions: Array<{ label: string; value: GameKey }> = [
-  { label: "CODM", value: GAME_KEY.codm },
-  { label: "三国杀", value: GAME_KEY.sanguosha },
-];
 
 export function AccountForm({
   accountId,
-  initialGameKey = DEFAULT_GAME_KEY,
-  lockGame = false,
   mode = "edit",
   onBusyChange,
   presentation = "page",
 }: {
   accountId?: number;
-  initialGameKey?: GameKey;
-  lockGame?: boolean;
   mode?: AccountFormMode;
   onBusyChange?: (busy: boolean) => void;
   presentation?: AccountFormPresentation;
 }) {
   const router = useRouter();
   const isModal = presentation === "modal";
-  const [gameKey, setGameKey] = useState<GameKey>(initialGameKey);
-  const gameLabel = gameKey === GAME_KEY.sanguosha ? "三国杀" : "CODM";
+  const gameKey = DEFAULT_GAME_KEY;
   const [form, setForm] = useState<AccountFormState>(emptyForm);
   const isSoldAccount = form.status === ACCOUNT_STATUS.sold;
   const isReadOnly = mode === "view" || isSoldAccount;
-  const formTitle = `${isReadOnly ? "查看" : accountId ? "编辑" : "新建"}${lockGame ? ` ${gameLabel}` : ""}账号`;
+  const formTitle = `${isReadOnly ? "查看" : accountId ? "编辑" : "新建"} CODM 账号`;
   const [attributeDefinitions, setAttributeDefinitions] = useState<
     GameAttributeDefinition[]
   >([]);
@@ -361,29 +350,6 @@ export function AccountForm({
           </CardHeader>
           <CardContent className="space-y-3 pt-4">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">游戏</span>
-              <Select
-                disabled={Boolean(accountId) || lockGame || isReadOnly}
-                value={gameKey}
-                onValueChange={(value) => {
-                  setGameKey(value as GameKey);
-                  setForm(emptyForm);
-                  setEmailOptions([]);
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {gameOptions.map((game) => (
-                    <SelectItem key={game.value} value={game.value}>
-                      {game.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="block space-y-1.5">
               <span className="text-sm font-medium">序列号</span>
               <Input
                 disabled={isReadOnly}
@@ -529,24 +495,24 @@ export function AccountForm({
                 />
               </label>
               {!isReadOnly ? (
-              <div className="flex gap-2">
-                <Input
-                  className="min-w-0"
-                  placeholder="搜索邮箱"
-                  value={emailKeyword}
-                  onChange={(event) => setEmailKeyword(event.target.value)}
-                />
-                <Button
-                  className="bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
-                  disabled={searchingEmails}
-                  aria-label="搜索邮箱"
-                  title="搜索邮箱"
-                  type="button"
-                  onClick={searchEmails}
-                >
-                  {searchingEmails ? <Spinner /> : <Search size={16} />}
-                </Button>
-              </div>
+                <div className="flex gap-2">
+                  <Input
+                    className="min-w-0"
+                    placeholder="搜索邮箱"
+                    value={emailKeyword}
+                    onChange={(event) => setEmailKeyword(event.target.value)}
+                  />
+                  <Button
+                    className="bg-neutral-950 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-950 dark:hover:bg-neutral-200"
+                    disabled={searchingEmails}
+                    aria-label="搜索邮箱"
+                    title="搜索邮箱"
+                    type="button"
+                    onClick={searchEmails}
+                  >
+                    {searchingEmails ? <Spinner /> : <Search size={16} />}
+                  </Button>
+                </div>
               ) : null}
               {!isReadOnly && emailOptions.length > 0 ? (
                 <div className="max-h-56 overflow-y-auto rounded-md border border-border">
@@ -573,52 +539,6 @@ export function AccountForm({
         </Card>
       </div>
     </form>
-  );
-}
-
-export function CodmAccountForm({
-  accountId,
-  mode,
-  onBusyChange,
-  presentation,
-}: {
-  accountId?: number;
-  mode?: AccountFormMode;
-  onBusyChange?: (busy: boolean) => void;
-  presentation?: AccountFormPresentation;
-}) {
-  return (
-    <AccountForm
-      accountId={accountId}
-      initialGameKey={GAME_KEY.codm}
-      lockGame
-      mode={mode}
-      presentation={presentation}
-      onBusyChange={onBusyChange}
-    />
-  );
-}
-
-export function SanguoshaAccountForm({
-  accountId,
-  mode,
-  onBusyChange,
-  presentation,
-}: {
-  accountId?: number;
-  mode?: AccountFormMode;
-  onBusyChange?: (busy: boolean) => void;
-  presentation?: AccountFormPresentation;
-}) {
-  return (
-    <AccountForm
-      accountId={accountId}
-      initialGameKey={GAME_KEY.sanguosha}
-      lockGame
-      mode={mode}
-      presentation={presentation}
-      onBusyChange={onBusyChange}
-    />
   );
 }
 

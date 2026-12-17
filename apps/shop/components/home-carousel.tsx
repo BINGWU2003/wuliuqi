@@ -247,7 +247,7 @@ function HomeEditorialHero() {
       </h1>
       <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
         精选 CODM
-        国际服与三国杀高价值账号，全部多图实拍、购前可核验，支持闲鱼平台担保与一对一答疑。
+        国际服高价值账号，全部多图实拍、购前可核验，支持闲鱼平台担保与一对一答疑。
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link

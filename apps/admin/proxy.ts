@@ -1,3 +1,4 @@
+import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import { ADMIN_SESSION_COOKIE } from "@wuliuqi/auth/constants";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -5,6 +6,13 @@ const PUBLIC_PATHS = ["/login"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (
+    request.nextUrl.searchParams
+      .getAll("game_key")
+      .some((key) => key !== DEFAULT_GAME_KEY)
+  ) {
+    return new NextResponse(null, { status: 404 });
+  }
   const isPublic = PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
