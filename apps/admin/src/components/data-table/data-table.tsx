@@ -47,12 +47,16 @@ interface DataTableProps<
   table: ReactTable<DataTableFeatures, TData, unknown>;
   actionBar?: React.ReactNode;
   emptyState?: React.ReactNode;
+  showPagination?: boolean;
+  pageSizeOptions?: number[];
 }
 
 export function DataTable<TData extends RowData>({
   table,
   actionBar,
   emptyState,
+  showPagination = true,
+  pageSizeOptions,
   children,
   className,
   "aria-label": ariaLabel,
@@ -86,12 +90,19 @@ export function DataTable<TData extends RowData>({
           </ScrollArea>
         </div>
       </div>
-      <div className="flex flex-col gap-2.5">
-        <DataTablePagination table={table} />
-        {actionBar ? (
-          <DataTableActionBar table={table} actionBar={actionBar} />
-        ) : null}
-      </div>
+      {showPagination || actionBar ? (
+        <div className="flex flex-col gap-2.5">
+          {showPagination ? (
+            <DataTablePagination
+              table={table}
+              pageSizeOptions={pageSizeOptions}
+            />
+          ) : null}
+          {actionBar ? (
+            <DataTableActionBar table={table} actionBar={actionBar} />
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -39,7 +39,7 @@ export const navGroups: NavGroup[] = [
           {
             title: "待审核商品",
             url: "/dashboard/xianyu",
-            icon: "store",
+            icon: "forms",
             shortcut: ["g", "x"],
           },
           {
@@ -49,8 +49,8 @@ export const navGroups: NavGroup[] = [
           },
           {
             title: "店铺管理",
-            url: "/dashboard/xianyu?view=catalog",
-            icon: "history",
+            url: "/dashboard/xianyu/shops",
+            icon: "store",
           },
         ],
       },
