@@ -4,8 +4,8 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 it("按原文验签，保留长编号，拒绝篡改、错误应用和超时重放", () => {
-  vi.stubEnv("DATABASE_URL", "postgres://127.0.0.1/test_mock");
-  vi.stubEnv("XIANYU_MOCK", "true");
+  vi.stubEnv("APP_KEY", "mock");
+  vi.stubEnv("APP_SECRET", "mock");
   const now = 1800000000;
   for (const field of ["modify_time", "task_time"]) {
     const body =

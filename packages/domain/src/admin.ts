@@ -1,3 +1,4 @@
+import { detach } from "./remove";
 import { queuePublication } from "./publication";
 import type { Prisma } from "@prisma/client";
 import {
@@ -606,7 +607,7 @@ function accountWriteData(
 ) {
   return {
     serialNumber: input.serialNumber,
-    publishShopIds: input.publishShopIds,
+    publishShopId: input.publishShopId,
     images: input.images,
     attributes,
     price: input.price,
@@ -671,7 +672,9 @@ export async function listAdminAccounts(
         ? {
             include: {
               publication: { select: { state: true } },
-              xianyuMappings: { select: { state: true } },
+              xianyuMappings: {
+                select: { state: true, shop: { select: { name: true } } },
+              },
             },
           }
         : {}),
@@ -685,19 +688,23 @@ export async function listAdminAccounts(
     list: (
       accounts as (SerializedAccountRecord & {
         publication?: { state: string };
-        xianyuMappings?: { state: string }[];
+        xianyuMappings?: { state: string; shop: { name: string } }[];
       })[]
     ).map((account) => {
       const row = serializeAdminAccount(account, attributeDefinitions, gameKey);
       if (channel) {
         const mappings = account.xianyuMappings ?? [];
         const job = account.publication?.state;
+        row.xianyuLinked = !!mappings.length;
+        row.publishShopName =
+          mappings[0]?.shop.name ?? account.publishShopId ?? undefined;
         row.xianyuSync = mappings.some((l) => l.state === "conflict")
           ? "conflict"
-          : job && job !== "confirmed" && job !== "cancelled"
+          : job && job !== "cancelled"
             ? job
-            : (mappings[0]?.state ??
-              (account.xianyuUrl ? "external" : "unlinked"));
+            : mappings.length
+              ? "confirmed"
+              : undefined;
       }
       return row;
     }),
@@ -724,6 +731,7 @@ export async function getAdminAccountStatistics(
   const [
     totalAggregate,
     statusGroups,
+    pendingSales,
     recentSold,
     highValueAvailable,
     staleListed,
@@ -739,6 +747,10 @@ export async function getAdminAccountStatistics(
       by: ["status"],
       _count: { _all: true },
       _sum: { price: true, costPrice: true, soldPrice: true },
+    }),
+    accountsDelegate.aggregate({
+      where: { status: ACCOUNT_SOLD_STATUS, soldPrice: null },
+      _sum: { costPrice: true },
     }),
     accountsDelegate.findMany({
       where: { deletedAt: null, status: ACCOUNT_SOLD_STATUS },
@@ -823,7 +835,11 @@ export async function getAdminAccountStatistics(
     _sum: { price: unknown; costPrice: unknown; soldPrice: unknown };
   };
   const soldRevenue = sold.totalRevenue;
-  const soldCost = sold.totalCost;
+  const soldCost =
+    sold.totalCost -
+    numberFromDb(
+      (pendingSales as { _sum: { costPrice: unknown } })._sum.costPrice,
+    );
   const availableCost = listed.totalCost + unlisted.totalCost;
   const availableValue = listed.totalValue + unlisted.totalValue;
 
@@ -933,7 +949,7 @@ export async function createAdminAccount(
       const account = await accounts.create({
         data: {
           serialNumber,
-          publishShopIds: input.publishShopIds,
+          publishShopId: input.publishShopId,
           images: input.images,
           attributes,
           price: input.price,
@@ -953,7 +969,7 @@ export async function createAdminAccount(
           tx,
           account as SerializedAccountRecord,
           "save",
-          input.publishShopIds,
+          input.publishShopId,
         ),
         attributeDefinitions,
         game.key,
@@ -1051,7 +1067,7 @@ export async function updateAdminAccount(
           tx,
           account as SerializedAccountRecord,
           "save",
-          input.publishShopIds,
+          input.publishShopId,
         ),
         attributeDefinitions,
         gameKey,
@@ -1074,118 +1090,25 @@ export async function deleteAdminAccount(
         where: { id, deletedAt: null },
       });
       if (!account)
-        throw new DomainError("NOT_FOUND", "账号未找到或已移入回收站", 404);
-      const archived = await tx.codmAccount.update({
-        where: { id, deletedAt: null },
-        data: {
-          deletedAt: new Date(),
-          archivedEmail: account.email,
-          email: null,
-          status:
-            account.status === ACCOUNT_SOLD_STATUS
-              ? ACCOUNT_SOLD_STATUS
-              : ACCOUNT_UNLISTED_STATUS,
-        },
-      });
-      await queuePublication(tx, archived, "archive");
-      await syncEmailBindStatusFromAccounts(tx, account.email, gameKey);
-      const job = await tx.xianyuPublication.findUnique({
-        where: { accountId: id },
-      });
-      return {
-        remote: !!job && job.state !== "cancelled",
-        unlinked: !job && !!account.xianyuUrl,
-      };
-    },
-    { ...TRANSACTION_OPTIONS, isolationLevel: "Serializable" },
-  );
-}
-
-export async function recycleBin(page: number) {
-  const where = { deletedAt: { not: null } };
-  const [records, total] = await prisma.$transaction([
-    prisma.codmAccount.findMany({
-      where,
-      orderBy: [{ deletedAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * 20,
-      take: 20,
-      select: {
-        id: true,
-        title: true,
-        serialNumber: true,
-        deletedAt: true,
-        status: true,
-        publication: { select: { state: true, message: true } },
-      },
-    }),
-    prisma.codmAccount.count({ where }),
-  ]);
-  return {
-    total,
-    list: records.map((row) => ({
-      id: Number(row.id),
-      serialNumber: row.serialNumber,
-      title: row.title,
-      deletedAt: row.deletedAt!.toISOString(),
-      sold: row.status === ACCOUNT_SOLD_STATUS,
-      publication: row.publication,
-    })),
-  };
-}
-
-export async function restoreAdminAccount(
-  id: number,
-  version: string,
-  outer?: TransactionClient,
-) {
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const record = await tx.codmAccount.findUnique({
-        where: { id, deletedAt: new Date(version) },
-        include: { publication: true },
-      });
-      if (!record)
-        throw new DomainError("STALE_ARCHIVE", "记录已变化，请刷新回收站", 409);
-      if (
-        record.publication &&
-        !["confirmed", "cancelled"].includes(record.publication.state)
-      )
-        throw new DomainError(
-          "WAIT_FOR_OFFLINE",
-          "请先在发布记录中确认闲鱼已下架",
-          409,
-        );
-      const sold = record.status === ACCOUNT_SOLD_STATUS;
-      const parts = parseEmailAddress(record.archivedEmail);
-      let email: string | null = null;
-      if (!sold && parts) {
-        const original = await tx.codmEmail.findFirst({
-          where: { ...parts, bindStatus: EMAIL_UNBOUND_STATUS },
-        });
-        if (
-          original &&
-          !(await tx.codmAccount.findFirst({
-            where: {
-              email: record.archivedEmail,
-              status: { not: ACCOUNT_SOLD_STATUS },
-            },
-          }))
-        ) {
-          email = record.archivedEmail;
-          await markEmailBindStatus(tx, original, EMAIL_BOUND_STATUS);
-        }
-      }
+        throw new DomainError("NOT_FOUND", "账号不存在或已删除", 404);
+      await detach(id, tx);
       await tx.codmAccount.update({
-        where: { id, deletedAt: record.deletedAt },
+        where: { id, status: ACCOUNT_UNLISTED_STATUS, deletedAt: null },
+        data: { deletedAt: new Date(), email: null, archivedEmail: null },
+      });
+      await syncEmailBindStatusFromAccounts(tx, account.email, gameKey);
+      await tx.xianyuSyncLog.create({
         data: {
-          deletedAt: null,
-          email,
-          archivedEmail: null,
-          status: sold ? ACCOUNT_SOLD_STATUS : ACCOUNT_UNLISTED_STATUS,
+          direction: "system",
+          action: "删除账号",
+          accountId: String(id),
+          serialNumber: account.serialNumber,
+          shopId: account.publishShopId,
+          source: "admin",
+          result: "done",
         },
       });
-      return { sold, needsEmail: !sold && !email };
+      return { deleted: true };
     },
     { ...TRANSACTION_OPTIONS, isolationLevel: "Serializable" },
   );
@@ -1266,6 +1189,21 @@ export async function sellAdminAccount(
       }
 
       if (existingAccount.status === ACCOUNT_SOLD_STATUS) {
+        if (existingAccount.soldPrice == null) {
+          await tx.xianyuAlert.deleteMany({ where: { key: "sale/" + id } });
+          const completed = await tx.codmAccount.update({
+            where: { id, soldPrice: null, status: ACCOUNT_SOLD_STATUS },
+            data: {
+              soldPrice: input.soldPrice,
+              soldAt: existingAccount.soldAt ?? new Date(),
+            },
+          });
+          return serializeAdminAccount(
+            completed,
+            await listAttributeDefinitionsForGame(tx, gameKey),
+            gameKey,
+          );
+        }
         throw new DomainError("ACCOUNT_SOLD", "账号已出售，不能重复出售", 409);
       }
 

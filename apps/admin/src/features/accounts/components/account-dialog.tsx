@@ -24,7 +24,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
+
 import {
   Dialog,
   DialogContent,
@@ -100,19 +100,31 @@ export function AccountDialog({
   open,
   accountId,
   mode = "edit",
+  review,
   onClose,
 }: {
   open: boolean;
   accountId?: number;
   mode?: "edit" | "view";
+  review?: {
+    itemId: string;
+    version: string;
+    shop: string;
+    values: AccountFormValues;
+    remote: {
+      title: string;
+      description: string;
+      priceCents: number;
+      images: string[];
+      status: number;
+    };
+  };
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const gameKey = DEFAULT_GAME_KEY;
 
-  const [selectedShopIds, setSelectedShopIds] = useState<
-    Record<string, boolean>
-  >({});
+  const [shop, setShop] = useState<string>();
   const [emailKeyword, setEmailKeyword] = useState("");
   const [emailOptions, setEmailOptions] = useState<AdminEmail[]>([]);
   const [searchingEmails, setSearchingEmails] = useState(false);
@@ -136,7 +148,9 @@ export function AccountDialog({
       requestJson<Awaited<ReturnType<typeof publicationOptions>>>(
         `/api/xianyu?view=options${accountId ? `&accountId=${accountId}` : ""}`,
       ),
-    enabled: open,
+    enabled: open && !review,
+    refetchOnWindowFocus: false,
+    retry: false,
   });
 
   const saveMutation = useMutation({
@@ -146,27 +160,13 @@ export function AccountDialog({
           ? ACCOUNT_STATUS.unlisted
           : ACCOUNT_STATUS.listed;
       const options = pubOptionsQuery.data;
-      const publishShopIds =
-        options?.enabled && !options.locked
-          ? options.shops
-              .filter((shop) => Boolean(selectedShopIds[shop.id]) && shop.valid)
-              .map((shop) => shop.id)
-          : undefined;
-
-      if (
-        writableStatus === ACCOUNT_STATUS.listed &&
-        (!options || publishShopIds?.length === 0)
-      ) {
-        throw new Error(
-          pubOptionsQuery.error
-            ? errorMessage(pubOptionsQuery.error, "加载店铺失败")
-            : "请等待店铺加载并选择至少一家有效店铺",
-        );
-      }
-
       const payload = {
         gameKey,
-        publishShopIds: publishShopIds?.length ? publishShopIds : undefined,
+        publishShopId: options?.locked
+          ? undefined
+          : shop === undefined
+            ? undefined
+            : shop || null,
         serialNumber: values.serialNumber.trim() || undefined,
         images: values.images,
         attributes: values.attributes,
@@ -179,6 +179,20 @@ export function AccountDialog({
         xianyuUrl: values.xianyuUrl.trim() || undefined,
       };
 
+      if (review)
+        return requestJson<Awaited<ReturnType<typeof createAccount>>>(
+          "/api/xianyu",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              action: "review",
+              mode: "approve",
+              itemId: review.itemId,
+              version: review.version,
+              form: payload,
+            }),
+          },
+        );
       return accountId
         ? updateAccount(accountId, payload)
         : createAccount(payload);
@@ -188,7 +202,7 @@ export function AccountDialog({
         saved.xianyuSync &&
         !["cancelled", "confirmed"].includes(saved.xianyuSync)
       ) {
-        toast.warning("账号已保存，闲鱼尚未确认，请查看闲鱼管理中的发布记录");
+        toast.warning("账号已保存，闲鱼尚未确认，请查看闲鱼管理中的同步日志");
       } else {
         toast.success(accountId ? "账号已保存" : "账号已创建");
       }
@@ -219,12 +233,13 @@ export function AccountDialog({
 
   useEffect(() => {
     if (!open) return;
+    setShop(undefined);
     setEmailKeyword("");
     setEmailOptions([]);
     if (!accountId) {
-      form.reset(EMPTY_VALUES);
+      form.reset(review?.values ?? EMPTY_VALUES);
     }
-  }, [open, accountId, form]);
+  }, [open, accountId, form, review]);
 
   useEffect(() => {
     if (!open || !accountId || !accountQuery.data) return;
@@ -242,15 +257,6 @@ export function AccountDialog({
       status: String(acc.status),
     });
   }, [open, accountId, accountQuery.data, form]);
-
-  useEffect(() => {
-    if (!pubOptionsQuery.data) return;
-    const map: Record<string, boolean> = {};
-    for (const shop of pubOptionsQuery.data.shops) {
-      map[shop.id] = shop.selected && shop.valid;
-    }
-    setSelectedShopIds(map);
-  }, [pubOptionsQuery.data]);
 
   const dialogTitle = isReadOnly
     ? "查看 CODM 账号"
@@ -438,6 +444,28 @@ export function AccountDialog({
                       </form.AppField>
                     </div>
 
+                    {review && (
+                      <details className="text-sm">
+                        <summary>
+                          对照闲鱼原商品 · ¥{review.remote.priceCents / 100}
+                        </summary>
+                        <b>{review.remote.title}</b>
+                        <p className="whitespace-pre-wrap">
+                          {review.remote.description}
+                        </p>
+                        {review.remote.images.map((url, i) => (
+                          <a
+                            key={url}
+                            className="mr-2 underline"
+                            target="_blank"
+                            rel="noreferrer"
+                            href={url}
+                          >
+                            原图 {i + 1}
+                          </a>
+                        ))}
+                      </details>
+                    )}
                     <form.AppField name="status">
                       {(field) => (
                         <field.SelectField
@@ -448,57 +476,52 @@ export function AccountDialog({
                       )}
                     </form.AppField>
 
-                    {pubOptionsQuery.error ? (
-                      <p role="alert" className="text-destructive text-xs">
-                        {errorMessage(
-                          pubOptionsQuery.error,
-                          "加载闲鱼店铺失败",
-                        )}
-                      </p>
-                    ) : null}
-
-                    {pubOptionsQuery.data?.enabled ? (
-                      <div className="space-y-2 rounded-lg border p-3">
-                        <div className="text-sm font-medium">闲鱼发布店铺</div>
-                        {pubOptionsQuery.data.locked ? (
-                          <p className="text-muted-foreground text-xs">
-                            已关联商品沿用原店铺
-                          </p>
-                        ) : null}
-                        <div className="space-y-2">
-                          {pubOptionsQuery.data.shops.map((shop) => (
-                            <label
-                              key={shop.id}
-                              className="flex items-center gap-2 text-sm leading-none"
-                            >
-                              <Checkbox
-                                checked={
-                                  Boolean(selectedShopIds[shop.id]) &&
-                                  shop.valid
-                                }
-                                disabled={
-                                  !shop.valid ||
-                                  isReadOnly ||
-                                  pubOptionsQuery.data.locked ||
-                                  saveMutation.isPending
-                                }
-                                onCheckedChange={(checked) =>
-                                  setSelectedShopIds((prev) => ({
-                                    ...prev,
-                                    [shop.id]: Boolean(checked),
-                                  }))
-                                }
-                              />
-                              <span>
-                                {shop.name}
-                                {!shop.valid ? "（授权失效）" : ""}
-                              </span>
-                            </label>
+                    <Field>
+                      <FieldLabel>发布店铺</FieldLabel>
+                      {review ? (
+                        <span>{review.shop} · 原商品</span>
+                      ) : pubOptionsQuery.data?.locked ? (
+                        <span>
+                          {pubOptionsQuery.data.shops[0]?.name ?? "待核对"} ·
+                          已锁定
+                        </span>
+                      ) : (
+                        <select
+                          className="bg-background w-full rounded-md border p-2 text-sm"
+                          disabled={
+                            isReadOnly ||
+                            saveMutation.isPending ||
+                            !pubOptionsQuery.data?.enabled
+                          }
+                          value={shop ?? accountQuery.data?.publishShopId ?? ""}
+                          onChange={(e) => setShop(e.target.value)}
+                        >
+                          <option value="">仅商城销售</option>
+                          {accountQuery.data?.publishShopId &&
+                            !pubOptionsQuery.data?.shops.some(
+                              (s) => s.id === accountQuery.data?.publishShopId,
+                            ) && (
+                              <option
+                                disabled
+                                value={accountQuery.data.publishShopId}
+                              >
+                                原店铺 · 授权待核实
+                              </option>
+                            )}
+                          {pubOptionsQuery.data?.shops.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                              {!s.template ? "（缺少发布模板）" : ""}
+                            </option>
                           ))}
-                        </div>
-                      </div>
-                    ) : null}
-
+                        </select>
+                      )}
+                      {pubOptionsQuery.error && (
+                        <p className="text-destructive text-xs">
+                          店铺加载失败，已保留原选择
+                        </p>
+                      )}
+                    </Field>
                     {isSoldAccount && accountQuery.data ? (
                       <div className="border-border grid grid-cols-2 gap-3 border-t pt-3">
                         <Field>
@@ -584,7 +607,7 @@ export function AccountDialog({
                       {(field) => (
                         <field.TextField
                           label="闲鱼链接"
-                          disabled={isReadOnly}
+                          disabled
                           placeholder="https://..."
                         />
                       )}
@@ -677,13 +700,46 @@ export function AccountDialog({
           >
             {isReadOnly ? "关闭" : "取消"}
           </Button>
+          {review && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={async () => {
+                try {
+                  await requestJson("/api/xianyu", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      action: "review",
+                      mode: "save",
+                      itemId: review.itemId,
+                      version: review.version,
+                      form: form.state.values,
+                    }),
+                  });
+                  toast.success("已暂存，尚未写回闲鱼");
+                  onClose();
+                } catch (e) {
+                  toast.error(errorMessage(e, "暂存失败"));
+                }
+              }}
+            >
+              暂存
+            </Button>
+          )}
           {!isReadOnly ? (
             <form.AppForm>
               <form.SubmitButton
                 form="account-editor-form"
                 disabled={imageUploading || loadFailed || isLoading}
               >
-                保存账号
+                {review ? (
+                  <form.Subscribe selector={(s) => s.values.status}>
+                    {(status) => (status === "1" ? "保存并上架" : "保存为下架")}
+                  </form.Subscribe>
+                ) : (
+                  "保存账号"
+                )}
               </form.SubmitButton>
             </form.AppForm>
           ) : null}

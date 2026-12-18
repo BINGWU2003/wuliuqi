@@ -1,7 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { mockTransport, mockProfile } from "./mock";
-export { mockProfile };
 import {
   createPayload,
   publicContent,
@@ -83,81 +81,27 @@ export class XianyuError extends Error {
   }
 }
 
-export function mockEnabled() {
-  const flag = process.env.XIANYU_MOCK?.trim();
-  const url = process.env.DATABASE_URL;
-  const db = url && URL.canParse(url) ? new URL(url) : undefined;
-  const sandbox = db?.pathname.endsWith("_mock");
-  if (!sandbox && (!flag || flag === "false")) return false;
-  if (
-    process.env.NODE_ENV === "production" ||
-    !db ||
-    !sandbox ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) ||
-    (flag && flag !== "true")
-  ) {
-    throw new XianyuError(
-      "模拟模式仅支持本机开发环境，数据库名须以 _mock 结尾，请检查 XIANYU_MOCK 和 DATABASE_URL",
-      503,
-    );
-  }
-  return true;
-}
-
 export function configuredXianyuClient(
   before?: (path: string) => Promise<void>,
 ) {
-  if (!mockEnabled())
-    return createXianyuClient(
-      process.env.APP_KEY,
-      process.env.APP_SECRET,
-      fetch,
-      before,
-      process.env.XIANYU_NOTIFY_URL?.trim() || undefined,
-    );
-  return createXianyuClient("mock", "mock", localTransport());
-}
-function localTransport() {
-  if (!mockEnabled()) throw new XianyuError("本地模拟未启用", 403);
-  const local = globalThis as typeof globalThis & { wlqMock?: typeof fetch };
-  local.wlqMock ??= mockTransport();
-  return local.wlqMock;
-}
-export async function simulateAppEdit(input: {
-  productId: string;
-  title?: string;
-  price?: number;
-  status?: number;
-}) {
-  const send = localTransport();
-  const response = await send("https://mock.invalid/simulate", {
-    body: JSON.stringify({ ...input, product_id: input.productId }),
-  });
-  const { code, data } = await response.json();
-  if (code !== 0) throw new XianyuError("本机模拟店铺中找不到商品", 404);
-  const body = JSON.stringify({
-    product_id: input.productId,
-    modify_time: data.update_time,
-  });
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  return verifyNotification(
-    new URLSearchParams({
-      appid: "mock",
-      timestamp,
-      sign: sign("mock", "mock", timestamp, body),
-    }),
-    body,
+  const url = process.env.DATABASE_URL;
+  if (url && URL.canParse(url) && new URL(url).pathname.endsWith("_mock"))
+    throw new XianyuError("测试库禁止访问真实闲鱼接口", 403);
+  return createXianyuClient(
+    process.env.APP_KEY,
+    process.env.APP_SECRET,
+    fetch,
+    before,
+    process.env.XIANYU_NOTIFY_URL?.trim() || undefined,
   );
 }
-
 export function verifyNotification(
   query: URLSearchParams,
   body: string,
   now = Math.floor(Date.now() / 1000),
 ) {
-  const local = mockEnabled();
-  const key = local ? "mock" : process.env.APP_KEY,
-    secret = local ? "mock" : process.env.APP_SECRET;
+  const key = process.env.APP_KEY,
+    secret = process.env.APP_SECRET;
   const time = query.get("timestamp") ?? "",
     signature = query.get("sign") ?? "";
   if (
@@ -319,6 +263,9 @@ export function createXianyuClient(
         productBody(productId, { user_name, notify_url }),
         z.unknown(),
       );
+    },
+    async deleteDraft(productId: string) {
+      await request("product/delete", productBody(productId), z.unknown());
     },
     async downShelf(productId: string) {
       await request("product/downShelf", productBody(productId), z.unknown());

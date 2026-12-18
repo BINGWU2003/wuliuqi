@@ -220,3 +220,82 @@ it("先验证文件，再签名单对象 PUT，隔离两端凭据", async () => 
   );
   expect(JSON.stringify(put.mock.calls)).not.toContain("Bearer");
 });
+
+it("短命令默认使用正式后台，支持单独配置和敏感读取", async () => {
+  const store = credentials(await temporary());
+  const login = vi
+    .spyOn(store, "login")
+    .mockResolvedValue({ origin, loggedIn: true, privateRead: false });
+  for (const mode of [undefined, "configure", "private"]) {
+    await execute(["login", ...(mode ? ["--" + mode] : [])], store);
+    expect(login).toHaveBeenLastCalledWith(
+      "https://wuliuqi-admin.vercel.app",
+      false,
+      false,
+      undefined,
+      mode,
+    );
+  }
+  await expect(
+    execute(["login", "--private", "--device"], store),
+  ).rejects.toThrow();
+  await execute(["auth", "login", "--server", origin], store);
+  expect(login).toHaveBeenLastCalledWith(
+    origin,
+    false,
+    false,
+    undefined,
+    undefined,
+  );
+});
+it("已有设备仅复用匹配会话，回调不重新兑换令牌", async () => {
+  const prepare = vi.fn(async () => {});
+  const resume = vi.fn(async () => ({ private_read: false }));
+  let callback: Promise<Response> | undefined;
+  const login = browserLogin(
+    origin,
+    "test",
+    (url) => {
+      const u = new URL(url);
+      expect(u.pathname).toBe("/cli/authorize");
+      expect(u.searchParams.get("mode")).toBe("configure");
+      callback = fetch(
+        u.searchParams.get("redirect_uri") +
+          "?state=" +
+          u.searchParams.get("state") +
+          "&resumed=abc",
+      );
+    },
+    3000,
+    { prepare, resume, mode: "configure" },
+  );
+  await login;
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(resume).toHaveBeenCalledWith("abc");
+  expect(await (await callback)?.text()).toContain("登录成功");
+});
+
+it("浏览器取消登录保留原会话", async () => {
+  const { store, file } = await session();
+  const before = await readFile(file, "utf8");
+  const local = fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ prepared: true })),
+  );
+  let callback: Promise<Response> | undefined;
+  vi.spyOn(console, "error").mockImplementation((line: string) => {
+    const q = new URL(line.slice(line.indexOf("https:"))).searchParams;
+    callback = local(
+      q.get("redirect_uri") +
+        "?state=" +
+        q.get("state") +
+        "&error=access_denied",
+    );
+  });
+  await expect(store.login(origin, false, true)).rejects.toMatchObject({
+    code: "ACCESS_DENIED",
+  });
+  expect(await (await callback)?.text()).toContain("已取消");
+  expect(await readFile(file, "utf8")).toBe(before);
+});

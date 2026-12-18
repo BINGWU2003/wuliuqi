@@ -19,24 +19,6 @@ const responseSchema = z.object({
   ),
 });
 
-// Local fixture for phrasing the rule extractor does not already handle.
-function mockSuggestions(
-  text: string,
-  fields: { attrKey: string; label: string; type: string }[],
-) {
-  const suggestions = fields.flatMap(({ attrKey: key, label, type }) => {
-    if (type !== "number" || !label) return [];
-    const prefix = label + "共";
-    const parts = text.split(prefix);
-    if (parts.length !== 2) return [];
-    const count = parts[1]?.match(/^\d{1,8}(?![\d.元])/u)?.[0];
-    return count
-      ? [{ key, value: Number(count), evidence: prefix + count }]
-      : [];
-  });
-  return { suggestions };
-}
-
 export async function suggestAttributes(itemId: string, version: string) {
   const { text, definitions } = await stagedAttributeInput(itemId, version);
   const rules = extractCodmAttributes(text, definitions);
@@ -52,7 +34,6 @@ export async function suggestAttributes(itemId: string, version: string) {
     instructions,
     { fields, text },
     responseSchema,
-    () => mockSuggestions(text, fields),
   );
   return validatedSuggestions(result.suggestions, missing, text);
 }

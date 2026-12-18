@@ -2,7 +2,7 @@ import { adminWrite } from "@wuliuqi/domain";
 import { finishAdminWrite } from "@/lib/xianyu";
 import {
   deleteAdminAccount,
-  processPublication,
+  removeRemoteDraft,
   getAdminAccountById,
   updateAdminAccount,
 } from "@wuliuqi/domain";
@@ -83,7 +83,9 @@ export async function DELETE(
       return fail("BAD_REQUEST", "无效的账号ID", 400);
     }
 
-    const result = await adminWrite(actor, "移入回收站", id, (tx) =>
+    const remote = request.nextUrl.searchParams.get("removeDraft");
+    if (remote) await removeRemoteDraft(id, remote);
+    await adminWrite(actor, "删除账号", id, (tx) =>
       deleteAdminAccount(
         id,
         request.nextUrl.searchParams.get("game_key") ?? undefined,
@@ -91,15 +93,7 @@ export async function DELETE(
       ),
     );
 
-    const state = result.remote
-      ? await processPublication(id).catch(() => "failed")
-      : undefined;
-    return ok({
-      deleted: true,
-      needsCheck:
-        result.unlinked ||
-        (result.remote && !["confirmed", "cancelled"].includes(state ?? "")),
-    });
+    return ok({ deleted: true });
   } catch (error) {
     return handleError(error, "删除账号失败");
   }

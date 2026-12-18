@@ -1,5 +1,5 @@
 import { timingSafeEqual, createHash } from "node:crypto";
-import { runSync } from "@wuliuqi/domain";
+import { runSync, systemSyncFailure } from "@wuliuqi/domain";
 export const maxDuration = 120;
 const digest = (s: string) => createHash("sha256").update(s).digest();
 export async function POST(request: Request) {
@@ -12,5 +12,10 @@ export async function POST(request: Request) {
     )
   )
     return new Response(null, { status: 401 });
-  return Response.json({ processed: await runSync() });
+  try {
+    return Response.json({ processed: await runSync() });
+  } catch {
+    await systemSyncFailure("定时调度失败").catch(() => undefined);
+    return Response.json({ error: "同步调度失败" }, { status: 503 });
+  }
 }

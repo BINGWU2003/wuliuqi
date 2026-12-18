@@ -31,10 +31,11 @@ export type Approval = {
   state: "pending" | "applied" | "rejected" | "expired" | "revoked";
   expiresAt: string;
 };
+type WriteProduct = Product | Pick<Product, "id" | "version">;
 type Review = {
   approval: Approval & {
     url: string;
-    changes: (ProductChange & { before: unknown })[];
+    changes: (ProductChange & { before?: unknown })[];
   };
 };
 export type Tokens = {
@@ -106,13 +107,15 @@ export function createClient(
       >,
     ) =>
       base.origin +
-      "/platform?" +
+      "/cli/authorize?" +
       new URLSearchParams({
         ...input,
         client_id,
         response_type: "code",
         code_challenge_method: "S256",
       }),
+    prepare: (input: Authorization) =>
+      request<{ prepared: boolean }>("oauth/prepare", "POST", input),
     device: (device_name: string) =>
       request<{
         device_code: string;
@@ -125,7 +128,12 @@ export function createClient(
       request<Tokens>("oauth/token", "POST", input, true),
     revoke: () => request<{ revoked: true }>("oauth/revoke", "POST"),
     me: () =>
-      request<{ deviceId: string; actor: number; privateRead: boolean }>("me"),
+      request<{
+        deviceId: string;
+        actor: number;
+        privateRead: boolean;
+        permissions: string[];
+      }>("me"),
     products: (query: Record<string, string | number> = {}) =>
       request<{ list: Product[]; pagination: Pagination }>(
         "products?" +
@@ -135,9 +143,13 @@ export function createClient(
       ),
     product: (id: number) => request<Product>("products/" + id),
     create: (data: z.input<typeof productCreate>) =>
-      request<{ product: Product }>("products", "POST", data),
+      request<{ product: WriteProduct }>("products", "POST", data),
     edit: (id: number, data: z.input<typeof editInput>) =>
-      request<{ product: Product } | Review>("products/" + id, "PATCH", data),
+      request<{ product: WriteProduct } | Review>(
+        "products/" + id,
+        "PATCH",
+        data,
+      ),
     remove: (id: number, version: string) =>
       request<Review>("products/" + id, "DELETE", { version }),
     batch: (changes: ProductChange[]) =>

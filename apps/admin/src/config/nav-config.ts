@@ -28,12 +28,6 @@ export const navGroups: NavGroup[] = [
             icon: "product",
             shortcut: ["g", "a"],
           },
-          {
-            title: "回收站",
-            url: "/dashboard/accounts/recycle",
-            icon: "recycle",
-            shortcut: ["g", "r"],
-          },
         ],
       },
       {
@@ -43,19 +37,19 @@ export const navGroups: NavGroup[] = [
         isActive: true,
         items: [
           {
-            title: "商品管理",
+            title: "待审核商品",
             url: "/dashboard/xianyu",
             icon: "store",
             shortcut: ["g", "x"],
           },
           {
-            title: "同步状态",
+            title: "同步日志",
             url: "/dashboard/xianyu/sync",
             icon: "refresh",
           },
           {
-            title: "操作与映射",
-            url: "/dashboard/xianyu/operations",
+            title: "店铺管理",
+            url: "/dashboard/xianyu?view=catalog",
             icon: "history",
           },
         ],

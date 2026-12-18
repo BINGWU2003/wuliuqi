@@ -2,6 +2,10 @@ import { it, expect } from "vitest";
 import { createHash } from "node:crypto";
 import { prisma } from "@wuliuqi/db";
 import {
+  prepareLogin,
+  pendingLogin,
+  resumeLogin,
+  editPermissions,
   authorizeBrowser,
   exchangeToken,
   issueDeviceCode,
@@ -13,6 +17,8 @@ import {
 } from "./platform";
 import {
   openCreate,
+  openProduct,
+  checkChanges,
   submitChanges,
   decideChanges,
   approvalStatus,
@@ -46,7 +52,16 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
         false,
       ),
     ).rejects.toThrow();
-    const url = new URL(await authorizeBrowser(id, request, true, false));
+    const url = new URL(
+      await authorizeBrowser(id, request, true, [
+        "products",
+        "edit",
+        "publish",
+        "price",
+        "delete",
+        "batch",
+      ]),
+    );
     expect(url.searchParams.get("state")).toBe(request.state);
     const grant = {
       client_id,
@@ -70,6 +85,25 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
     await expect(bearer("Bearer " + tokens.access_token)).rejects.toThrow();
     const who = await bearer("Bearer " + next.access_token);
     expect(who.privateRead).toBe(false);
+    expect(await prepareLogin(who, request)).toEqual({ prepared: true });
+    expect(await pendingLogin(id + 1, request)).toBeNull();
+    expect(
+      await pendingLogin(id, { ...request, state: "x".repeat(30) }),
+    ).toBeNull();
+    expect((await pendingLogin(id, request))?.id).toBe(who.deviceId);
+    await expect(
+      resumeLogin(id, request, who.deviceId, ["cost"]),
+    ).rejects.toThrow();
+    expect(
+      new URL(await resumeLogin(id, request, who.deviceId)).searchParams.get(
+        "resumed",
+      ),
+    ).toBe(who.deviceId);
+    await expect(resumeLogin(id, request, who.deviceId)).rejects.toThrow();
+    const configure = { ...request, mode: "configure" as const };
+    await prepareLogin(who, configure);
+    await expect(resumeLogin(id, configure, who.deviceId)).rejects.toThrow();
+    await resumeLogin(id, configure, who.deviceId, who.permissions);
     const device = await issueDeviceCode("remote", "https://admin.invalid");
     const poll = {
       client_id,
@@ -157,6 +191,16 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       ])
     ).approval!;
     expect((await account()).deletedAt).toBeNull();
+    await expect(
+      editPermissions(id + 1, who.deviceId, ["products"]),
+    ).rejects.toThrow();
+    await editPermissions(id, who.deviceId, ["products"]);
+    const restricted = await bearer("Bearer " + next.access_token);
+    expect(restricted.permissions).toEqual(["products"]);
+    await expect(submitChanges(restricted, [change])).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(decideChanges(id, deletion.id, true)).rejects.toThrow();
     await revokeDevice(id, who.deviceId);
     await expect(decideChanges(id, deletion.id, true)).rejects.toThrow();
     await expect(bearer("Bearer " + next.access_token)).rejects.toThrow();
@@ -177,3 +221,45 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
   },
   30000,
 );
+
+it("敏感字段按单项权限返回", () => {
+  const product = {
+    email: "private@example.com",
+    costPrice: 100,
+    description: "demo",
+  } as Parameters<typeof openProduct>[0];
+  expect(openProduct(product, ["cost"])).not.toHaveProperty("email");
+  expect(openProduct(product, ["cost"]).costPrice).toBe(100);
+  expect(openProduct(product, ["email"])).not.toHaveProperty("costPrice");
+  expect(openProduct(product, ["email"]).email).toBe(product.email);
+});
+it("批量权限不能替代单项权限，混合修改逐字段验证", () => {
+  const who = {
+    actor: 1,
+    deviceId: "demo",
+    privateRead: false,
+    permissions: ["edit", "batch"] as Parameters<
+      typeof checkChanges
+    >[0]["permissions"],
+  };
+  const change = {
+    id: 1,
+    version: new Date().toISOString(),
+    action: "edit" as const,
+    patch: { title: "abc", price: 5 },
+  };
+  expect(() => checkChanges(who, [change], true)).toThrow("price");
+  expect(() =>
+    checkChanges(who, [{ ...change, patch: { status: 1 } }], false),
+  ).toThrow("publish");
+  expect(() =>
+    checkChanges(
+      who,
+      [{ id: 1, version: change.version, action: "delete" }],
+      true,
+    ),
+  ).toThrow("delete");
+  expect(() =>
+    checkChanges({ ...who, permissions: ["price", "edit"] }, [change], true),
+  ).toThrow("batch");
+});

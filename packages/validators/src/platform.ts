@@ -1,6 +1,33 @@
 import { z } from "zod";
 import { accountAttributesSchema } from "./account";
 
+export const permissionSchema = z.enum([
+  "products",
+  "shops",
+  "edit",
+  "publish",
+  "upload",
+  "sync",
+  "cost",
+  "email",
+  "price",
+  "batch",
+  "delete",
+]);
+export type Permission = z.infer<typeof permissionSchema>;
+export const permissionList = z
+  .array(permissionSchema)
+  .max(11)
+  .refine((v) => new Set(v).size === v.length);
+export const defaultPermissions: Permission[] = [
+  "products",
+  "shops",
+  "edit",
+  "publish",
+  "upload",
+  "sync",
+];
+
 const client_id = z.literal("wuliuqi-cli");
 const device_name = z.string().trim().min(1).max(80);
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -11,6 +38,7 @@ const redirect_uri = z
 export const authorizeInput = z.strictObject({
   client_id,
   device_name,
+  mode: z.enum(["configure", "private"]).optional(),
   response_type: z.literal("code"),
   redirect_uri,
   state: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
@@ -56,10 +84,10 @@ export const productCreate = z.strictObject({
   attributes: fields.attributes.optional(),
   status: fields.status.default(2),
   email: z.email(),
-  publishShopIds: z
-    .array(z.string().regex(/^[1-9]\d{0,18}$/))
-    .min(1)
-    .optional(),
+  publishShopId: z
+    .string()
+    .regex(/^[1-9]\d{0,18}$/)
+    .nullish(),
 });
 export const productPatch = z
   .strictObject(fields)

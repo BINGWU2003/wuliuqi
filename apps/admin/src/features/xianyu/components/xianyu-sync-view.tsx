@@ -22,6 +22,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { useAppForm } from "@/lib/form";
+import { PublicationTasks } from "./publication-tasks";
+import { channelLabel } from "@/lib/channel-label";
 import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof syncDashboard>>;
@@ -57,15 +59,7 @@ const syncSettingsSchema = z.object({
   retries: z
     .number({ error: "请输入最大重试次数" })
     .min(0, "不能小于 0")
-    .max(5, "最大 5 次"),
-});
-
-const mockEditSchema = z.object({
-  id: z.string().trim().min(1, "请输入管家商品 ID"),
-  title: z.string(),
-  price: z.union([z.number().min(0.01, "售价需大于 0"), z.undefined()]),
-  status: z.string(),
-  notify: z.boolean(),
+    .max(3, "最大 3 次"),
 });
 
 function formatFieldValue(row: unknown, key: string) {
@@ -79,12 +73,12 @@ function formatFieldValue(row: unknown, key: string) {
   return "—";
 }
 
-export function XianyuSyncView() {
+export function XianyuSyncView({
+  settingsOnly = false,
+}: {
+  settingsOnly?: boolean;
+}) {
   const queryClient = useQueryClient();
-  const [choices, setChoices] = useState<
-    Record<string, Record<string, string>>
-  >({});
-
   const syncQuery = useQuery({
     queryKey: ["xianyu", "sync"],
     queryFn: () => requestJson<Data>(endpoint),
@@ -98,7 +92,7 @@ export function XianyuSyncView() {
       }),
     onSuccess: (nextData) => {
       queryClient.setQueryData(["xianyu", "sync"], nextData);
-      void queryClient.invalidateQueries({ queryKey: ["xianyu", "alerts"] });
+      void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
       toast.success("已处理，请核对同步记录");
     },
     onError: (err) => toast.error(errorMessage(err, "同步操作失败")),
@@ -111,7 +105,7 @@ export function XianyuSyncView() {
       incremental: false,
       full: false,
       ai: false,
-      minutes: 10 as number | undefined,
+      minutes: 5 as number | undefined,
       retries: 3 as number | undefined,
     },
     validators: {
@@ -126,33 +120,9 @@ export function XianyuSyncView() {
           incremental: value.incremental,
           full: value.full,
           ai: value.ai,
-          minutes: value.minutes ?? 10,
+          minutes: value.minutes ?? 5,
           retries: value.retries ?? 3,
         },
-      });
-    },
-  });
-
-  const mockForm = useAppForm({
-    defaultValues: {
-      id: "10001",
-      title: "",
-      price: undefined as number | undefined,
-      status: "",
-      notify: true,
-    },
-    validators: {
-      onSubmit: mockEditSchema,
-    },
-    onSubmit: async ({ value }) => {
-      await actionMutation.mutateAsync({
-        action: "mock",
-        productId: value.id.trim(),
-        title: value.title.trim() || undefined,
-        price:
-          value.price !== undefined ? Math.round(value.price * 100) : undefined,
-        status: value.status ? Number(value.status) : undefined,
-        notify: value.notify,
       });
     },
   });
@@ -174,9 +144,138 @@ export function XianyuSyncView() {
 
   const busy = actionMutation.isPending || syncQuery.isFetching;
 
+  if (settingsOnly)
+    return data ? (
+      <details className="space-y-2">
+        <summary className="cursor-pointer">
+          同步设置 · {data.options.enabled ? "已开启" : "已暂停"}
+        </summary>{" "}
+        <Card className="shadow-none">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base">同步策略与调度</CardTitle>
+                <CardDescription className="mt-1">
+                  {data.options.enabled ? "同步已开启" : "同步已暂停"} · 待处理{" "}
+                  {data.queued} · 最近增量扫描{" "}
+                  {data.cursor
+                    ? new Date(data.cursor * 1000).toLocaleString()
+                    : "暂无"}{" "}
+                  · 全量扫描 {data.fullDay || "暂无"}
+                </CardDescription>
+              </div>
+              <div className="flex gap-2">
+                {(["incremental", "full"] as const).map((manual) => (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    key={manual}
+                    disabled={busy || !data.options.enabled}
+                    onClick={() =>
+                      actionMutation.mutate({ action: "scan", manual })
+                    }
+                  >
+                    立即{labels[manual]}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void settingsForm.handleSubmit();
+              }}
+            >
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <settingsForm.AppField name="enabled">
+                  {(field) => (
+                    <field.CheckboxField label="同步总开关" disabled={busy} />
+                  )}
+                </settingsForm.AppField>
+                <settingsForm.AppField name="push">
+                  {(field) => (
+                    <field.CheckboxField
+                      label={labels.push ?? "消息推送"}
+                      disabled={busy}
+                    />
+                  )}
+                </settingsForm.AppField>
+                <settingsForm.AppField name="incremental">
+                  {(field) => (
+                    <field.CheckboxField
+                      label={labels.incremental ?? "增量扫描"}
+                      disabled={busy}
+                    />
+                  )}
+                </settingsForm.AppField>
+                <settingsForm.AppField name="full">
+                  {(field) => (
+                    <field.CheckboxField
+                      label={labels.full ?? "全量核对"}
+                      disabled={busy}
+                    />
+                  )}
+                </settingsForm.AppField>
+                <settingsForm.AppField name="ai">
+                  {(field) => (
+                    <field.CheckboxField label="AI 属性建议" disabled={busy} />
+                  )}
+                </settingsForm.AppField>
+              </div>
+
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="w-36">
+                  <settingsForm.AppField name="minutes">
+                    {(field) => (
+                      <field.TextField
+                        label="增量间隔（分钟）"
+                        required
+                        type="number"
+                        min={1}
+                        max={1440}
+                        disabled={busy}
+                      />
+                    )}
+                  </settingsForm.AppField>
+                </div>
+                <div className="w-32">
+                  <settingsForm.AppField name="retries">
+                    {(field) => (
+                      <field.TextField
+                        label="最多重试"
+                        required
+                        type="number"
+                        min={0}
+                        max={3}
+                        disabled={busy}
+                      />
+                    )}
+                  </settingsForm.AppField>
+                </div>
+                <div className="pt-6">
+                  <settingsForm.AppForm>
+                    <settingsForm.SubmitButton disabled={busy}>
+                      保存设置
+                    </settingsForm.SubmitButton>
+                  </settingsForm.AppForm>
+                </div>
+              </div>
+            </form>
+            <p className="text-muted-foreground text-xs">
+              暂停后推送仍会入库。扫描按批执行，剩余任务由定时调度继续处理。失败的扫描需先重试。
+            </p>
+          </CardContent>
+        </Card>
+      </details>
+    ) : (
+      <p>{syncQuery.error ? "加载同步设置失败" : "加载同步设置…"}</p>
+    );
   return (
     <PageContainer
-      pageTitle="闲鱼同步中心"
+      pageTitle="闲鱼同步日志"
       pageDescription="管理同步告警、增量/全量扫描策略、冲突裁决与重试队列。"
       pageHeaderAction={
         <>
@@ -190,7 +289,9 @@ export function XianyuSyncView() {
           <Button
             variant="outline"
             disabled={busy}
-            onClick={() => void syncQuery.refetch()}
+            onClick={() =>
+              void queryClient.invalidateQueries({ queryKey: ["xianyu"] })
+            }
           >
             <Icons.refresh
               className={cn("size-4", syncQuery.isFetching && "animate-spin")}
@@ -201,11 +302,16 @@ export function XianyuSyncView() {
       }
     >
       <div className="space-y-5 text-sm">
+        <AttemptLog />
+        <details id="publications" open>
+          <summary className="mb-3 cursor-pointer">发布异常与重试</summary>
+          <PublicationTasks />
+        </details>
         {syncQuery.isError ? (
           <Alert variant="destructive">
             <Icons.alertCircle className="size-4" />
             <AlertDescription>
-              {errorMessage(syncQuery.error, "加载同步中心失败")}
+              {errorMessage(syncQuery.error, "加载同步日志失败")}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -264,7 +370,7 @@ export function XianyuSyncView() {
                       {a.productId ? (
                         <Link
                           className="text-primary text-xs underline underline-offset-2"
-                          href={`/dashboard/xianyu/operations?productId=${a.productId}`}
+                          href={`/dashboard/xianyu/sync?accountId=${a.productId}`}
                         >
                           管家 {a.productId} · 核对关联
                         </Link>
@@ -272,12 +378,14 @@ export function XianyuSyncView() {
                       {a.key.startsWith("publication/") ? (
                         <Link
                           className="text-primary text-xs underline underline-offset-2"
-                          href="/dashboard/xianyu?view=publications"
+                          href="#publications"
                         >
-                          发布记录
+                          发布任务
                         </Link>
                       ) : null}
-                      {a.acknowledgedBy ? (
+                      {a.key.startsWith("urgent/") ? (
+                        <Badge variant="destructive">立即处理</Badge>
+                      ) : a.acknowledgedBy ? (
                         <Badge variant="outline">
                           成员 #{a.acknowledgedBy} 已知悉
                         </Badge>
@@ -303,201 +411,6 @@ export function XianyuSyncView() {
               </CardContent>
             </Card>
 
-            {data.mock ? (
-              <Card className="shadow-none">
-                <CardContent className="pt-5">
-                  <details>
-                    <summary className="cursor-pointer font-semibold">
-                      本地模拟 · 在闲鱼 App 修改商品
-                    </summary>
-                    <form
-                      className="mt-4 grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-6"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void mockForm.handleSubmit();
-                      }}
-                    >
-                      <mockForm.AppField name="id">
-                        {(field) => (
-                          <field.TextField label="管家商品 ID" required />
-                        )}
-                      </mockForm.AppField>
-                      <mockForm.AppField name="title">
-                        {(field) => (
-                          <field.TextField label="新标题" placeholder="选填" />
-                        )}
-                      </mockForm.AppField>
-                      <mockForm.AppField name="price">
-                        {(field) => (
-                          <field.TextField
-                            label="售价（元）"
-                            type="number"
-                            min={0.01}
-                            step="0.01"
-                            placeholder="选填"
-                          />
-                        )}
-                      </mockForm.AppField>
-                      <mockForm.AppField name="status">
-                        {(field) => (
-                          <field.SelectField
-                            label="模拟状态"
-                            options={[
-                              { value: "", label: "状态不变" },
-                              { value: "22", label: "上架" },
-                              { value: "31", label: "下架" },
-                              { value: "33", label: "售出" },
-                            ]}
-                          />
-                        )}
-                      </mockForm.AppField>
-                      <div className="sm:pt-7">
-                        <mockForm.AppField name="notify">
-                          {(field) => <field.CheckboxField label="模拟推送" />}
-                        </mockForm.AppField>
-                      </div>
-                      <div className="sm:pt-6">
-                        <mockForm.AppForm>
-                          <mockForm.SubmitButton
-                            disabled={busy}
-                            className="w-full"
-                          >
-                            修改模拟商品
-                          </mockForm.SubmitButton>
-                        </mockForm.AppForm>
-                      </div>
-                    </form>
-                  </details>
-                </CardContent>
-              </Card>
-            ) : null}
-
-            <Card className="shadow-none">
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-base">同步策略与调度</CardTitle>
-                    <CardDescription className="mt-1">
-                      {data.options.enabled ? "同步已开启" : "同步已暂停"} ·
-                      待处理 {data.queued} · 最近增量扫描{" "}
-                      {data.cursor
-                        ? new Date(data.cursor * 1000).toLocaleString()
-                        : "暂无"}{" "}
-                      · 全量扫描 {data.fullDay || "暂无"}
-                    </CardDescription>
-                  </div>
-                  <div className="flex gap-2">
-                    {(["incremental", "full"] as const).map((manual) => (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        key={manual}
-                        disabled={busy || !data.options.enabled}
-                        onClick={() =>
-                          actionMutation.mutate({ action: "scan", manual })
-                        }
-                      >
-                        立即{labels[manual]}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <form
-                  className="space-y-4"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void settingsForm.handleSubmit();
-                  }}
-                >
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                    <settingsForm.AppField name="enabled">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="同步总开关"
-                          disabled={busy}
-                        />
-                      )}
-                    </settingsForm.AppField>
-                    <settingsForm.AppField name="push">
-                      {(field) => (
-                        <field.CheckboxField
-                          label={labels.push ?? "消息推送"}
-                          disabled={busy}
-                        />
-                      )}
-                    </settingsForm.AppField>
-                    <settingsForm.AppField name="incremental">
-                      {(field) => (
-                        <field.CheckboxField
-                          label={labels.incremental ?? "增量扫描"}
-                          disabled={busy}
-                        />
-                      )}
-                    </settingsForm.AppField>
-                    <settingsForm.AppField name="full">
-                      {(field) => (
-                        <field.CheckboxField
-                          label={labels.full ?? "全量核对"}
-                          disabled={busy}
-                        />
-                      )}
-                    </settingsForm.AppField>
-                    <settingsForm.AppField name="ai">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="AI 属性建议"
-                          disabled={busy}
-                        />
-                      )}
-                    </settingsForm.AppField>
-                  </div>
-
-                  <div className="flex flex-wrap items-start gap-4">
-                    <div className="w-36">
-                      <settingsForm.AppField name="minutes">
-                        {(field) => (
-                          <field.TextField
-                            label="增量间隔（分钟）"
-                            required
-                            type="number"
-                            min={1}
-                            max={1440}
-                            disabled={busy}
-                          />
-                        )}
-                      </settingsForm.AppField>
-                    </div>
-                    <div className="w-32">
-                      <settingsForm.AppField name="retries">
-                        {(field) => (
-                          <field.TextField
-                            label="最多重试"
-                            required
-                            type="number"
-                            min={0}
-                            max={5}
-                            disabled={busy}
-                          />
-                        )}
-                      </settingsForm.AppField>
-                    </div>
-                    <div className="pt-6">
-                      <settingsForm.AppForm>
-                        <settingsForm.SubmitButton disabled={busy}>
-                          保存设置
-                        </settingsForm.SubmitButton>
-                      </settingsForm.AppForm>
-                    </div>
-                  </div>
-                </form>
-                <p className="text-muted-foreground text-xs">
-                  暂停后推送仍会入库。扫描按批执行，剩余任务由定时调度继续处理。失败的扫描需先重试。
-                </p>
-              </CardContent>
-            </Card>
-
             {data.conflicts.length > 0 ? (
               <div className="space-y-3">
                 <h2 className="text-base font-semibold">
@@ -511,61 +424,51 @@ export function XianyuSyncView() {
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      {c.fields.map((k) => (
-                        <fieldset key={k} className="space-y-2">
-                          <legend className="font-medium">{labels[k]}</legend>
-                          <p className="text-muted-foreground text-xs break-all">
-                            上次同步：{formatFieldValue(c.baseline, k)}
-                          </p>
-                          <div className="grid gap-2 md:grid-cols-2">
-                            {(["local", "remote"] as const).map((side) => (
-                              <label
-                                key={side}
-                                className="has-checked:border-primary has-checked:bg-accent/40 cursor-pointer rounded-lg border p-3 text-xs break-all whitespace-pre-wrap transition-colors"
-                              >
-                                <input
-                                  type="radio"
-                                  className="mr-2"
-                                  name={c.version + k}
-                                  onChange={() =>
-                                    setChoices((v) => ({
-                                      ...v,
-                                      [c.version]: {
-                                        ...v[c.version],
-                                        [k]: side,
-                                      },
-                                    }))
-                                  }
-                                />
-                                <strong>
-                                  {side === "local" ? "后台" : "闲鱼"}
-                                </strong>{" "}
-                                · {formatFieldValue(c[side], k)}
-                              </label>
-                            ))}
+                      {Object.keys(labels)
+                        .filter(
+                          (k) =>
+                            JSON.stringify(
+                              (c.local as Record<string, unknown>)[k],
+                            ) !==
+                            JSON.stringify(
+                              (c.remote as Record<string, unknown>)[k],
+                            ),
+                        )
+                        .map((k) => (
+                          <div
+                            key={k}
+                            className="grid grid-cols-2 gap-3 break-all"
+                          >
+                            <strong className="col-span-2">{labels[k]}</strong>
+                            <p>后台 · {formatFieldValue(c.local, k)}</p>
+                            <p>闲鱼 · {formatFieldValue(c.remote, k)}</p>
                           </div>
-                        </fieldset>
-                      ))}
-                      <Button
-                        size="sm"
-                        disabled={
-                          busy ||
-                          !data.options.enabled ||
-                          c.fields.some((k) => !choices[c.version]?.[k])
-                        }
-                        onClick={() =>
-                          actionMutation.mutate({
-                            action: "resolve",
-                            resolution: {
-                              productId: c.productId,
-                              version: c.version,
-                              choices: choices[c.version],
-                            },
-                          })
-                        }
-                      >
-                        按所选值同步
-                      </Button>
+                        ))}
+                      <div className="flex gap-2">
+                        {(["local", "remote"] as const).map((side) => (
+                          <Button
+                            key={side}
+                            size="sm"
+                            disabled={busy || !data.options.enabled}
+                            onClick={() =>
+                              actionMutation.mutate({
+                                action: "resolve",
+                                resolution: {
+                                  productId: c.productId,
+                                  version: c.version,
+                                  choices: Object.fromEntries(
+                                    c.fields.map((k) => [k, side]),
+                                  ),
+                                },
+                              })
+                            }
+                          >
+                            {side === "local"
+                              ? "以后台为准，覆盖闲鱼"
+                              : "以闲鱼为准，更新后台"}
+                          </Button>
+                        ))}
+                      </div>
                     </CardContent>
                   </Card>
                 ))}
@@ -574,7 +477,7 @@ export function XianyuSyncView() {
 
             <div className="grid gap-4 lg:grid-cols-2">
               {(["errors", "history"] as const).map((tab) => (
-                <Card key={tab} className="shadow-none">
+                <Card id={tab} key={tab} className="shadow-none">
                   <CardHeader>
                     <CardTitle className="text-base">
                       {tab === "errors" ? "待重试异常" : "最近同步记录"}
@@ -641,5 +544,132 @@ export function XianyuSyncView() {
         ) : null}
       </div>
     </PageContainer>
+  );
+}
+
+function AttemptLog() {
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("accountId");
+    if (id) setFilters({ account: id });
+  }, []);
+  const query = useQuery({
+    queryKey: ["xianyu", "logs", filters, page],
+    queryFn: () =>
+      requestJson<
+        Awaited<ReturnType<typeof import("@wuliuqi/domain").syncLogs>>
+      >(
+        "/api/xianyu?view=logs&" +
+          new URLSearchParams({ ...filters, page: String(page) }),
+      ),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>双向同步记录</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <form
+          key={filters.account}
+          className="flex flex-wrap gap-2 [&_input]:border [&_select]:border [&_input]:p-2 [&_select]:p-2 [&_select]:bg-background"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = Object.fromEntries(
+              new FormData(e.currentTarget),
+            ) as Record<string, string>;
+            for (const k of Object.keys(f)) if (!f[k]) delete f[k];
+            for (const k of ["from", "to"])
+              if (f[k])
+                f[k] = new Date(
+                  f[k] + (k === "from" ? "T00:00:00" : "T24:00:00"),
+                ).toISOString();
+            setFilters(f);
+            setPage(1);
+          }}
+        >
+          <input
+            name="account"
+            placeholder="账号编号、ID 或管家编号"
+            defaultValue={filters.account}
+          />
+          <input name="shopId" placeholder="店铺授权编号" />
+          <input type="date" name="from" aria-label="开始日期" />
+          <input type="date" name="to" aria-label="结束日期" />
+          <select name="direction" aria-label="方向">
+            <option value="">全部方向</option>
+            <option value="in">闲鱼 → 后台</option>
+            <option value="out">后台 → 闲鱼</option>
+            <option value="system">系统</option>
+          </select>
+          <select name="result" aria-label="结果">
+            <option value="">全部结果</option>
+            <option value="done">成功</option>
+            <option value="failed">失败</option>
+            <option value="pending">待确认</option>
+            <option value="unknown">未知</option>
+            <option value="conflict">冲突</option>
+          </select>
+          <Button type="submit">查询</Button>
+        </form>
+        {query.error && (
+          <p role="alert">{errorMessage(query.error, "查询失败")}</p>
+        )}
+        {query.data?.list.map((l) => (
+          <details key={l.id} className="border-t py-2">
+            <summary className="cursor-pointer">
+              {new Date(l.createdAt).toLocaleString()} ·{" "}
+              {l.serialNumber ?? l.productId ?? "系统"} ·{" "}
+              {l.direction === "in"
+                ? "闲鱼 → 后台"
+                : l.direction === "out"
+                  ? "后台 → 闲鱼"
+                  : "系统"}{" "}
+              · {l.action} ·{" "}
+              <b className={l.result !== "done" ? "text-destructive" : ""}>
+                {channelLabel(l.result)}
+              </b>{" "}
+              {l.message}
+            </summary>
+            <p>
+              店铺 {l.shopId ?? "—"} · 商品 {l.productId ?? "—"} · 来源{" "}
+              {l.source} · 重试 {l.attempt} 次 · 任务 {l.taskId ?? "—"}
+            </p>
+            {l.changes != null && (
+              <pre className="bg-muted overflow-auto p-3 text-xs">
+                {JSON.stringify(l.changes, null, 2)}
+              </pre>
+            )}
+            {l.result !== "done" && (
+              <Link
+                className="underline"
+                href={l.direction === "out" ? "#publications" : "#errors"}
+              >
+                核对与重试
+              </Link>
+            )}
+          </details>
+        ))}
+        <div className="flex items-center gap-3">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+          >
+            上一页
+          </Button>
+          第 {page} 页 · 共 {query.data?.count ?? 0} 条
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={page * 30 >= (query.data?.count ?? 0)}
+            onClick={() => setPage(page + 1)}
+          >
+            下一页
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

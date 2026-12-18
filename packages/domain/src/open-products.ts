@@ -7,6 +7,7 @@ import {
   batchInput,
   productCreate,
   type ProductChange,
+  type Permission,
 } from "@wuliuqi/validators";
 import { plainDescription } from "@wuliuqi/xianyu";
 import {
@@ -16,14 +17,14 @@ import {
   DomainError,
 } from "./admin";
 import { asRichText } from "./xianyu";
-import { audit, type Caller } from "./platform";
+import { requirePermission, audit, type Caller } from "./platform";
 
 type Tx = Prisma.TransactionClient;
 const options = { isolationLevel: "Serializable" as const, timeout: 20000 };
 function stale(): never {
   throw new DomainError("STALE", "商品或授权已变化，请重新获取并提交", 409);
 }
-export function openProduct(a: AdminAccount, privateRead = false) {
+export function openProduct(a: AdminAccount, permissions: Permission[] = []) {
   return {
     id: a.id,
     version: a.updatedAt!,
@@ -35,7 +36,8 @@ export function openProduct(a: AdminAccount, privateRead = false) {
     images: a.images,
     attributes: a.attributes,
     xianyuUrl: a.xianyuUrl,
-    ...(privateRead ? { email: a.email, costPrice: a.costPrice } : {}),
+    ...(permissions.includes("email") ? { email: a.email } : {}),
+    ...(permissions.includes("cost") ? { costPrice: a.costPrice } : {}),
   };
 }
 async function active(tx: Tx, who: Caller) {
@@ -43,6 +45,7 @@ async function active(tx: Tx, who: Caller) {
     !(await tx.apiDevice.findFirst({
       where: {
         id: who.deviceId,
+        permissions: { equals: who.permissions },
         userId: who.actor,
         revokedAt: null,
         expiresAt: { gt: new Date() },
@@ -52,7 +55,10 @@ async function active(tx: Tx, who: Caller) {
     stale();
 }
 export async function openCreate(who: Caller, body: unknown) {
+  requirePermission(who, "edit");
   const input = productCreate.parse(body);
+  if (input.status === 1 || input.publishShopId)
+    requirePermission(who, "publish");
   return prisma.$transaction(async (tx) => {
     await active(tx, who);
     const created = await createAdminAccount(
@@ -65,7 +71,7 @@ export async function openCreate(who: Caller, body: unknown) {
     await audit(who, "创建商品", "成功", tx, created.id, {
       after: openProduct(created),
     });
-    return openProduct(created, who.privateRead);
+    return openProduct(created, who.permissions);
   }, options);
 }
 async function before(tx: Tx, c: ProductChange) {
@@ -87,7 +93,7 @@ async function apply(tx: Tx, who: Caller, c: ProductChange) {
   const original = await before(tx, c);
   if (c.action === "delete") {
     await deleteAdminAccount(c.id, undefined, tx);
-    await audit(who, "移入回收站", "成功", tx, c.id, { before: original });
+    await audit(who, "删除账号", "成功", tx, c.id, { before: original });
     return;
   }
   const patch = adminAccountUpdateSchema.parse({
@@ -103,7 +109,23 @@ async function apply(tx: Tx, who: Caller, c: ProductChange) {
     patch: c.patch,
     version: result.updatedAt!,
   });
-  return openProduct(result, who.privateRead);
+  return openProduct(result, who.permissions);
+}
+export function checkChanges(
+  who: Caller,
+  changes: ProductChange[],
+  batch: boolean,
+) {
+  if (batch || changes.length > 1) requirePermission(who, "batch");
+  for (const c of changes) {
+    if (c.action === "delete") requirePermission(who, "delete");
+    else
+      for (const key of Object.keys(c.patch))
+        requirePermission(
+          who,
+          key === "status" ? "publish" : key === "price" ? "price" : "edit",
+        );
+  }
 }
 export async function submitChanges(
   who: Caller,
@@ -111,6 +133,7 @@ export async function submitChanges(
   batch = false,
 ) {
   const { changes } = batchInput.parse({ changes: raw });
+  checkChanges(who, changes, batch);
   return prisma.$transaction(async (tx) => {
     await active(tx, who);
     const single = changes[0]!;
@@ -140,7 +163,7 @@ export async function submitChanges(
       approval: {
         id: request.id,
         expiresAt: request.expiresAt,
-        changes: preview,
+        changes: who.permissions.includes("products") ? preview : changes,
         state: request.state,
       },
     };
@@ -168,9 +191,17 @@ export async function decideChanges(actor: number, id: string, allow: boolean) {
       expiresAt: { gt: new Date() },
       device: { userId: actor, revokedAt: null, expiresAt: { gt: new Date() } },
     };
-    const request = await tx.apiApproval.findFirst({ where });
+    const request = await tx.apiApproval.findFirst({
+      where,
+      include: { device: true },
+    });
     if (!request) stale();
-    const who = { actor, deviceId: request.deviceId, privateRead: false };
+    const who = {
+      actor,
+      deviceId: request.deviceId,
+      privateRead: false,
+      permissions: request.device.permissions as Permission[],
+    };
     const result = await tx.apiApproval.updateMany({
       where,
       data: { state: allow ? "applied" : "rejected" },
@@ -187,6 +218,7 @@ export async function decideChanges(actor: number, id: string, allow: boolean) {
           : { action: c.action, id: c.id, version: c.version, patch: c.patch },
       ),
     });
+    checkChanges(who, changes, false);
     for (const c of changes) await apply(tx, who, c);
     return changes.map((c) => c.id);
   }, options);

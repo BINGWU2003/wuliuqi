@@ -19,7 +19,7 @@ import type {
 } from "@wuliuqi/types";
 
 export type AccountRecord = {
-  publishShopIds?: string[];
+  publishShopId?: string | null;
   id: bigint;
   serialNumber: string;
   images: Prisma.JsonValue | null;
@@ -305,6 +305,7 @@ export function serializeAccount(
 
   return {
     ...serialized,
+    publishShopId: account.publishShopId,
     costPrice,
     ...(soldPrice === undefined ? {} : { soldPrice }),
     ...(account.soldAt ? { soldAt: toIsoString(account.soldAt) } : {}),

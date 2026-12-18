@@ -1,18 +1,12 @@
 import { it, expect, vi } from "vitest";
 import { createXianyuClient } from "@wuliuqi/xianyu";
 import { adminAccountUpdateSchema } from "@wuliuqi/validators";
-import {
-  processPublication,
-  publicationOptions,
-  recoverPublication,
-} from "./publication";
+import { processPublication, publicationOptions } from "./publication";
 import { getShopAccountById } from "./shop-accounts";
 import { prisma } from "@wuliuqi/db";
-import { createStagedDraft, stageListings, stagedListings } from "./xianyu";
+import { reviewListing, stageListings, stagedListings } from "./xianyu";
 import {
   deleteAdminAccount,
-  recycleBin,
-  restoreAdminAccount,
   getAdminAccountById,
   updateAdminAccountStatus,
   updateAdminAccount,
@@ -21,7 +15,7 @@ import {
 
 // Run only on a disposable, freshly migrated loopback database.
 it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
-  "重复导入、草稿、重复链接与版本保护",
+  "审核并发、单店发布、改价、下架和删除保护",
   async () => {
     expect(new URL(process.env.DATABASE_URL!).hostname).toBe("127.0.0.1");
     expect(await prisma.codmAccount.count()).toBe(0);
@@ -42,69 +36,106 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
     expect(first.count).toBe(1);
     const row = first.list[0]!;
     expect(row.state).toBe("pending");
-    await expect(createStagedDraft("100", "old")).rejects.toMatchObject({
-      code: "STALE_LISTING",
-    });
-    const result = await createStagedDraft("100", row.version);
-    expect(result.serialNumber).toBe("#CODM-1");
-    await expect(createStagedDraft("100", row.version)).rejects.toMatchObject({
-      code: "STALE_LISTING",
-    });
-    const account = await prisma.codmAccount.findUniqueOrThrow({
-      where: { id: BigInt(result.accountId) },
-    });
-    expect(account.describe).toBe("&lt;img onerror=test&gt;<br>text");
-    expect(account.status).toBe(2);
-    expect(account.attributes).toMatchObject({
-      mythic_skins: 15,
-      legendary_skins: 32,
-    });
-    expect(Number(account.price)).toBe(10.1);
-    await stageListings([
-      { ...remote, itemId: "102", shop: { ...remote.shop, id: "4" } },
-    ]);
-    const second = (await stagedListings(1)).list.find(
-      (entry) => entry.itemId === "102",
-    )!;
-    await expect(
-      createStagedDraft("102", second.version),
-    ).rejects.toMatchObject({
-      code: "EXISTING_ACCOUNT",
-    });
-    expect((await stageListings([remote]))[0]?.state).toBe("draft");
-    expect((await stageListings([{ ...remote, status: 31 }]))[0]?.state).toBe(
-      "matched",
-    );
-    await expect(
-      stageListings([{ ...remote, updated: 10 }]),
-    ).rejects.toMatchObject({ code: "STALE_LISTING" });
-    const other = { ...remote, itemId: "101", productId: "201" };
-    for (const serialNumber of ["A", "B"])
-      await prisma.codmAccount.create({
-        data: {
-          serialNumber,
-          title: "test",
-          xianyuUrl: "https://www.goofish.com/item?id=101",
-        },
-      });
-    expect((await stageListings([other]))[0]).toMatchObject({
-      state: "conflict",
-      differences: ["重复链接"],
-    });
-    expect(await prisma.codmAccount.count()).toBe(3);
     vi.stubEnv("XIANYU_WRITE_ENABLED", "true");
-    vi.stubEnv(
-      "XIANYU_PUBLISH_PROFILE",
-      JSON.stringify({
-        item_biz_type: 1,
-        sp_biz_type: 2,
-        channel_cat_id: "test",
-        shops: [
-          { authorize_id: "1", province: 1, city: 2, district: 3 },
-          { authorize_id: "2", province: 4, city: 5, district: 6 },
-        ],
+    expect(
+      adminAccountUpdateSchema.safeParse({ publishShopIds: ["1", "2"] })
+        .success,
+    ).toBe(false);
+    await expect(stageListings([remote, remote])).rejects.toMatchObject({
+      code: "MULTI_SHOP",
+    });
+    const sdk = createXianyuClient("test", "test", async () =>
+      Response.json({
+        code: 0,
+        data: {
+          product_id: "200",
+          product_status: 22,
+          stock: 1,
+          title: remote.title,
+          price: 1010,
+          update_time: 11,
+          publish_shop: [
+            {
+              user_name: "u",
+              item_id: "100",
+              title: remote.title,
+              images: remote.images,
+              content: remote.description,
+            },
+          ],
+        },
       }),
     );
+    await reviewListing("100", row.version, "ignore", 1, undefined, sdk);
+    await stageListings([remote]);
+    expect((await stagedListings(1)).count).toBe(0);
+    const ignored = (await stagedListings(1, true)).list[0]!;
+    await reviewListing("100", ignored.version, "restore", 1, undefined, sdk);
+    const pending = (await stagedListings(1)).list[0]!;
+    await reviewListing(
+      "100",
+      pending.version,
+      "save",
+      1,
+      { title: "暂存" },
+      sdk,
+    );
+    expect(await prisma.codmAccount.count()).toBe(0);
+    await prisma.codmEmail.create({
+      data: { prefix: "review", postfix: "@example.com", bindStatus: 2 },
+    });
+    const current = (await stagedListings(1)).list[0]!;
+    const submit = () =>
+      reviewListing(
+        "100",
+        current.version,
+        "approve",
+        1,
+        {
+          title: "审核修订",
+          description: "测试描述文本",
+          price: 88,
+          images: remote.images,
+          email: "review@example.com",
+          status: 1,
+        },
+        sdk,
+      );
+    const results = await Promise.allSettled([submit(), submit()]);
+    expect(
+      results.filter((r) => r.status === "fulfilled"),
+      JSON.stringify(results),
+    ).toHaveLength(1);
+    expect(await prisma.codmAccount.count()).toBe(1);
+    expect(await prisma.xianyuPublication.findFirst()).toMatchObject({
+      productId: "200",
+      syncContent: true,
+    });
+    expect((await stagedListings(1)).count).toBe(0);
+    for (const [shopId, province] of [
+      ["1", 1],
+      ["2", 4],
+    ] as const) {
+      await prisma.xianyuPublishTemplate.create({
+        data: {
+          shopId,
+          productId: "10001",
+          profile: {
+            item_biz_type: 1,
+            sp_biz_type: 2,
+            channel_cat_id: "test",
+            shops: [
+              {
+                authorize_id: shopId,
+                province,
+                city: province + 1,
+                district: province + 2,
+              },
+            ],
+          },
+        },
+      });
+    }
     try {
       const payload = {
         serialNumber: undefined,
@@ -121,12 +152,25 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       await prisma.codmEmail.create({
         data: { prefix: "private", postfix: "@example.com", bindStatus: 2 },
       });
+      await prisma.codmEmail.create({
+        data: { prefix: "local", postfix: "@example.com", bindStatus: 2 },
+      });
+      const local = await createAdminAccount({
+        ...payload,
+        email: "local@example.com",
+      });
+      expect(local.status).toBe(1);
+      expect(
+        await prisma.xianyuPublication.findUnique({
+          where: { accountId: local.id },
+        }),
+      ).toBeNull();
       const created = await createAdminAccount({
         ...payload,
-        publishShopIds: ["1"],
+        publishShopId: "1",
         email: "private@example.com",
       });
-      expect(created.status).toBe(2);
+      expect(created.status).toBe(1);
       const remoteProduct = {
         product_id: "123456",
         product_status: 21,
@@ -175,6 +219,11 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       });
       const client = createXianyuClient("test", "test", send);
       expect(
+        (await publicationOptions(undefined, client)).shops.map(
+          (s) => s.selected,
+        ),
+      ).toEqual([false, false]);
+      expect(
         (await publicationOptions(created.id, client)).shops.map(
           (s) => s.selected,
         ),
@@ -184,7 +233,7 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       );
       const read = () =>
         prisma.codmAccount.findUniqueOrThrow({ where: { id: created.id } });
-      expect((await read()).status).toBe(2);
+      expect((await read()).status).toBe(1);
       remoteProduct.product_status = 22;
       expect(await processPublication(created.id, "check", client)).toBe(
         "confirmed",
@@ -201,7 +250,7 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       await expect(
         updateAdminAccount(
           created.id,
-          adminAccountUpdateSchema.parse({ publishShopIds: ["2"] }),
+          adminAccountUpdateSchema.parse({ publishShopId: "2" }),
         ),
       ).rejects.toMatchObject({ code: "FIXED_SHOPS" });
       await updateAdminAccount(
@@ -266,118 +315,16 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
           .publish_shop,
       ).toHaveLength(1);
       remoteProduct.product_status = 22;
-      await deleteAdminAccount(created.id);
-      expect(await getAdminAccountById(created.id)).toBeNull();
-      expect(await getShopAccountById(created.id)).toBeNull();
-      const archived = (await recycleBin(1)).list[0]!;
-      expect(archived.serialNumber).toBe(created.serialNumber);
-      await expect(
-        restoreAdminAccount(created.id, archived.deletedAt),
-      ).rejects.toMatchObject({ code: "WAIT_FOR_OFFLINE" });
-      expect(await processPublication(created.id, "auto", client)).toBe(
-        "confirmed",
-      );
-      expect(remoteProduct.product_status).toBe(31);
+      await expect(deleteAdminAccount(local.id)).rejects.toThrow("下架");
+      await updateAdminAccountStatus(local.id, 2);
+      await deleteAdminAccount(local.id);
+      expect(await getAdminAccountById(local.id)).toBeNull();
+      expect(await getShopAccountById(local.id)).toBeNull();
       expect(
-        (await restoreAdminAccount(created.id, archived.deletedAt)).needsEmail,
-      ).toBe(false);
-      expect(await read()).toMatchObject({
-        status: 2,
-        email: "private@example.com",
-        deletedAt: null,
-      });
-      await expect(
-        restoreAdminAccount(created.id, archived.deletedAt),
-      ).rejects.toMatchObject({ code: "STALE_ARCHIVE" });
-      await deleteAdminAccount(created.id);
-      await processPublication(created.id, "auto", client);
-      const again = (await recycleBin(1)).list[0]!;
-      const multi = await createAdminAccount({
-        ...payload,
-        publishShopIds: ["1", "2"],
-        email: "private@example.com",
-      });
-      expect(
-        (await restoreAdminAccount(created.id, again.deletedAt)).needsEmail,
-      ).toBe(true);
-      expect((await read()).email).toBeNull();
-      const lost = createXianyuClient("test", "test", async (url, init) => {
-        if (
-          (url instanceof Request ? url.url : url.toString()).includes(
-            "/create?",
-          )
-        ) {
-          expect(
-            JSON.parse(await new Response(init?.body).text()).publish_shop,
-          ).toHaveLength(2);
-          throw new Error("lost response");
-        }
-        return send(url, init);
-      });
-      expect(await processPublication(multi.id, "auto", lost)).toBe("unknown");
-      expect(await processPublication(multi.id, "retry", lost)).toBe("unknown");
-      const task = () =>
-        prisma.xianyuPublication.findUniqueOrThrow({
-          where: { accountId: multi.id },
-        });
-      const unknown = await task();
-      await expect(
-        recoverPublication(multi.id, unknown.version, "123456", client),
-      ).rejects.toMatchObject({ code: "CONFLICT" });
-      remoteProduct.product_id = "654321";
-      remoteProduct.product_status = 22;
-      remoteProduct.price = 10000;
-      remoteProduct.publish_shop[0]!.item_id = "777";
-      remoteProduct.publish_shop.push({
-        ...remoteProduct.publish_shop[0]!,
-        item_id: "778",
-        user_name: "second",
-      });
-      await recoverPublication(multi.id, unknown.version, "654321", client);
-      await expect(
-        processPublication(multi.id, "retry", client, unknown.version),
-      ).rejects.toMatchObject({ code: "CONFLICT" });
-      expect(await processPublication(multi.id, "retry", client)).toBe(
-        "confirmed",
-      );
-      expect(
-        await prisma.xianyuProductMapping.count({
-          where: { accountId: multi.id },
+        await prisma.xianyuSyncLog.count({
+          where: { direction: "out", accountId: String(created.id) },
         }),
-      ).toBe(2);
-      expect(
-        send.mock.calls.filter(([url]) =>
-          (url instanceof Request ? url.url : url.toString()).includes(
-            "/create?",
-          ),
-        ),
-      ).toHaveLength(1);
-      const running = await prisma.xianyuPublication.update({
-        where: { accountId: multi.id },
-        data: { state: "running" },
-      });
-      await expect(
-        recoverPublication(multi.id, running.version, undefined, client),
-      ).rejects.toMatchObject({ code: "CONFLICT" });
-      await prisma.xianyuPublication.update({
-        where: { accountId: multi.id },
-        data: { updatedAt: new Date(Date.now() - 180000) },
-      });
-      await recoverPublication(multi.id, running.version, undefined, client);
-      expect((await task()).state).toBe("queued");
-      const sold = await prisma.codmAccount.create({
-        data: {
-          title: "sold",
-          serialNumber: "sold",
-          status: 3,
-          soldPrice: 22,
-          soldAt: new Date(),
-        },
-      });
-      await deleteAdminAccount(Number(sold.id));
-      const soldRow = (await recycleBin(1)).list[0]!;
-      await restoreAdminAccount(soldRow.id, soldRow.deletedAt);
-      expect((await getAdminAccountById(soldRow.id))?.status).toBe(3);
+      ).toBeGreaterThan(1);
     } finally {
       vi.unstubAllEnvs();
     }

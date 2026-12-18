@@ -2,7 +2,6 @@ import { generateText, NoObjectGeneratedError, Output } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { mockEnabled } from "@wuliuqi/xianyu";
 import { z } from "zod";
 import { DomainError } from "@wuliuqi/domain";
 
@@ -86,36 +85,12 @@ function configuredModel({ protocol, base: baseURL, key, model }: Config) {
   }
 }
 
-function mockModel(result: unknown) {
-  return createOpenAICompatible({
-    name: "local-mock",
-    supportsStructuredOutputs: true,
-    baseURL: "https://mock.invalid/v1",
-    fetch: async () =>
-      Response.json({
-        choices: [
-          {
-            index: 0,
-            finish_reason: "stop",
-            message: {
-              role: "assistant",
-              content: JSON.stringify(result),
-            },
-          },
-        ],
-      }),
-  }).chatModel("mock");
-}
-
 export async function generateJson<T>(
   system: string,
   input: unknown,
   schema: z.ZodType<T>,
-  mockResult: () => T,
 ): Promise<T> {
-  const model = mockEnabled()
-    ? mockModel(mockResult())
-    : configuredModel(readConfig());
+  const model = configuredModel(readConfig());
   try {
     const { output } = await generateText({
       model,

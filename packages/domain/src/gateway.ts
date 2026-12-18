@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@wuliuqi/db";
 import {
   configuredXianyuClient as client,
@@ -6,8 +7,8 @@ import {
 } from "@wuliuqi/xianyu";
 
 // Reserve a shared slot across Vercel instances, including interactive calls.
-async function reserve(path: string) {
-  const [slot] = await prisma.$queryRaw<{ delay: bigint }[]>`
+async function reserve(path: string, db: Prisma.TransactionClient) {
+  const [slot] = await db.$queryRaw<{ delay: bigint }[]>`
 INSERT INTO xianyu_quota AS q ("key","count") VALUES ('next',ceil(extract(epoch from clock_timestamp())*1000)::bigint)
 ON CONFLICT ("key") DO UPDATE SET "count"=greatest(q."count"+110,excluded."count")
 WHERE q."count"<excluded."count"+2500
@@ -17,7 +18,7 @@ RETURNING "count"-floor(extract(epoch from clock_timestamp())*1000)::bigint AS d
     (Date.now() + Number(slot.delay) + 28800000) / 86400000,
   );
   const key = day + "/" + path;
-  const quota = await prisma.xianyuQuota.upsert({
+  const quota = await db.xianyuQuota.upsert({
     where: { key },
     create: { key, count: 1 },
     update: { count: { increment: 1 } },
@@ -27,7 +28,8 @@ RETURNING "count"-floor(extract(epoch from clock_timestamp())*1000)::bigint AS d
   if (slot.delay > 0)
     await new Promise((resolve) => setTimeout(resolve, Number(slot.delay)));
 }
-export const configuredXianyuClient = () => client(reserve);
+export const configuredXianyuClient = (db: Prisma.TransactionClient = prisma) =>
+  client((path) => reserve(path, db));
 export function remoteFields(
   d: ProductDetail,
   row: NonNullable<ProductDetail["publish_shop"]>[number],

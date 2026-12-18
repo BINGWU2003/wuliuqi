@@ -37,12 +37,6 @@ function mapLegacyPath(
     return next;
   }
 
-  if (pathname === "/accounts/recycle") {
-    const next = new URL("http://localhost/dashboard/accounts/recycle");
-    searchParams.forEach((v, k) => next.searchParams.append(k, v));
-    return next;
-  }
-
   if (pathname === "/accounts") {
     const next = new URL("http://localhost/dashboard/accounts");
     searchParams.forEach((v, k) => next.searchParams.append(k, v));

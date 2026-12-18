@@ -4,8 +4,7 @@ import { prisma } from "@wuliuqi/db";
 import { ACCOUNT_STATUS } from "@wuliuqi/types";
 import {
   createXianyuClient,
-  mockEnabled,
-  mockProfile,
+  profileFromDetail,
   publicationProfile,
   publicContent,
   XianyuError,
@@ -18,16 +17,16 @@ import type { AccountRecord } from "./serializers";
 
 type Gateway = ReturnType<typeof createXianyuClient>;
 export const publicationEnabled = () =>
-  mockEnabled() || process.env.XIANYU_WRITE_ENABLED === "true";
+  process.env.XIANYU_WRITE_ENABLED === "true";
 const enabled = publicationEnabled;
 
 export async function queuePublication(
   tx: Prisma.TransactionClient,
   account: AccountRecord,
-  operation: "save" | "status" | "sell" | "archive",
-  selection?: string[],
+  operation: "save" | "status" | "sell",
+  selection?: string | null,
 ) {
-  if (!enabled() && operation !== "archive" && !selection) return account;
+  if (!enabled() && selection === undefined) return account;
   const accountId = account.id;
   const previous = await tx.xianyuPublication.findUnique({
     where: { accountId },
@@ -36,27 +35,47 @@ export async function queuePublication(
     where: { accountId },
     include: { shop: true },
   });
+  if (previous && ["delete_unknown", "remote_deleted"].includes(previous.state))
+    throw new DomainError("BUSY", "请先完成删除核对", 409);
   const target = account.status;
-  if (selection) {
+  if (selection != null && !/^[1-9]\d{0,18}$/.test(selection))
+    throw new DomainError("INVALID_SHOP", "只能选择一家店铺", 409);
+  if (
+    previous &&
+    !previous.productId &&
+    ["creating", "unknown", "running"].includes(previous.state) &&
+    operation === "sell"
+  ) {
+    await tx.xianyuPublication.update({
+      where: { accountId },
+      data: {
+        state: "unknown",
+        target,
+        version: { increment: 1 },
+        message: "售出时创建结果未确认，请核对远端编号并下架",
+      },
+    });
+    return account;
+  }
+  if (selection !== undefined) {
     if (previous?.productId || links.length)
       throw new DomainError(
         "FIXED_SHOPS",
         "已关联商品沿用原店铺，不能直接改绑",
         409,
       );
-    selectedProfile(selection);
+    if (selection && !enabled())
+      throw new DomainError("DISABLED", "闲鱼写入未启用", 409);
   }
-  if (!enabled() && operation !== "archive") return account;
+  if (!enabled()) return account;
   const listing = target === ACCOUNT_STATUS.listed;
-  if (!previous && !links.length && !listing) return account;
-  // Completing an imported draft must not take a live App listing down.
-  if (
-    !previous &&
-    operation === "save" &&
-    !listing &&
-    links.every((link) => link.state === "draft")
-  )
-    return account;
+  if (listing && links.some((l) => l.state === "sold_out"))
+    throw new DomainError("SOLD_OUT", "闲鱼已售罄，请核实成交状态", 409);
+  const first = !previous?.productId && !links.length;
+  const optedIn = !!(selection === undefined
+    ? account.publishShopId
+    : selection);
+  if (!previous && first && (!listing || !optedIn)) return account;
   if (
     previous &&
     ["creating", "unknown", "running"].includes(previous.state) &&
@@ -64,12 +83,13 @@ export async function queuePublication(
   )
     throw new DomainError(
       "BUSY",
-      "上次闲鱼操作尚未确认，请先核对发布记录",
+      "上次闲鱼操作尚未确认，请先核对同步日志",
       409,
     );
   if (previous?.state === "pending" && (listing || operation === "save"))
     throw new DomainError("BUSY", "请先在闲鱼管理中核对上次发布结果", 409);
   const productId = previous?.productId ?? links[0]?.productId ?? null;
+  const cancel = first && !optedIn;
   const conflict =
     links.some(
       (link) => link.productId !== productId || link.state === "conflict",
@@ -78,8 +98,9 @@ export async function queuePublication(
   const usernames = previous?.usernames.length
     ? previous.usernames
     : links.map((l) => l.shop.username);
-  const state =
-    (conflict && listing) || links.some((l) => l.productId !== productId)
+  const state = cancel
+    ? "cancelled"
+    : (conflict && listing) || links.some((l) => l.productId !== productId)
       ? "conflict"
       : !productId && !listing
         ? "cancelled"
@@ -110,46 +131,78 @@ export async function queuePublication(
     create: { accountId, ...data },
     update: { ...data, version: { increment: 1 } },
   });
-  if (listing) {
-    return await tx.codmAccount.update({
-      where: { id: accountId },
-      data: { status: ACCOUNT_STATUS.unlisted },
-    });
-  }
   return account;
 }
 
-function profile() {
-  if (mockEnabled()) return mockProfile;
-  try {
-    return publicationProfile.parse(
-      JSON.parse(process.env.XIANYU_PUBLISH_PROFILE ?? ""),
+export async function savePublishTemplate(
+  productId: string,
+  shopId: string,
+  updated: number,
+  gateway?: Gateway,
+) {
+  const sdk = gateway ?? configuredXianyuClient();
+  const [product, shops] = await Promise.all([
+    sdk.detail(productId),
+    sdk.shops(),
+  ]);
+  if (product.update_time !== updated)
+    throw new DomainError("STALE_LISTING", "商品已更新，请重新查看详情", 409);
+  const shop = shops.find((s) => s.authorize_id === shopId && s.is_valid);
+  const profile =
+    shop &&
+    profileFromDetail(
+      {
+        ...product,
+        publish_shop: product.publish_shop?.filter(
+          (row) => row.user_name === shop.user_name,
+        ),
+      },
+      shops,
     );
-  } catch {
-    throw new DomainError("PROFILE", "请配置闲鱼发布类目、地区和默认店铺", 503);
-  }
-}
-
-function selectedProfile(ids: string[]) {
-  const config = profile();
-  if (!ids.length) return config;
-  const shops = config.shops.filter((shop) => ids.includes(shop.authorize_id));
-  if (shops.length !== ids.length)
+  if (!profile)
     throw new DomainError(
-      "INVALID_SHOP",
-      "选中的发布店铺已失效，请重新选择",
+      "PROFILE",
+      "店铺授权、类目或地区无效，请选择其他商品",
       409,
     );
-  return { ...config, shops };
+  const data = { productId, profile };
+  await prisma.xianyuPublishTemplate.upsert({
+    where: { shopId },
+    create: { shopId, ...data },
+    update: data,
+  });
 }
 
+async function selectedProfile(id: string | null) {
+  if (!id) throw new DomainError("INVALID_SHOP", "请选择发布店铺", 409);
+  const [row] = await prisma.xianyuPublishTemplate.findMany({
+    where: { shopId: id },
+  });
+  const parsed = publicationProfile.safeParse(row?.profile);
+  if (
+    !parsed.success ||
+    parsed.data.shops.length !== 1 ||
+    parsed.data.shops[0]?.authorize_id !== id
+  )
+    throw new DomainError(
+      "PROFILE",
+      "请在店铺管理中为该店铺保存有效发布模板",
+      409,
+    );
+  return parsed.data;
+}
+
+export const listPublishTemplates = () =>
+  prisma.xianyuPublishTemplate.findMany({
+    select: { shopId: true, productId: true },
+  });
 export async function publicationOptions(id?: number, gateway?: Gateway) {
   if (!enabled()) return { enabled: false, locked: false, shops: [] };
   const account = id
     ? await prisma.codmAccount.findUnique({
         where: { id, deletedAt: null },
         select: {
-          publishShopIds: true,
+          publishShopId: true,
           publication: true,
           xianyuMappings: { include: { shop: true } },
         },
@@ -158,7 +211,15 @@ export async function publicationOptions(id?: number, gateway?: Gateway) {
   if (id && !account) throw new DomainError("NOT_FOUND", "账号未找到", 404);
   if (
     account &&
-    (account.xianyuMappings.length || account.publication?.productId)
+    (account.xianyuMappings.length ||
+      account.publication?.productId ||
+      [
+        "creating",
+        "running",
+        "unknown",
+        "remote_deleted",
+        "delete_unknown",
+      ].includes(account.publication?.state ?? ""))
   ) {
     const names = account.xianyuMappings.map((link) => link.shop.name);
     return {
@@ -167,24 +228,35 @@ export async function publicationOptions(id?: number, gateway?: Gateway) {
       shops: (names.length
         ? names
         : (account.publication?.usernames ?? [])
-      ).map((name) => ({ id: name, name, valid: true, selected: true })),
+      ).map((name) => ({
+        id: name,
+        name,
+        valid: true,
+        selected: true,
+        template: undefined,
+      })),
     };
   }
-  const config = profile();
+  const templates = await prisma.xianyuPublishTemplate.findMany({
+    select: { shopId: true, productId: true },
+  });
   const shops = await (gateway ?? configuredXianyuClient()).shops();
-  const ids = account?.publishShopIds ?? [];
+  const selected = account?.publishShopId;
   return {
     enabled: true,
     locked: false,
-    shops: config.shops.map(({ authorize_id: id }) => {
-      const shop = shops.find((s) => s.authorize_id === id);
-      return {
-        id,
-        name: shop?.shop_name || shop?.user_name || id,
-        valid: !!shop?.is_valid,
-        selected: ids.length ? ids.includes(id) : true,
-      };
-    }),
+    shops: shops
+      .filter((shop) => shop.is_valid)
+      .map((shop) => {
+        const id = shop.authorize_id;
+        return {
+          id,
+          name: shop.shop_name || shop.user_name || id,
+          valid: true,
+          selected: selected === id,
+          template: templates.find((t) => t.shopId === id)?.productId,
+        };
+      }),
   };
 }
 function differs(
@@ -318,7 +390,7 @@ export async function processPublication(
     (account.deletedAt || account.status === ACCOUNT_STATUS.sold) &&
     target === ACCOUNT_STATUS.listed
   )
-    stateError("回收站账号不能上架");
+    stateError("已删除或已售账号不能上架");
   const lock = { accountId, version, state: "running" };
   const claim = await prisma.$transaction(async (tx) => {
     const result = await tx.xianyuPublication.updateMany({
@@ -366,7 +438,7 @@ export async function processPublication(
     const shops = listing ? await sdk.shops() : [];
     if (!productId) {
       if (!expected || mode === "check") return finish("cancelled");
-      const config = selectedProfile(account.publishShopIds);
+      const config = await selectedProfile(account.publishShopId);
       usernames = config.shops.map(
         (s) =>
           shops.find(
@@ -392,8 +464,9 @@ export async function processPublication(
     }
     let detail = await sdk.detail(productId);
     if (
-      !usernames.length ||
-      !detail.publish_shop?.length ||
+      usernames.length !== 1 ||
+      detail.product_id !== productId ||
+      detail.publish_shop?.length !== 1 ||
       detail.publish_shop.some((s) => !usernames.includes(s.user_name)) ||
       usernames.some(
         (n) => !detail.publish_shop?.some((s) => s.user_name === n),
@@ -577,7 +650,7 @@ export async function processPublication(
           where: {
             id: accountId,
             deletedAt: null,
-            status: ACCOUNT_STATUS.unlisted,
+            status: account.status,
             updatedAt: account.updatedAt,
           },
           data: {
@@ -639,7 +712,7 @@ export async function processPublication(
 }
 export async function listPublications() {
   const rows = await prisma.xianyuPublication.findMany({
-    where: { state: { not: "cancelled" } },
+    where: { state: { notIn: ["cancelled", "confirmed"] } },
     orderBy: { updatedAt: "desc" },
     take: 100,
     include: { account: { select: { serialNumber: true, deletedAt: true } } },

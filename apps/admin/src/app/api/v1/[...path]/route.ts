@@ -3,6 +3,8 @@ import { z } from "zod";
 import {
   audit,
   bearer,
+  prepareLogin,
+  requirePermission,
   exchangeToken,
   issueDeviceCode,
   revokeDevice,
@@ -20,6 +22,7 @@ import {
   type Caller,
 } from "@wuliuqi/domain";
 import {
+  authorizeInput,
   deviceInput,
   tokenInput,
   adminAccountListQuerySchema,
@@ -78,14 +81,27 @@ async function route(
       await revokeDevice(who.actor, who.deviceId);
       return json({ revoked: true });
     }
+    if (post && key === "oauth/prepare")
+      return json(await prepareLogin(who, authorizeInput.parse(await body(r))));
+    if (key === "sync") requirePermission(who, "sync");
+    if (key === "shops") requirePermission(who, "shops");
+    if (key === "images") requirePermission(who, "upload");
+    if (get && path[0] === "products") requirePermission(who, "products");
+    const visible = (p: { id: number; version: string }) =>
+      who!.permissions.includes("products")
+        ? p
+        : { id: p.id, version: p.version };
     if (get && key === "me") return respond("查询授权", who);
     if (get && key === "products") {
       action = "商品列表";
       const q = adminAccountListQuerySchema.parse(
         Object.fromEntries(r.nextUrl.searchParams),
       );
-      const result = await listAdminAccounts(q, who.privateRead);
-      const read = who.privateRead;
+      const result = await listAdminAccounts(
+        q,
+        who.permissions.includes("email"),
+      );
+      const read = who.permissions;
       return respond(action, {
         list: result.list.map((a) => openProduct(a, read)),
         pagination: result.pagination,
@@ -130,7 +146,7 @@ async function route(
       after(async () => {
         await processPublication(product.id);
       });
-      return json({ product }, 201);
+      return json({ product: visible(product) }, 201);
     }
     const batch = post && key === "products/batch";
     const item =
@@ -143,7 +159,7 @@ async function route(
         action = "查询商品";
         const a = await getAdminAccountById(id);
         if (!a) throw new DomainError("NOT_FOUND", "商品不存在", 404);
-        return respond(action, openProduct(a, who.privateRead), id);
+        return respond(action, openProduct(a, who.permissions), id);
       }
       if (batch || r.method === "PATCH" || r.method === "DELETE") {
         action = batch
@@ -177,7 +193,7 @@ async function route(
         after(async () => {
           await processPublication(id);
         });
-        return json(result);
+        return json({ product: visible(result.product!) });
       }
     }
     throw new DomainError("NOT_FOUND", "接口不存在", 404);

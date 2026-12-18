@@ -8,8 +8,6 @@ it("只读核对授权、在售商品、发布模板和增量扫描", async () =
     readFileSync(new URL("../../../apps/admin/.env", import.meta.url), "utf8"),
   );
   if (
-    env.XIANYU_MOCK === "true" ||
-    process.env.XIANYU_MOCK === "true" ||
     [env.DATABASE_URL, process.env.DATABASE_URL].some(
       (url) =>
         url && URL.canParse(url) && new URL(url).pathname.endsWith("_mock"),

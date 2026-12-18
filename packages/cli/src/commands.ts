@@ -8,8 +8,8 @@ import { version as cliVersion } from "../package.json";
 
 type Client = ReturnType<typeof createClient>;
 const help = `五六七 CLI · wlq 或 wuliuqi
-  auth login --server <后台根地址> [--name <设备名>] [--device | --no-browser]
-  auth status | auth logout
+  login [--configure | --private] [--server <后台根地址>] [--name <设备名>] [--device | --no-browser]
+  whoami | logout（兼容 auth login / status / logout）
   shop list
   product list [--page 1] [--limit 10] [--keyword 词] [--status 1|2|3] [--sort latest|priceAsc|priceDesc]
   product get <ID>
@@ -26,7 +26,7 @@ edit 文件只包含变更字段，例如 {"price":120}。批量格式为 {"chan
 批量默认只读预览。改价、批量提交和删除返回网页确认链接。
 所有命令支持 --json，登录提示写入标准错误。`;
 const rules: Record<string, string> = {
-  "auth login": "server name device no-browser",
+  "auth login": "server name device no-browser configure private",
   "auth status": "",
   "auth logout": "",
   "shop list": "",
@@ -89,6 +89,8 @@ function parse(args: string[]) {
         help: { ...flag, short: "h" },
         json: flag,
         device: flag,
+        configure: flag,
+        private: flag,
         "no-browser": flag,
         submit: flag,
         full: flag,
@@ -107,6 +109,8 @@ export async function execute(args: string[], store = credentials()) {
     return { version: cliVersion };
   const { values: v, positionals: p } = parse(args);
   if (v.help || !args.length || p[0] === "help") return { help };
+  if (p[0] === "login" || p[0] === "logout" || p[0] === "whoami")
+    p.splice(0, 1, "auth", p[0] === "whoami" ? "status" : p[0]);
   const command = p.slice(0, 2).join(" ");
   const rule = rules[command]?.split(" ");
   if (
@@ -119,9 +123,19 @@ export async function execute(args: string[], store = credentials()) {
   const val = (key: string) => opt[key] as string | undefined;
   const arg = p[2]!;
   if (command === "auth login") {
-    if (v.device && v["no-browser"]) invalid("请选择一种登录方式");
-    const url = originOf(val("server") ?? "");
-    return store.login(url, !!v.device, !!v["no-browser"], val("name"));
+    if (
+      (v.device && (v["no-browser"] || v.private || v.configure)) ||
+      (v.private && v.configure)
+    )
+      invalid("请选择一种登录方式");
+    const url = originOf(val("server") ?? "https://wuliuqi-admin.vercel.app");
+    return store.login(
+      url,
+      !!v.device,
+      !!v["no-browser"],
+      val("name"),
+      v.private ? "private" : v.configure ? "configure" : undefined,
+    );
   }
   const data = rule.includes("file") ? await input(val("file")) : undefined;
   const id =

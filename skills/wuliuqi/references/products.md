@@ -32,7 +32,7 @@ wlq product delete 42 --version "$VERSION" --json
   "images": ["https://example.com/cover.jpg"],
   "email": "sample@example.com",
   "status": 2,
-  "publishShopIds": ["8001"]
+  "publishShopId": "8001"
 }
 ```
 
@@ -67,4 +67,4 @@ wlq product batch --file changes.json --submit --json
 wlq product approval "$APPROVAL_ID" --json
 ```
 
-改价、删除、批量提交必须本人在网页确认。用 approval.id 替换 $APPROVAL_ID。pending 等待本人处理，applied 表示后台已执行，rejected、expired、revoked 表示未执行。不要自动重提。删除是移入回收站。变更执行后回查商品和发布记录。
+改价、删除、批量提交必须本人在网页确认。用 approval.id 替换 $APPROVAL_ID。pending 等待本人处理，applied 表示后台已执行，rejected、expired、revoked 表示未执行。不要自动重提。仅允许删除已下架且未售的账号，无法从后台恢复。变更执行后回查商品和发布记录。

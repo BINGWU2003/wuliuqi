@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { XianyuSync, XianyuTask } from "@prisma/client";
 import { prisma } from "@wuliuqi/db";
-import { mockEnabled, XianyuError } from "@wuliuqi/xianyu";
+import { XianyuError } from "@wuliuqi/xianyu";
 import { DomainError } from "./admin";
 import { configuredXianyuClient } from "./gateway";
 import { publish, reconcile, type Decision, type Gateway } from "./reconcile";
@@ -23,7 +23,7 @@ export async function syncSettings() {
       full: true,
       ai: true,
       minutes: 5,
-      retries: 5,
+      retries: 3,
       cursor: 0,
       fullDay: "",
     }
@@ -53,7 +53,6 @@ export async function syncDashboard() {
   ]);
   return {
     alerts: await alertInbox(),
-    mock: mockEnabled(),
     options: { enabled, push, incremental, full, ai, minutes, retries },
     cursor,
     fullDay,
@@ -65,11 +64,7 @@ export async function syncDashboard() {
 }
 export async function saveSyncOptions(options: Options, actor?: number) {
   if (options.enabled && !publicationEnabled())
-    throw new DomainError(
-      "DISABLED",
-      "请先配置本地模拟模式或开启闲鱼写入",
-      409,
-    );
+    throw new DomainError("DISABLED", "请先开启闲鱼写入", 409);
   await prisma.$transaction(async (tx) => {
     await tx.xianyuSync.upsert({
       where: { id: 1 },
@@ -86,7 +81,12 @@ export async function enqueueNotification(data: {
   source: string;
 }) {
   return (
-    (await tasks.createMany({ data: [data], skipDuplicates: true })).count === 1
+    (
+      await tasks.createMany({
+        data: [{ ...data, due: new Date() }],
+        skipDuplicates: true,
+      })
+    ).count === 1
   );
 }
 export async function retrySync(id: string, actor?: number) {
@@ -126,6 +126,7 @@ async function schedule(
     await tasks.create({
       data: {
         source,
+        due: new Date(),
         end,
         start:
           source === "full"
@@ -138,11 +139,12 @@ async function schedule(
     });
   }
   // One durable retry budget per admin operation, independent of CAS versions.
-  await prisma.$executeRaw`INSERT INTO xianyu_tasks (id,source,product_id,updated_at)
-    SELECT 'pub/' || account_id || '/' || operation_id,'publication',product_id,now()
+  await prisma.$executeRaw`INSERT INTO xianyu_tasks (id,source,product_id,updated_at,due,attempts)
+    SELECT 'pub/' || account_id || '/' || operation_id,'publication',product_id,now() AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC',CASE WHEN state='failed' THEN 1 ELSE 0 END
     FROM xianyu_publications
     WHERE state IN ('queued','pending','failed','conflict')
-    AND (product_id IS NOT NULL OR state='queued')
+    AND (state<>'failed' OR (SELECT retries FROM xianyu_sync WHERE id=1)>0)
+    AND (product_id IS NOT NULL OR state IN ('queued','failed'))
     ON CONFLICT DO NOTHING`;
 }
 async function scan(t: XianyuTask, sdk: Gateway) {
@@ -160,6 +162,7 @@ async function scan(t: XianyuTask, sdk: Gateway) {
     if (ids.length)
       await tx.xianyuTask.createMany({
         data: ids.map((productId) => ({
+          due: new Date(),
           source: t.source,
           id: t.id + "/" + productId,
           productId,
@@ -174,8 +177,8 @@ async function scan(t: XianyuTask, sdk: Gateway) {
       return;
     }
     if (t.source === "full") {
-      await tx.$executeRaw`INSERT INTO xianyu_tasks(id,source,product_id,updated_at)
-SELECT DISTINCT ${t.id}::text || '/' || product_id,'full',product_id,now() FROM xianyu_product_mappings ON CONFLICT DO NOTHING`;
+      await tx.$executeRaw`INSERT INTO xianyu_tasks(id,source,product_id,updated_at,due)
+SELECT DISTINCT ${t.id}::text || '/' || product_id,'full',product_id,now() AT TIME ZONE 'UTC',now() AT TIME ZONE 'UTC' FROM xianyu_product_mappings ON CONFLICT DO NOTHING`;
       await tx.xianyuSync.update({
         where: { id: 1 },
         data: { fullDay: day(end) },
@@ -231,7 +234,7 @@ export async function runSync(input: Run = {}, gateway?: Gateway) {
         conflict?.version !== version ||
         conflict.fields.some((f) => !input.resolution?.choices[f])
       )
-        throw new DomainError("STALE", "请刷新并逐项选择冲突字段", 409);
+        throw new DomainError("STALE", "请刷新并选择一个同步方向", 409);
       const message = await reconcile(
         productId,
         sdk,
@@ -284,9 +287,9 @@ export async function runSync(input: Run = {}, gateway?: Gateway) {
               message = "任务已结束或被新版本替代";
             else if (job.productId)
               message = await reconcile(job.productId, sdk);
-            else if (job.state === "queued")
+            else if (["queued", "failed"].includes(job.state))
               message = await publish(Number(account), sdk, job.version);
-            else throw new DomainError("CHECK", "请在发布记录中核对创建结果");
+            else throw new DomainError("CHECK", "请在同步日志中核对创建结果");
           } else message = await reconcile(t.productId!, sdk);
           await tasks.updateMany({
             where: { id: t.id, state: "queued" },
@@ -301,7 +304,8 @@ export async function runSync(input: Run = {}, gateway?: Gateway) {
         await tasks.updateMany({
           where: { id: t.id, state: "queued" },
           data: {
-            state: t.attempts >= current.retries ? "failed" : "queued",
+            state:
+              t.attempts >= Math.min(3, current.retries) ? "failed" : "queued",
             attempts: { increment: 1 },
             due: new Date(Date.now() + 30000 * 2 ** t.attempts),
             message,
@@ -317,4 +321,46 @@ export async function runSync(input: Run = {}, gateway?: Gateway) {
       data: { lease: null },
     });
   }
+}
+
+export async function syncLogs(filters: {
+  account?: string;
+  shopId?: string;
+  direction?: string;
+  result?: string;
+  from?: Date;
+  to?: Date;
+  page: number;
+}) {
+  const { account, shopId, direction, result, from, to, page } = filters;
+  const where = {
+    shopId,
+    direction,
+    result,
+    createdAt: { gte: from, lt: to },
+    ...(account
+      ? {
+          OR: [
+            { accountId: account },
+            { serialNumber: { contains: account } },
+            { productId: account },
+          ],
+        }
+      : {}),
+  };
+  const [list, count] = await prisma.$transaction([
+    prisma.xianyuSyncLog.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 30,
+      skip: (page - 1) * 30,
+    }),
+    prisma.xianyuSyncLog.count({ where }),
+  ]);
+  return { list, count };
+}
+export async function systemSyncFailure(action: string) {
+  await prisma.xianyuSyncLog.create({
+    data: { source: "system", direction: "system", action, result: "failed" },
+  });
 }

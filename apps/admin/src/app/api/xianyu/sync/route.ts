@@ -3,10 +3,8 @@ import {
   saveSyncOptions,
   retrySync,
   runSync,
-  enqueueNotification,
   acknowledge,
 } from "@wuliuqi/domain";
-import { simulateAppEdit } from "@wuliuqi/xianyu";
 import { z } from "zod";
 import { after, type NextRequest } from "next/server";
 import { requireAdminSession } from "@/lib/session";
@@ -20,14 +18,6 @@ const input = z.discriminatedUnion("action", [
     version: z.iso.datetime(),
   }),
   z.object({
-    action: z.literal("mock"),
-    productId: z.string().regex(/^[1-9]\d{0,18}$/),
-    title: z.string().trim().min(1).max(60).optional(),
-    price: z.int().positive().max(9999999999).optional(),
-    status: z.union([z.literal(22), z.literal(31), z.literal(33)]).optional(),
-    notify: z.boolean(),
-  }),
-  z.object({
     action: z.literal("settings"),
     options: z.object({
       enabled: z.boolean(),
@@ -36,7 +26,7 @@ const input = z.discriminatedUnion("action", [
       full: z.boolean(),
       ai: z.boolean(),
       minutes: z.int().min(1).max(1440),
-      retries: z.int().min(0).max(5),
+      retries: z.int().min(0).max(3),
     }),
   }),
   z.object({ action: z.literal("retry"), id: z.string().min(1).max(150) }),
@@ -72,13 +62,7 @@ export async function POST(request: NextRequest) {
       return fail("FORBIDDEN", "请从管理后台发起请求", 403);
     const data = input.parse(await request.json());
     if (data.action === "ack") await acknowledge(actor, data.key, data.version);
-    else if (data.action === "mock") {
-      const event = await simulateAppEdit(data);
-      if (data.notify) {
-        await enqueueNotification(event);
-        await runSync({ pushOnly: true });
-      }
-    } else if (data.action === "settings") {
+    else if (data.action === "settings") {
       await saveSyncOptions(data.options, actor);
       if (data.options.enabled)
         after(async () => {

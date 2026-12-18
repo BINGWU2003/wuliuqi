@@ -190,6 +190,8 @@ export async function alertInbox() {
   };
 }
 export async function acknowledge(actor: number, key: string, version: string) {
+  if (key.startsWith("urgent/"))
+    throw new DomainError("ACTIVE", "请先核实已售商品已停止销售", 409);
   await prisma.$transaction(async (tx) => {
     const result = await tx.xianyuAlert.updateMany({
       where: { key, updatedAt: new Date(version), acknowledgedBy: null },

@@ -29,11 +29,11 @@ import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
-import { AlertModal } from "@/components/modal/alert-modal";
+
 import { AccountStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   DateRangePicker,
@@ -67,6 +67,7 @@ import { useDataTable } from "@/hooks/use-data-table";
 import { channelLabel } from "@/lib/channel-label";
 import {
   deleteAccount,
+  requestJson,
   fetchAccounts,
   sellAccount,
   updateAccountStatus,
@@ -183,6 +184,17 @@ export function AccountsView() {
 
   const [keywordInput, setKeywordInput] = useState(params.q);
   const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
+  const [removeDraft, setRemoveDraft] = useState(false);
+  const removal = useQuery({
+    queryKey: ["removal", deleteTarget?.id],
+    queryFn: () =>
+      requestJson<{ productId?: string; shop?: string; canDelete: boolean }>(
+        "/api/xianyu?view=remove&accountId=" + deleteTarget?.id,
+      ),
+    enabled: !!deleteTarget,
+    retry: false,
+    gcTime: 0,
+  });
   const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
 
   const sellForm = useAppForm({
@@ -286,7 +298,11 @@ export function AccountsView() {
         updated.xianyuSync &&
         !["cancelled", "confirmed"].includes(updated.xianyuSync)
       ) {
-        toast.warning("闲鱼尚未确认，商城已下架，请查看闲鱼管理中的发布记录");
+        toast.warning(
+          updated.status === ACCOUNT_STATUS.listed
+            ? "商城已上架，闲鱼尚未确认，请查看同步日志"
+            : "商城已下架，闲鱼尚未确认，请查看同步日志",
+        );
       } else {
         toast.success(wasListed ? "账号已下架" : "账号已上架");
       }
@@ -309,7 +325,7 @@ export function AccountsView() {
         sold.xianyuSync &&
         !["confirmed", "cancelled"].includes(sold.xianyuSync)
       ) {
-        toast.warning("账号已出售，闲鱼下架尚未确认，请查看发布记录");
+        toast.warning("账号已出售，闲鱼下架尚未确认，请查看同步日志");
       } else {
         toast.success("账号已出售，邮箱已解绑");
       }
@@ -320,14 +336,17 @@ export function AccountsView() {
 
   const deleteMutation = useMutation({
     mutationFn: async (account: AdminAccount) =>
-      deleteAccount(account.id, account.gameKey),
-    onSuccess: (result) => {
+      deleteAccount(
+        account.id,
+        account.gameKey,
+        removeDraft && removal.data?.canDelete
+          ? removal.data.productId
+          : undefined,
+      ),
+    onSuccess: () => {
       setDeleteTarget(null);
-      if (result.needsCheck) {
-        toast.warning("已移入回收站，闲鱼下架尚未确认，请核对发布记录和店铺");
-      } else {
-        toast.success("账号已移入回收站");
-      }
+      setRemoveDraft(false);
+      toast.success("账号已删除");
       invalidateAccounts();
     },
     onError: (err) => toast.error(errorMessage(err, "删除失败")),
@@ -348,7 +367,9 @@ export function AccountsView() {
 
   const openSellDialog = (account: AdminAccount) => {
     setSellTarget(account);
-    sellForm.reset({ soldPrice: account.price });
+    sellForm.reset({
+      soldPrice: account.status === 3 ? undefined : account.price,
+    });
   };
 
   const accounts = accountsQuery.data?.list ?? [];
@@ -467,7 +488,9 @@ export function AccountsView() {
         cell: ({ row }) =>
           row.original.status === ACCOUNT_STATUS.sold ? (
             <span className="font-mono tabular-nums">
-              {formatPrice(row.original.soldPrice ?? 0)}
+              {row.original.soldPrice == null
+                ? "待补充"
+                : formatPrice(row.original.soldPrice)}
             </span>
           ) : (
             <span className="text-muted-foreground">-</span>
@@ -505,32 +528,59 @@ export function AccountsView() {
       {
         id: "status",
         accessorKey: "status",
-        header: "状态与渠道",
-        size: 130,
-        meta: { label: "状态与渠道" },
-        cell: ({ row }) => {
-          const account = row.original;
-          const warn = ["failed", "unknown", "conflict"].includes(
-            account.xianyuSync ?? "",
-          );
-          return (
-            <div className="space-y-1">
-              <AccountStatusBadge status={account.status} />
-              <Link
-                href={`/dashboard/xianyu/operations?accountId=${account.id}`}
-                title="查看闲鱼关联和商品历史"
-                className={cn(
-                  "block text-xs underline underline-offset-2",
-                  warn
-                    ? "text-destructive"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                闲鱼 · {channelLabel(account.xianyuSync)}
-              </Link>
-            </div>
-          );
-        },
+        header: "销售状态",
+        size: 100,
+        meta: { label: "销售状态" },
+        cell: ({ row }) => (
+          <>
+            <AccountStatusBadge status={row.original.status} />
+            {row.original.status === ACCOUNT_STATUS.sold &&
+              row.original.soldPrice == null && (
+                <button
+                  className="block text-xs underline"
+                  onClick={() => openSellDialog(row.original)}
+                >
+                  待补成交信息
+                </button>
+              )}
+          </>
+        ),
+      },
+      {
+        id: "linked",
+        header: "闲鱼关联",
+        size: 90,
+        meta: { label: "闲鱼关联" },
+        cell: ({ row }) => (row.original.xianyuLinked ? "已关联" : "未关联"),
+      },
+      {
+        id: "shop",
+        header: "发布店铺",
+        size: 110,
+        meta: { label: "发布店铺" },
+        cell: ({ row }) => row.original.publishShopName ?? "仅商城销售",
+      },
+      {
+        id: "sync",
+        header: "同步状态",
+        size: 100,
+        meta: { label: "同步状态" },
+        cell: ({ row }) =>
+          row.original.xianyuSync ? (
+            <Link
+              className={cn(
+                "underline",
+                ["failed", "unknown", "conflict"].includes(
+                  row.original.xianyuSync,
+                ) && "text-destructive",
+              )}
+              href={"/dashboard/xianyu/sync?accountId=" + row.original.id}
+            >
+              {channelLabel(row.original.xianyuSync)}
+            </Link>
+          ) : (
+            "—"
+          ),
       },
       {
         id: "updatedAt",
@@ -608,14 +658,50 @@ export function AccountsView() {
                       标记售出
                     </DropdownMenuItem>
                   ) : null}
+                  <DropdownMenuItem
+                    render={
+                      <Link
+                        href={
+                          "/dashboard/xianyu/operations?accountId=" + account.id
+                        }
+                      />
+                    }
+                  >
+                    商品历史
+                  </DropdownMenuItem>
+                  {account.status === 2 &&
+                    (account.xianyuLinked ||
+                      account.xianyuSync === "failed") && (
+                      <DropdownMenuItem
+                        onClick={async () => {
+                          if (!window.confirm("确认解除关联并忽略原闲鱼商品？"))
+                            return;
+                          try {
+                            await requestJson("/api/xianyu", {
+                              method: "POST",
+                              body: JSON.stringify({
+                                action: "detach",
+                                accountId: account.id,
+                              }),
+                            });
+                            invalidateAccounts();
+                            toast.success("已解除关联");
+                          } catch (e) {
+                            toast.error(errorMessage(e, "解绑失败"));
+                          }
+                        }}
+                      >
+                        解除闲鱼关联
+                      </DropdownMenuItem>
+                    )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
-                    disabled={isMutating}
+                    disabled={isMutating || account.status !== 2}
                     variant="destructive"
                     onClick={() => setDeleteTarget(account)}
                   >
                     <Icons.trash className="size-4" />
-                    移入回收站
+                    删除账号
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -670,13 +756,6 @@ export function AccountsView() {
       pageDescription={`共 ${total} 个账号，支持按状态、日期范围与关键词筛选，并直接弹窗编辑。`}
       pageHeaderAction={
         <>
-          <Link
-            href="/dashboard/accounts/recycle"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            <Icons.recycle className="size-4" />
-            回收站
-          </Link>
           <Button
             onClick={() =>
               void setParams({ create: "1", edit: null, view: null })
@@ -905,7 +984,9 @@ export function AccountsView() {
                         href={`/dashboard/xianyu/operations?accountId=${account.id}`}
                         className="shrink-0 underline underline-offset-2"
                       >
-                        闲鱼 · {channelLabel(account.xianyuSync)}
+                        {account.xianyuLinked ? "已关联" : "未关联"} ·{" "}
+                        {account.publishShopName ?? "仅商城销售"} ·{" "}
+                        {channelLabel(account.xianyuSync)}
                       </Link>
                     </div>
 
@@ -924,6 +1005,14 @@ export function AccountsView() {
                       >
                         {isSold ? "查看详情" : "编辑账号"}
                       </Button>
+                      {isSold && account.soldPrice == null && (
+                        <Button
+                          size="sm"
+                          onClick={() => openSellDialog(account)}
+                        >
+                          补成交价
+                        </Button>
+                      )}
                       {!isSold ? (
                         <Button
                           size="sm"
@@ -949,8 +1038,8 @@ export function AccountsView() {
                       <Button
                         size="icon-sm"
                         variant="ghost"
-                        aria-label="移入回收站"
-                        disabled={isMutating}
+                        aria-label="删除账号"
+                        disabled={isMutating || account.status !== 2}
                         onClick={() => setDeleteTarget(account)}
                       >
                         <Icons.trash className="text-destructive size-4" />
@@ -1013,10 +1102,14 @@ export function AccountsView() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>标记账号售出</DialogTitle>
+            <DialogTitle>
+              {sellTarget?.status === 3 ? "补充成交信息" : "标记账号售出"}
+            </DialogTitle>
             <DialogDescription>
-              确认将「{sellTarget?.serialNumber} · {sellTarget?.title}
-              」标记为已售出？售出后将自动解绑邮箱。
+              {sellTarget?.status === 3
+                ? "请填写实际成交价，保存后计入利润。"
+                : "确认售出后将自动解绑邮箱。"}
+              {sellTarget?.serialNumber} · {sellTarget?.title}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1057,18 +1150,78 @@ export function AccountsView() {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirm Modal */}
-      <AlertModal
-        isOpen={Boolean(deleteTarget)}
-        loading={deleteMutation.isPending}
-        title="移入回收站"
-        description={`确认将「${deleteTarget?.serialNumber ?? ""} ${deleteTarget?.title ?? ""}」移入回收站？移入后可在回收站恢复。`}
-        confirmLabel="移入回收站"
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) deleteMutation.mutate(deleteTarget);
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleteMutation.isPending) {
+            setDeleteTarget(null);
+            setRemoveDraft(false);
+          }
         }}
-      />
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>删除账号</DialogTitle>
+            <DialogDescription>
+              {deleteTarget?.serialNumber} · {deleteTarget?.title}
+              ，删除后不可恢复。
+            </DialogDescription>
+          </DialogHeader>
+          {removal.isFetching && <p>正在核实销售状态…</p>}
+          {removal.error && (
+            <p role="alert">
+              {errorMessage(removal.error, "核实失败，请稍后重试")}
+            </p>
+          )}
+          {removal.data?.productId && (
+            <div className="space-y-2 text-sm">
+              <p>
+                {removal.data.shop} · {removal.data.productId}
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={!removal.data.canDelete || deleteMutation.isPending}
+                  checked={removeDraft}
+                  onChange={(e) => setRemoveDraft(e.target.checked)}
+                />{" "}
+                同时删除闲鱼商品
+              </label>
+              {!removal.data.canDelete && (
+                <p>
+                  仅支持删除闲管家草稿或待发布商品。已下架商品请在闲鱼 App
+                  手动删除。
+                </p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                setDeleteTarget(null);
+                setRemoveDraft(false);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={
+                !removal.isSuccess ||
+                removal.isFetching ||
+                deleteMutation.isPending
+              }
+              onClick={() =>
+                deleteTarget && deleteMutation.mutate(deleteTarget)
+              }
+            >
+              确认删除
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageContainer>
   );
 }

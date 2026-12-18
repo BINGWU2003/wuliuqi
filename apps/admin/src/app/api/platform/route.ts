@@ -1,8 +1,10 @@
 import { after, type NextRequest } from "next/server";
 import { z } from "zod";
-import { authorizeInput } from "@wuliuqi/validators";
+import { permissionList, authorizeInput } from "@wuliuqi/validators";
 import { hashPassword } from "@wuliuqi/auth";
 import {
+  resumeLogin,
+  editPermissions,
   platformOverview,
   authorizeBrowser,
   reviewDevice,
@@ -17,12 +19,23 @@ import { requireAdminSession } from "@/lib/session";
 import { platformOrigin } from "@/lib/platform-origin";
 import { ok, fail } from "@/lib/api-response";
 export const maxDuration = 120;
-const consent = { allow: z.boolean(), privateRead: z.boolean() };
+const consent = { allow: z.boolean(), permissions: permissionList };
 const input = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("authorize"),
     request: authorizeInput,
     ...consent,
+  }),
+  z.strictObject({
+    action: z.literal("permissions"),
+    id: z.uuid(),
+    permissions: permissionList,
+  }),
+  z.strictObject({
+    action: z.literal("resume"),
+    id: z.uuid(),
+    request: authorizeInput,
+    permissions: permissionList.optional(),
   }),
   z.strictObject({ action: z.literal("lookup"), code: z.string().max(20) }),
   z.strictObject({
@@ -83,15 +96,25 @@ export async function POST(r: NextRequest) {
               actor,
               d.request,
               d.allow,
-              d.privateRead,
+              d.permissions,
             ),
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      case "permissions":
+        await editPermissions(actor, d.id, d.permissions);
+        break;
+      case "resume":
+        return ok(
+          {
+            redirect: await resumeLogin(actor, d.request, d.id, d.permissions),
           },
           { headers: { "Cache-Control": "no-store" } },
         );
       case "lookup":
         return ok(await reviewDevice(actor, d.code));
       case "device":
-        await reviewDevice(actor, d.code, d.allow, d.privateRead);
+        await reviewDevice(actor, d.code, d.allow, d.permissions);
         break;
       case "revoke":
         await revokeDevice(actor, d.id);

@@ -19,7 +19,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
+import { PermissionPicker } from "./permission-picker";
+import { defaultPermissions, type Permission } from "@wuliuqi/validators";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requestJson } from "@/lib/client-api";
@@ -79,8 +80,7 @@ function ChangePreview({ value }: { value: unknown }) {
           </div>
           {c.action === "delete" ? (
             <p className="text-destructive">
-              移入回收站并下架 · 当前售价 ¥
-              {showChangeValue("price", c.before.price)}
+              删除账号 · 当前售价 ¥{showChangeValue("price", c.before.price)}
             </p>
           ) : (
             Object.entries(c.patch).map(([k, v]) => (
@@ -116,7 +116,12 @@ export function PlatformView({
   const [busy, setBusy] = useState(false);
   const [verifiedCode, setVerifiedCode] = useState("");
   const [name, setName] = useState("");
-  const [privateRead, setPrivateRead] = useState(false);
+  const [permissions, setPermissions] =
+    useState<Permission[]>(defaultPermissions);
+  const [editing, setEditing] = useState<{
+    id: string;
+    permissions: Permission[];
+  }>();
   const [error, setError] = useState("");
   const [confirmState, setConfirmState] = useState<{
     title: string;
@@ -158,7 +163,7 @@ export function PlatformView({
         }
         setName("");
         setVerifiedCode("");
-        setPrivateRead(false);
+        setPermissions(defaultPermissions);
         onDone?.();
         toast.success("操作已完成");
       }
@@ -223,29 +228,24 @@ export function PlatformView({
               ? `仅在本机主动登录时允许。回调地址：${request.redirect_uri}`
               : `确认终端显示的设备码为 ${verifiedCode}。请勿为他人提供的设备码授权。`}
           </p>
-          <p>
-            允许设备读取和编辑商品、发布、上下架、上传图片和触发同步。改价、批量操作和删除仍需你在网页确认。设备授权有效期为
-            30 天。
-          </p>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={privateRead}
-              onCheckedChange={(checked) => setPrivateRead(Boolean(checked))}
-            />
-            <span>额外允许读取成本价和绑定邮箱</span>
-          </label>
+          <p>授权有效期 30 天。改价、批量操作和删除仍需网页确认。</p>
+          <PermissionPicker
+            value={permissions}
+            onChange={setPermissions}
+            disabled={busy}
+          />
           <div className="flex gap-3">
             <Button
               disabled={busy}
               onClick={() =>
                 void run(
                   request
-                    ? { action: "authorize", request, allow: true, privateRead }
+                    ? { action: "authorize", request, allow: true, permissions }
                     : {
                         action: "device",
                         code: verifiedCode,
                         allow: true,
-                        privateRead,
+                        permissions,
                       },
                   () => deviceForm.reset(),
                 )
@@ -263,13 +263,13 @@ export function PlatformView({
                         action: "authorize",
                         request,
                         allow: false,
-                        privateRead,
+                        permissions,
                       }
                     : {
                         action: "device",
                         code: verifiedCode,
                         allow: false,
-                        privateRead,
+                        permissions,
                       },
                   () => deviceForm.reset(),
                 )
@@ -454,15 +454,13 @@ export function PlatformView({
                         data.authorized.map((d) => (
                           <div
                             key={d.id}
-                            className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                            className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                           >
                             <div className="min-w-0 space-y-0.5 break-all">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-medium">{d.name}</span>
                                 <Badge variant="secondary">
-                                  {d.privateRead
-                                    ? "含成本和邮箱"
-                                    : "常规商品访问"}
+                                  {d.permissions.length} 项权限
                                 </Badge>
                               </div>
                               <div className="text-muted-foreground font-mono text-xs">
@@ -470,6 +468,19 @@ export function PlatformView({
                                 到期
                               </div>
                             </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() =>
+                                setEditing({
+                                  id: d.id,
+                                  permissions: d.permissions,
+                                })
+                              }
+                            >
+                              编辑权限
+                            </Button>
                             <Button
                               size="sm"
                               variant="outline"
@@ -485,6 +496,40 @@ export function PlatformView({
                             >
                               撤销
                             </Button>
+                            {editing?.id === d.id && (
+                              <div className="w-full space-y-3">
+                                <PermissionPicker
+                                  value={editing.permissions}
+                                  onChange={(permissions) =>
+                                    setEditing({ ...editing, permissions })
+                                  }
+                                  disabled={busy}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                  保存后立即生效，此设备待审批的操作将失效。
+                                </p>
+                                <Button
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run(
+                                      { action: "permissions", ...editing },
+                                      () => setEditing(undefined),
+                                    )
+                                  }
+                                >
+                                  保存权限
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() => setEditing(undefined)}
+                                >
+                                  取消
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         ))
                       )}
@@ -663,7 +708,7 @@ export function PlatformView({
                         后，在终端执行下方命令。请在浏览器核对设备名与当前管理员账号。
                       </p>
                       <pre className="bg-muted overflow-auto rounded-lg p-3 font-mono text-xs">
-                        wlq auth login --server{" "}
+                        wlq login --server{" "}
                         {typeof window === "undefined"
                           ? ""
                           : window.location.origin}
