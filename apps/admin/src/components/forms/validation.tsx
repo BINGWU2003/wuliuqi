@@ -17,7 +17,7 @@ import { FieldError } from "@/components/ui/field";
 import { ApiError, mapFormError, type FieldMessages } from "@/lib/validation";
 import { ServerErrors } from "@/lib/form-context";
 
-export function focusFirstError(root: HTMLElement | null) {
+function focusFirstError(root: HTMLElement | null) {
   requestAnimationFrame(() => {
     const element =
       root?.querySelector<HTMLElement>(
@@ -34,7 +34,7 @@ export function focusFirstError(root: HTMLElement | null) {
   });
 }
 
-export function FormAlert({ message }: { message?: string }) {
+function FormAlert({ message }: { message?: string }) {
   return message ? (
     <Alert
       className="col-span-full basis-full"
