@@ -14,6 +14,7 @@ import type {
   AdminEmail,
   GameAttributeDefinition,
 } from "@wuliuqi/types";
+import type { publicationOptions } from "@wuliuqi/domain";
 import { Badge } from "@wuliuqi/ui/components/badge";
 import { Button } from "@wuliuqi/ui/components/button";
 import {
@@ -42,6 +43,7 @@ import { RichTextEditor } from "@/components/rich-text-editor";
 import { EmailBindStatusBadge } from "@/components/status-badge";
 import {
   createAccount,
+  requestJson,
   fetchAccount,
   fetchAttributeDefinitions,
   fetchEmails,
@@ -100,6 +102,24 @@ export function AccountForm({
   const isModal = presentation === "modal";
   const gameKey = DEFAULT_GAME_KEY;
   const [form, setForm] = useState<AccountFormState>(emptyForm);
+  const [options, setOptions] =
+    useState<Awaited<ReturnType<typeof publicationOptions>>>();
+  const [shopError, setShopError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    requestJson<Awaited<ReturnType<typeof publicationOptions>>>(
+      "/api/xianyu?view=options" + (accountId ? "&accountId=" + accountId : ""),
+      { signal: controller.signal },
+    )
+      .then((value) => {
+        if (!controller.signal.aborted) setOptions(value);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setShopError(errorMessage(e, "加载店铺失败"));
+      });
+    return () => controller.abort();
+  }, [accountId]);
   const isSoldAccount = form.status === ACCOUNT_STATUS.sold;
   const isReadOnly = mode === "view" || isSoldAccount;
   const formTitle = `${isReadOnly ? "查看" : accountId ? "编辑" : "新建"} CODM 账号`;
@@ -237,7 +257,19 @@ export function AccountForm({
         form.status === ACCOUNT_STATUS.unlisted
           ? ACCOUNT_STATUS.unlisted
           : ACCOUNT_STATUS.listed;
+      const publishShopIds =
+        options?.enabled && !options.locked
+          ? options.shops
+              .filter((shop) => shop.selected && shop.valid)
+              .map((shop) => shop.id)
+          : undefined;
+      if (
+        writableStatus === ACCOUNT_STATUS.listed &&
+        (!options || publishShopIds?.length === 0)
+      )
+        throw new Error(shopError || "请等待店铺加载并选择至少一家有效店铺");
       const payload = {
+        publishShopIds: publishShopIds?.length ? publishShopIds : undefined,
         serialNumber: form.serialNumber.trim() || undefined,
         images: form.images,
         attributes: form.attributes,
@@ -250,13 +282,15 @@ export function AccountForm({
         xianyuUrl: form.xianyuUrl.trim() || undefined,
       };
 
-      if (accountId) {
-        await updateAccount(accountId, { ...payload, gameKey });
-      } else {
-        await createAccount({ ...payload, gameKey });
-      }
-
-      toast.success(accountId ? "账号已保存" : "账号已创建");
+      const saved = accountId
+        ? await updateAccount(accountId, { ...payload, gameKey })
+        : await createAccount({ ...payload, gameKey });
+      if (
+        saved.xianyuSync &&
+        !["cancelled", "confirmed"].includes(saved.xianyuSync)
+      )
+        toast.warning("账号已保存，闲鱼尚未确认，请查看闲鱼管理中的发布记录");
+      else toast.success(accountId ? "账号已保存" : "账号已创建");
       window.dispatchEvent(new Event(ADMIN_ACCOUNTS_CHANGED_EVENT));
 
       if (isModal) {
@@ -427,6 +461,49 @@ export function AccountForm({
                 </SelectContent>
               </Select>
             </label>
+            {shopError && (
+              <p role="alert" className="text-sm text-destructive">
+                {shopError}
+              </p>
+            )}
+            {options?.enabled && (
+              <fieldset className="space-y-2 rounded-md border p-3">
+                <legend className="px-1 text-sm font-medium">
+                  闲鱼发布店铺
+                </legend>
+                {options.locked && (
+                  <p className="text-xs text-muted-foreground">
+                    已关联商品沿用原店铺
+                  </p>
+                )}
+                {options.shops.map((shop) => (
+                  <label
+                    key={shop.id}
+                    className="flex items-center gap-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={shop.selected && shop.valid}
+                      disabled={
+                        !shop.valid || isReadOnly || options.locked || saving
+                      }
+                      onChange={() =>
+                        setOptions({
+                          ...options,
+                          shops: options.shops.map((s) =>
+                            s.id === shop.id
+                              ? { ...s, selected: !s.selected }
+                              : s,
+                          ),
+                        })
+                      }
+                    />
+                    {shop.name}
+                    {!shop.valid ? "（授权失效）" : ""}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {isSoldAccount ? (
               <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
                 <label className="block space-y-1.5">

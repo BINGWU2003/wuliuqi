@@ -2,6 +2,17 @@
 
 五六七账号商城 monorepo，基于 Next.js、pnpm workspace 和 Turborepo。当前包含商城前台、管理端，以及买家帮助中心。
 
+## 商品 CLI 和 AI Skill
+
+从仓库根目录安装本地 Skill，或在 Skill 进入远端默认分支后从 GitHub 拉取。
+
+```sh
+npx skills add . --skill wuliuqi
+npx skills add BINGWU2003/wuliuqi --skill wuliuqi
+```
+
+两种方式任选其一。Skill 可用于 Codex、Gemini CLI 等支持 Agent Skills 的客户端。它调用独立的 `wlq` 命令，安装说明和示例见 [CLI 使用指南](packages/cli/README.md) 和 [Skill 入口](skills/wuliuqi/SKILL.md)。
+
 ## 应用
 
 - `apps/shop`：买家访问的 CODM 账号商城前台。

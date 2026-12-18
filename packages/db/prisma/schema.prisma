@@ -8,6 +8,11 @@ datasource db {
 }
 
 model CodmAccount {
+  deletedAt DateTime? @map("deleted_at")
+  archivedEmail String? @map("archived_email") @db.VarChar(255)
+  publishShopIds String[] @default([]) @map("publish_shop_ids")
+  publication XianyuPublication?
+  xianyuMappings XianyuProductMapping[]
   id           BigInt    @id @default(autoincrement())
   serialNumber String    @unique @map("serial_number") @db.VarChar(50)
   images       Json?
@@ -27,6 +32,7 @@ model CodmAccount {
   @@index([status, updatedAt(sort: Desc)], map: "codm_accounts_status_updated_at_idx")
   @@index([email], map: "codm_accounts_email_idx")
   @@map("codm_accounts")
+  @@index([deletedAt, id])
 }
 
 model CodmEmail {
@@ -95,6 +101,7 @@ model GameAttributeDefinition {
 }
 
 model User {
+  devices ApiDevice[]
   id        Int      @id @default(autoincrement())
   name      String   @db.VarChar(100)
   email     String   @unique @db.VarChar(100)
@@ -103,4 +110,164 @@ model User {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
 
   @@map("users")
+}
+
+model XianyuShop {
+  id        String @id
+  username  String
+  name      String
+  valid     Boolean
+  updatedAt DateTime @updatedAt @map("updated_at")
+  listings  XianyuProductMapping[]
+
+  @@map("xianyu_shops")
+}
+
+model XianyuProductMapping {
+  productId String @map("product_id")
+  shopId    String @map("shop_id")
+  itemId    String @unique @map("item_id")
+  accountId BigInt? @map("account_id")
+  state     String
+  remote    Json
+  snapshot  Json?
+  remoteTime BigInt @map("remote_time")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  account   CodmAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  shop      XianyuShop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@id([productId, shopId])
+  @@unique([accountId, shopId])
+  @@index([state, updatedAt])
+  @@map("xianyu_product_mappings")
+}
+
+model XianyuPublication {
+  operationId String @default(uuid()) @map("operation_id")
+  syncContent Boolean @default(false) @map("sync_content")
+  accountId BigInt @id @map("account_id")
+  account CodmAccount @relation(fields:[accountId], references:[id], onDelete: Restrict)
+  productId String? @unique @map("product_id")
+  target Int
+  state String
+  version Int @default(1)
+  message String?
+  remoteTime BigInt? @map("remote_time")
+  usernames String[] @default([])
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([state, updatedAt])
+  @@map("xianyu_publications")
+}
+
+model XianyuSync {
+  id Int @id @default(1)
+  enabled Boolean @default(false)
+  push Boolean @default(true)
+  incremental Boolean @default(true)
+  full Boolean @default(true)
+  ai Boolean @default(true)
+  minutes Int @default(5)
+  retries Int @default(5)
+  cursor Int @default(0)
+  fullDay String @default("")
+  lease String?
+  until DateTime @default(now())
+  @@map("xianyu_sync")
+}
+
+model XianyuTask {
+  id String @id @default(uuid())
+  source String
+  productId String? @map("product_id")
+  start Int?
+  end Int?
+  page Int @default(1)
+  state String @default("queued")
+  attempts Int @default(0)
+  due DateTime @default(now())
+  message String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([state,due])
+  @@index([updatedAt])
+  @@map("xianyu_tasks")
+}
+
+model XianyuConflict {
+  productId String @id @map("product_id")
+  version String
+  fields String[]
+  baseline Json
+  local Json
+  remote Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@map("xianyu_conflicts")
+}
+
+model XianyuQuota {
+  key String @id
+  count BigInt
+  @@map("xianyu_quota")
+}
+
+model ApiDevice {
+  id String @id @default(uuid())
+  name String
+  userId Int? @map("user_id")
+  user User? @relation(fields:[userId],references:[id],onDelete:Cascade)
+  kind String
+  codeHash String? @unique @map("code_hash")
+  userCodeHash String? @unique @map("user_code_hash")
+  redirect String?
+  challenge String?
+  expiresAt DateTime @map("expires_at")
+  nextPoll DateTime? @map("next_poll")
+  privateRead Boolean @default(false) @map("private_read")
+  accessHash String? @unique @map("access_hash")
+  refreshHash String? @unique @map("refresh_hash")
+  accessUntil DateTime? @map("access_until")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  approvals ApiApproval[]
+  @@index([userId,expiresAt])
+  @@map("api_devices")
+}
+
+model ApiApproval {
+  id String @id @default(uuid())
+  deviceId String @map("device_id")
+  device ApiDevice @relation(fields:[deviceId],references:[id],onDelete:Cascade)
+  changes Json
+  state String @default("pending")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([deviceId,state])
+  @@map("api_approvals")
+}
+
+model ApiAudit {
+  source String @default("api")
+  id String @id @default(uuid())
+  actor Int?
+  deviceId String? @map("device_id")
+  action String
+  result String
+  productId Int? @map("product_id")
+  detail Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([createdAt])
+  @@map("api_audits")
+  @@index([productId,createdAt])
+}
+
+model XianyuAlert {
+  key String @id
+  productId String? @map("product_id")
+  accountId BigInt? @map("account_id")
+  message String
+  acknowledgedBy Int? @map("acknowledged_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  @@index([acknowledgedBy,updatedAt])
+  @@map("xianyu_alerts")
 }

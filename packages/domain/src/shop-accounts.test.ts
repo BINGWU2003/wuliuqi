@@ -313,10 +313,10 @@ describe("商城账号", () => {
     });
 
     expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({
-      where: { status: 1 },
+      where: { deletedAt: null, status: 1 },
     });
     expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: { status: 1 },
+      where: { deletedAt: null, status: 1 },
       orderBy: { updatedAt: "desc" },
       skip: 0,
       take: 12,
@@ -359,6 +359,7 @@ describe("商城账号", () => {
     });
 
     const where = {
+      deletedAt: null,
       status: 1,
       AND: [
         {

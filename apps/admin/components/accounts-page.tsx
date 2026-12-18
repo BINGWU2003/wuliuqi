@@ -58,6 +58,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { channelLabel } from "@/lib/channel-label";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CellTooltip } from "@/components/cell-tooltip";
 import { AccountStatusBadge } from "@/components/status-badge";
@@ -539,7 +540,7 @@ export function AccountsPage() {
     setError("");
 
     try {
-      await updateAccountStatus(
+      const updated = await updateAccountStatus(
         account.id,
         account.status === ACCOUNT_STATUS.listed
           ? ACCOUNT_STATUS.unlisted
@@ -547,9 +548,17 @@ export function AccountsPage() {
         account.gameKey,
       );
       await reloadCurrentView();
-      toast.success(
-        account.status === ACCOUNT_STATUS.listed ? "账号已下架" : "账号已上架",
-      );
+      if (
+        updated.xianyuSync &&
+        !["cancelled", "confirmed"].includes(updated.xianyuSync)
+      )
+        toast.warning("闲鱼尚未确认，商城已下架，请查看闲鱼管理中的发布记录");
+      else
+        toast.success(
+          account.status === ACCOUNT_STATUS.listed
+            ? "账号已下架"
+            : "账号已上架",
+        );
     } catch (toggleError) {
       const message = errorMessage(toggleError, "更新失败");
       setError(message);
@@ -584,11 +593,20 @@ export function AccountsPage() {
     setError("");
 
     try {
-      await sellAccount(sellTarget.id, soldPrice, sellTarget.gameKey);
+      const sold = await sellAccount(
+        sellTarget.id,
+        soldPrice,
+        sellTarget.gameKey,
+      );
       await reloadCurrentView();
       setSellTarget(null);
       setSoldPriceValue("");
-      toast.success("账号已出售，邮箱已解绑");
+      if (
+        sold.xianyuSync &&
+        !["confirmed", "cancelled"].includes(sold.xianyuSync)
+      )
+        toast.warning("账号已出售，闲鱼下架尚未确认，请查看发布记录");
+      else toast.success("账号已出售，邮箱已解绑");
     } catch (sellError) {
       const message = errorMessage(sellError, "出售失败");
       setError(message);
@@ -607,10 +625,12 @@ export function AccountsPage() {
     setError("");
 
     try {
-      await deleteAccount(deleteTarget.id, deleteTarget.gameKey);
+      const result = await deleteAccount(deleteTarget.id, deleteTarget.gameKey);
       await reloadCurrentView();
       setDeleteTarget(null);
-      toast.success("账号已删除");
+      if (result.needsCheck)
+        toast.warning("已移入回收站，闲鱼下架尚未确认，请核对发布记录和店铺");
+      else toast.success("账号已移入回收站");
     } catch (deleteError) {
       const message = errorMessage(deleteError, "删除失败");
       setError(message);
@@ -847,7 +867,10 @@ export function AccountsPage() {
       title: "状态",
       width: 96,
       render: (_value, account) => (
-        <AccountStatusBadge status={account.status} />
+        <div className="space-y-1">
+          <AccountStatusBadge status={account.status} />
+          <ChannelHistory account={account} />
+        </div>
       ),
     },
     {
@@ -963,12 +986,17 @@ export function AccountsPage() {
             共 {total} 个账号，当前显示 {accounts.length} 个
           </p>
         </div>
-        <Button asChild className="w-full sm:w-auto">
-          <Link href="/accounts/codm/new">
-            <Plus size={16} />
-            新建账号
-          </Link>
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/accounts/recycle">回收站</Link>
+          </Button>
+          <Button asChild className="flex-1 sm:w-auto">
+            <Link href="/accounts/codm/new">
+              <Plus size={16} />
+              新建账号
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className="rounded-md border border-border bg-card p-3 shadow-xs">
@@ -1133,6 +1161,7 @@ export function AccountsPage() {
                   <span className="mr-2">更新</span>
                   {formatDate(account.updatedAt)}
                 </div>
+                <ChannelHistory account={account} />
                 <AccountStatusBadge status={account.status} />
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1366,9 +1395,10 @@ export function AccountsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除账号</AlertDialogTitle>
+            <AlertDialogTitle>移入回收站</AlertDialogTitle>
             <AlertDialogDescription>
-              确认删除账号 {deleteTarget?.serialNumber}？删除后无法恢复。
+              确认将账号 {deleteTarget?.serialNumber}{" "}
+              移入回收站？商城将停止销售并释放邮箱。已关联的闲鱼商品需确认下架，恢复后不会自动上架。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1384,7 +1414,7 @@ export function AccountsPage() {
               }}
             >
               {deletingId !== null ? <Spinner /> : null}
-              {deletingId !== null ? "删除中..." : "删除账号"}
+              {deletingId !== null ? "处理中..." : "移入回收站"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1616,4 +1646,22 @@ function getPaginationItems(page: number, totalPages: number) {
     "ellipsis",
     totalPages,
   ] as const;
+}
+
+function ChannelHistory({ account }: { account: AdminAccount }) {
+  const warn = ["failed", "unknown", "conflict"].includes(
+    account.xianyuSync ?? "",
+  );
+  return (
+    <Link
+      title="查看闲鱼关联和商品历史"
+      className={
+        "block text-xs underline underline-offset-2 " +
+        (warn ? "text-destructive" : "text-muted-foreground")
+      }
+      href={"/xianyu/operations?accountId=" + account.id}
+    >
+      闲鱼 · {channelLabel(account.xianyuSync)}
+    </Link>
+  );
 }

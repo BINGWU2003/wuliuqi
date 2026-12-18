@@ -21,6 +21,7 @@ import type {
 } from "@wuliuqi/types";
 
 export type AccountRecord = {
+  publishShopIds?: string[];
   id: bigint;
   serialNumber: string;
   images: Prisma.JsonValue | null;

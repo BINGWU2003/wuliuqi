@@ -1,0 +1,36 @@
+{
+  "name": "@wuliuqi/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "build": "rolldown src/main.ts --platform node --format esm --file dist/wlq.js",
+    "prepack": "pnpm run build"
+  },
+  "devDependencies": {
+    "@wuliuqi/eslint-config": "workspace:*",
+    "@wuliuqi/typescript-config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "@wuliuqi/api-client": "workspace:*",
+    "rolldown": "1.1.4"
+  },
+  "description": "五六七商品管理命令行工具",
+  "bin": {
+    "wlq": "dist/wlq.js",
+    "wuliuqi": "dist/wlq.js"
+  },
+  "files": [
+    "dist/wlq.js"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

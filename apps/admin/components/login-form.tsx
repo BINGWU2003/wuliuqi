@@ -34,7 +34,15 @@ export function LoginForm() {
 
     try {
       await login(email, password);
-      router.replace(searchParams.get("redirect") || "/accounts");
+      const target = new URL(
+        searchParams.get("redirect") || "/accounts",
+        location.origin,
+      );
+      router.replace(
+        target.origin === location.origin && !target.pathname.startsWith("//")
+          ? target.pathname + target.search
+          : "/accounts",
+      );
       router.refresh();
     } catch (submitError) {
       toast.error(errorMessage(submitError, "登录失败"));

@@ -7,6 +7,8 @@ import { ThemeToggle } from "@wuliuqi/ui/components/theme-toggle";
 import { cn } from "@wuliuqi/ui/lib/utils";
 import {
   LogOut,
+  Store,
+  KeyRound,
   Mail,
   PackageSearch,
   Settings,
@@ -15,7 +17,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { requestJson } from "@/lib/client-api";
 import { logout } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 
@@ -27,6 +30,8 @@ type NavItem = {
 
 const navItems = [
   { href: "/accounts", label: "账号", icon: PackageSearch },
+  { href: "/xianyu", label: "闲鱼", icon: Store },
+  { href: "/platform", label: "开放平台", icon: KeyRound },
   { href: "/attribute-definitions", label: "属性", icon: SlidersHorizontal },
   { href: "/emails", label: "邮箱", icon: Mail },
   { href: "/system", label: "系统", icon: Settings },
@@ -36,6 +41,26 @@ export function AdminFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [alertCount, setAlertCount] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    const check = () => {
+      if (!document.hidden)
+        void requestJson<{ count: number }>("/api/xianyu/operations?alerts=1", {
+          signal: c.signal,
+        })
+          .then((r) => setAlertCount(r.count))
+          .catch(() => undefined);
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    return () => {
+      c.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [pathname]);
   const activeNavItem =
     navItems.find((item) => isNavActive(pathname, item.href)) ?? navItems[0];
 
@@ -82,7 +107,9 @@ export function AdminFrame({ children }: { children: ReactNode }) {
                   key={item.href}
                   href={item.href}
                 >
-                  {item.label}
+                  {item.href === "/xianyu" && alertCount
+                    ? "闲鱼 (" + alertCount + ")"
+                    : item.label}
                 </TopNavLink>
               );
             })}
@@ -108,7 +135,7 @@ export function AdminFrame({ children }: { children: ReactNode }) {
       </main>
       <nav
         aria-label="底部管理导航"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] backdrop-blur sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid h-[calc(4rem+env(safe-area-inset-bottom))] grid-cols-6 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(0,0,0,0.08)] backdrop-blur sm:hidden"
       >
         {navItems.map((item) => (
           <BottomTabLink
@@ -117,7 +144,9 @@ export function AdminFrame({ children }: { children: ReactNode }) {
             key={item.href}
             href={item.href}
           >
-            {item.label}
+            {item.href === "/xianyu" && alertCount
+              ? "闲鱼 (" + alertCount + ")"
+              : item.label}
           </BottomTabLink>
         ))}
       </nav>

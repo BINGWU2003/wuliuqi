@@ -1,3 +1,5 @@
+import { adminWrite } from "@wuliuqi/domain";
+import { finishAdminWrite } from "@/lib/xianyu";
 import { sellAdminAccount } from "@wuliuqi/domain";
 import { adminAccountSellSchema } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
@@ -11,7 +13,7 @@ export async function POST(
   segmentData: { params: Params },
 ) {
   try {
-    await requireAdminSession();
+    const { id: actor } = await requireAdminSession();
     const { id: rawId } = await segmentData.params;
     const id = parseId(rawId);
 
@@ -20,13 +22,16 @@ export async function POST(
     }
 
     const input = adminAccountSellSchema.parse(await request.json());
-    const account = await sellAdminAccount(
-      id,
-      input,
-      request.nextUrl.searchParams.get("game_key") ?? undefined,
+    const account = await adminWrite(actor, "确认售出", id, (tx) =>
+      sellAdminAccount(
+        id,
+        input,
+        request.nextUrl.searchParams.get("game_key") ?? undefined,
+        tx,
+      ),
     );
 
-    return ok(account);
+    return ok(await finishAdminWrite(account));
   } catch (error) {
     return handleError(error, "出售账号失败");
   }

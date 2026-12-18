@@ -27,6 +27,7 @@ import { compressImageFile } from "@wuliuqi/utils/browser/image-compress";
 import COS from "cos-js-sdk-v5";
 
 type AccountPayload = {
+  publishShopIds?: string[];
   gameKey?: GameKey;
   serialNumber?: string;
   images: string[];
@@ -74,7 +75,7 @@ async function readApi<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-async function requestJson<T>(
+export async function requestJson<T>(
   url: string,
   init: RequestInit & { body?: BodyInit | null } = {},
 ): Promise<T> {
@@ -193,9 +194,12 @@ export async function deleteAccount(
 ) {
   const params = paramsFrom({ game_key: gameKey });
 
-  return requestJson<{ deleted: boolean }>(`/api/accounts/${id}?${params}`, {
-    method: "DELETE",
-  });
+  return requestJson<{ deleted: boolean; needsCheck: boolean }>(
+    `/api/accounts/${id}?${params}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export async function fetchAttributeDefinitions(gameKey = DEFAULT_GAME_KEY) {

@@ -279,7 +279,7 @@ export async function listShopAccounts(
   const accountsDelegate = accountDelegate(prisma, gameKey);
   const page = query.page;
   const limit = query.limit;
-  const where: Prisma.CodmAccountWhereInput = {};
+  const where: Prisma.CodmAccountWhereInput = { deletedAt: null };
 
   if (query.status !== undefined) {
     where.status = query.status;
@@ -354,7 +354,7 @@ export async function getShopAccountById(
   const gameKey = normalizeGameKey(gameKeyInput);
   const [account, attributeDefinitions] = await Promise.all([
     accountDelegate(prisma, gameKey).findUnique({
-      where: { id },
+      where: { id, deletedAt: null },
     }),
     listAttributeDefinitions(gameKey),
   ]);
