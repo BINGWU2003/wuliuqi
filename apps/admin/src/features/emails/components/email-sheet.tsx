@@ -267,7 +267,7 @@ export function EmailSheet({
           )}
         </form>
 
-        <SheetFooter className='border-t px-6 py-4'>
+        <SheetFooter className='shrink-0 flex-col-reverse border-t bg-muted/50 px-6 py-4 sm:flex-row sm:justify-end'>
           <Button
             variant='outline'
             type='button'

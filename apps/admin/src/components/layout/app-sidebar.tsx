@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -63,9 +64,15 @@ export default function AppSidebar() {
               render={<Link href='/dashboard/accounts' />}
               className='hover:bg-sidebar-accent/40'
             >
-              <div className='bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold'>
-                五
-              </div>
+              <Image
+                src='/icon.svg'
+                alt='五六七管理端'
+                width={32}
+                height={32}
+                priority
+                unoptimized
+                className='size-8 shrink-0 rounded-lg'
+              />
               <div className='grid flex-1 text-left text-sm leading-tight'>
                 <span className='truncate font-semibold'>五六七管理端</span>
                 <span className='text-muted-foreground truncate text-xs'>运营控制台</span>
