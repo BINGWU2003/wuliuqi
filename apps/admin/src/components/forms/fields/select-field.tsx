@@ -1,23 +1,34 @@
-'use client';
+"use client";
 
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import {
   Select,
   SelectContent,
   SelectGroup,
   SelectItem,
   SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
-import { useFieldContext, useFieldInvalid, type BaseFieldProps } from '@/lib/form-context';
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  useFieldContext,
+  useFieldInvalid,
+  type BaseFieldProps,
+} from "@/lib/form-context";
 
 export function SelectField({
   label,
   description,
   required,
-  placeholder = 'Select',
-  options
+  disabled,
+  placeholder = "请选择",
+  options,
 }: BaseFieldProps & {
+  disabled?: boolean;
   placeholder?: string;
   options: { value: string; label: string; disabled?: boolean }[];
 }) {
@@ -28,18 +39,20 @@ export function SelectField({
     <Field data-invalid={isInvalid}>
       <FieldLabel htmlFor={field.name}>
         {label}
-        {required && ' *'}
+        {required && " *"}
       </FieldLabel>
       {/* `items` lets the trigger show the label for a preset value before the popup has
           ever opened (Base UI only learns labels from mounted items otherwise) */}
       <Select
+        disabled={disabled}
         items={options}
         name={field.name}
         value={field.state.value}
-        onValueChange={(value) => field.handleChange(value ?? '')}
+        onValueChange={(value) => field.handleChange(value ?? "")}
       >
         <SelectTrigger
           id={field.name}
+          className="w-full"
           aria-invalid={isInvalid}
           aria-describedby={isInvalid ? `${field.name}-error` : undefined}
         >
@@ -48,7 +61,11 @@ export function SelectField({
         <SelectContent>
           <SelectGroup>
             {options.map((opt) => (
-              <SelectItem key={opt.value} value={opt.value} disabled={opt.disabled}>
+              <SelectItem
+                key={opt.value}
+                value={opt.value}
+                disabled={opt.disabled}
+              >
                 {opt.label}
               </SelectItem>
             ))}
@@ -56,7 +73,12 @@ export function SelectField({
         </SelectContent>
       </Select>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && <FieldError id={`${field.name}-error`} errors={field.state.meta.errors} />}
+      {isInvalid && (
+        <FieldError
+          id={`${field.name}-error`}
+          errors={field.state.meta.errors}
+        />
+      )}
     </Field>
   );
 }
