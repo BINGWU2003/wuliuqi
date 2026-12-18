@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@wuliuqi/db";
 import { plainDescription } from "@wuliuqi/xianyu";
 import {
@@ -38,17 +39,22 @@ function mergeFields(
   remote: Fields,
   decision?: Decision,
 ) {
+  if (decision) {
+    const sides = new Set(Object.values(decision.choices));
+    if (sides.size !== 1) stop("请选择统一的同步方向");
+    return {
+      merged: sides.has("local") ? local : remote,
+      fields: [] as string[],
+    };
+  }
   const merged = { ...remote },
     fields: string[] = [];
   for (const k of keys) {
     if (same(local[k], remote[k])) continue;
     if (base && same(local[k], base[k])) continue;
     if (!base || !same(remote[k], base[k])) {
-      if (!decision?.choices[k]) {
-        fields.push(k);
-        continue;
-      }
-      if (decision.choices[k] === "remote") continue;
+      fields.push(k);
+      continue;
     }
     Object.assign(merged, { [k]: local[k] });
   }
@@ -73,10 +79,20 @@ export async function reconcile(
       job.version,
     );
     if (result === "confirmed") return "发布已确认";
-    stop("等待发布结果，请核对发布记录");
+    stop("等待发布结果，请核对同步日志");
   }
-  if (job && ["creating", "running", "unknown"].includes(job.state))
-    stop("发布处理中或结果未知，请核对发布记录");
+  if (
+    job &&
+    [
+      "creating",
+      "running",
+      "unknown",
+      "delete_unknown",
+      "remote_deleted",
+      "delete_rejected",
+    ].includes(job.state)
+  )
+    stop("发布处理中或结果未知，请核对同步日志");
 
   const links = await prisma.xianyuProductMapping.findMany({
     where: { productId },
@@ -93,10 +109,32 @@ export async function reconcile(
         return publish(Number(job.accountId), sdk, job.version);
       stop("发布关联待核对");
     }
+    if (
+      first &&
+      first.state !== "ignored" &&
+      [-1, 33].includes(d.product_status)
+    ) {
+      await prisma.xianyuProductMapping.updateMany({
+        where: {
+          productId,
+          accountId: null,
+          state: "pending",
+          updatedAt: first.updatedAt,
+        },
+        data: {
+          state: "closed",
+          reviewDraft: Prisma.DbNull,
+          remoteTime: BigInt(d.update_time),
+        },
+      });
+      return "审核期间已售或已删除";
+    }
     if (!rows.length || !rows.some((r) => r.item_id && r.item_id !== "0"))
       return "暂无刊登";
+    if (first?.state === "ignored") return "已忽略";
+    if (!first && d.product_status !== 22) return "跳过非在售商品";
     const shops = await sdk.shops();
-    const staged = await stageListings(
+    await stageListings(
       rows.map((row) => {
         const matches = shops.filter((s) => s.user_name === row.user_name);
         const shop = matches[0];
@@ -121,18 +159,7 @@ export async function reconcile(
         };
       }),
     );
-    if (
-      staged.some(
-        (s) =>
-          s.state === "conflict" &&
-          s.serialNumber &&
-          !s.differences.includes("重复链接"),
-      )
-    )
-      return reconcile(productId, sdk);
-    if (staged.some((s) => s.state === "conflict"))
-      return "重复链接，请核对导入记录";
-    return "已核对导入记录";
+    return "已核对待审核商品";
   }
   const accountId = first?.accountId;
   if (
@@ -151,9 +178,17 @@ export async function reconcile(
     (a.publication?.productId && a.publication.productId !== productId)
   )
     stop("商品关联或发布版本已变化");
-  const sold = [23, 33].includes(d.product_status);
+  if (rows.length > 1) stop("发现多店商品，请先核对店铺");
+  const sold = d.product_status === 33;
+  const outOfStock = d.product_status === 23;
+  if (first.state === "sold_out" && d.product_status === 22 && a.status !== 3)
+    stop("售罄商品重新在售，请先核实是否成交");
   const terminal =
-    sold || d.product_status === -1 || a.deletedAt !== null || a.status === 3;
+    sold ||
+    outOfStock ||
+    d.product_status === -1 ||
+    a.deletedAt !== null ||
+    a.status === 3;
   const active = job && !["cancelled", "confirmed"].includes(job.state);
   const local: Fields = {
     title: a.title.trim(),
@@ -285,7 +320,7 @@ export async function reconcile(
         if (job && job.state !== "conflict")
           await tx.xianyuPublication.update({
             where,
-            data: { state: "conflict", message: "请在同步中心裁决" },
+            data: { state: "conflict", message: "请在同步日志中处理冲突" },
           });
         if (remote.status !== 22 && a.status === 1) {
           const stopped = await tx.codmAccount.update({
@@ -307,7 +342,7 @@ export async function reconcile(
       if (outbound && !publicationEnabled()) stop("写入未启用");
       if (status === 1 && a.status !== 1)
         await assertAccountEmailForWrite(tx, a.email, Number(accountId));
-      const nextStatus = outbound && status === 1 ? 2 : status;
+      const nextStatus = status;
       if (
         a.status !== nextStatus ||
         (!terminal && keys.some((k) => !same(local[k], merged[k])))
@@ -316,7 +351,7 @@ export async function reconcile(
           where: { id: accountId },
           data: {
             status: nextStatus,
-            ...(sold ? { email: null } : {}),
+            ...(sold ? { email: null, soldAt: a.soldAt ?? new Date() } : {}),
             ...(!terminal
               ? {
                   title: merged.title,
@@ -346,6 +381,37 @@ export async function reconcile(
           version,
         });
       await tx.xianyuConflict.deleteMany({ where });
+      if (d.product_status === -1) {
+        await tx.xianyuPublication.deleteMany({ where });
+        await tx.xianyuProductMapping.updateMany({
+          where,
+          data: { state: "ignored", accountId: null, remoteTime },
+        });
+        await tx.codmAccount.update({
+          where: { id: accountId },
+          data: { publishShopId: null, xianyuUrl: null },
+        });
+        await tx.xianyuAlert.create({
+          data: {
+            key: "deleted/" + productId,
+            accountId,
+            productId,
+            message: "闲鱼已删除，已解除关联",
+          },
+        });
+        return "闲鱼已删除，已解除关联";
+      }
+      if (outOfStock || (sold && a.soldPrice === null)) {
+        const key = "sale/" + accountId;
+        const message = outOfStock
+          ? "闲鱼售罄，请核实是否成交"
+          : "闲鱼已售，请补充成交信息";
+        await tx.xianyuAlert.upsert({
+          where: { key },
+          create: { key, accountId, productId, message },
+          update: { message },
+        });
+      }
       const baseline = terminal ? { ...local, status: 31 } : remote;
       await tx.xianyuProductMapping.updateMany({
         where,
@@ -353,7 +419,7 @@ export async function reconcile(
           remote,
           remoteTime,
           snapshot: baseline,
-          state: status === 1 ? "matched" : "offline",
+          state: outOfStock ? "sold_out" : status === 1 ? "matched" : "offline",
         },
       });
       const data = {
@@ -378,7 +444,13 @@ export async function reconcile(
         });
         if (outbound) return saved.version;
       }
-      return sold ? "已售，已停止销售" : terminal ? "已停止销售" : "已核对";
+      return outOfStock
+        ? "售罄待核实"
+        : sold
+          ? "已售，已停止销售"
+          : terminal
+            ? "已停止销售"
+            : "已核对";
     },
     { isolationLevel: "Serializable" },
   );
@@ -392,6 +464,6 @@ export async function reconcile(
 export async function publish(id: number, sdk: Gateway, version: number) {
   const result = await processPublication(id, "retry", sdk, version);
   if (result !== "confirmed" && result !== "cancelled")
-    stop("未确认，请核对发布记录");
+    stop("未确认，请核对同步日志");
   return "已同步至闲鱼";
 }

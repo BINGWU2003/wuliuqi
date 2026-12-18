@@ -3,31 +3,14 @@ import { after, type NextRequest } from "next/server";
 import {
   productHistory,
   restoreFields,
-  mappingReview,
-  changeMapping,
   processPublication,
-  runSync,
   unreadAlerts,
 } from "@wuliuqi/domain";
 import { requireAdminSession } from "@/lib/session";
 import { platformOrigin } from "@/lib/platform-origin";
 import { ok, fail, handleError } from "@/lib/api-response";
 export const maxDuration = 120;
-const productId = z.string().regex(/^[1-9]\d{0,18}$/);
-const base = { productId, version: z.string().regex(/^[a-f0-9]{64}$/) };
 const command = z.discriminatedUnion("action", [
-  z.strictObject({
-    ...base,
-    action: z.literal("bind"),
-    accountId: z.int().positive(),
-    accountVersion: z.iso.datetime(),
-  }),
-  z.strictObject({ ...base, action: z.literal("unbind") }),
-  z.strictObject({
-    ...base,
-    action: z.literal("align"),
-    source: z.union([productId, z.literal("local")]),
-  }),
   z.strictObject({
     action: z.literal("restore"),
     accountId: z.int().positive(),
@@ -40,17 +23,6 @@ export async function GET(request: NextRequest) {
     await requireAdminSession();
     const q = request.nextUrl.searchParams;
     if (q.has("alerts")) return ok({ count: await unreadAlerts() });
-    if (q.has("productId"))
-      return ok(
-        await mappingReview(
-          productId.parse(q.get("productId")),
-          z
-            .string()
-            .trim()
-            .max(100)
-            .parse(q.get("q") ?? ""),
-        ),
-      );
     return ok(
       await productHistory(
         z.coerce.number().int().positive().parse(q.get("accountId")),
@@ -80,18 +52,9 @@ export async function POST(request: NextRequest) {
       after(async () => {
         await processPublication(d.accountId);
       });
-      return ok({ message: "已恢复公开字段，请核对发布记录" });
+      return ok({ message: "已恢复公开字段，请核对同步日志" });
     }
-    const result = await changeMapping(actor, d);
-    if (result.publish)
-      after(async () => {
-        await processPublication(result.publish!);
-      });
-    else if (d.action === "bind")
-      after(async () => {
-        await runSync({ mapping: d.productId });
-      });
-    return ok(result);
+    return fail("BAD_REQUEST", "未知操作", 400);
   } catch (e) {
     if (
       ["P2034", "P2002", "P2025"].includes((e as { code?: string }).code ?? "")

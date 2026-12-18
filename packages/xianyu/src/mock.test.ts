@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  XianyuError,
+  createXianyuClient,
+  sign,
+  verifyNotification,
   configuredXianyuClient,
-  mockProfile,
-  mockEnabled,
-  simulateAppEdit,
   profileFromDetail,
 } from "./index";
 
+import { mockTransport, mockProfile } from "./mock";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -17,9 +19,35 @@ it("两家模拟店铺完整走 SDK，不调用网络或使用真实凭证", asy
     throw Error("不允许网络请求");
   });
   vi.stubGlobal("fetch", network);
-  vi.stubEnv("XIANYU_MOCK", "true");
-  vi.stubEnv("DATABASE_URL", "postgresql://localhost/wlq_mock");
-  const client = configuredXianyuClient();
+  vi.stubEnv("APP_KEY", "mock");
+  vi.stubEnv("APP_SECRET", "mock");
+  const send = mockTransport();
+  const client = createXianyuClient("mock", "mock", send);
+  async function simulateAppEdit(input: {
+    productId: string;
+    title?: string;
+    price?: number;
+    status?: number;
+  }) {
+    const response = await send("https://mock.invalid/simulate", {
+      body: JSON.stringify({ ...input, product_id: input.productId }),
+    });
+    const { code, data } = await response.json();
+    if (code !== 0) throw new XianyuError("本机模拟店铺中找不到商品", 404);
+    const body = JSON.stringify({
+      product_id: input.productId,
+      modify_time: data.update_time,
+    });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    return verifyNotification(
+      new URLSearchParams({
+        appid: "mock",
+        timestamp,
+        sign: sign("mock", "mock", timestamp, body),
+      }),
+      body,
+    );
+  }
   const shops = await client.shops();
   expect(shops).toHaveLength(2);
   const sample = await client.detail("10001");
@@ -39,7 +67,7 @@ it("两家模拟店铺完整走 SDK，不调用网络或使用真实凭证", asy
   const names = shops.map((s) => s.user_name);
   expect((await client.detail(id)).product_status).toBe(21);
   await client.publish(id, names);
-  const otherRequest = configuredXianyuClient();
+  const otherRequest = createXianyuClient("mock", "mock", send);
   expect(
     (await otherRequest.detail(id)).publish_shop?.map((s) => s.item_id),
   ).toEqual([id + "1", id + "2"]);
@@ -79,18 +107,7 @@ it("两家模拟店铺完整走 SDK，不调用网络或使用真实凭证", asy
   expect(network).not.toHaveBeenCalled();
 });
 
-it("模拟配置错误时禁止回退到在线接口", () => {
-  vi.stubEnv("XIANYU_MOCK", "true");
-  for (const url of [
-    "postgresql://example.org/wlq_mock",
-    "postgresql://localhost/business",
-  ]) {
-    vi.stubEnv("DATABASE_URL", url);
-    expect(() => configuredXianyuClient()).toThrow("模拟模式");
-  }
-  vi.stubEnv("DATABASE_URL", "postgresql://localhost/wlq_mock");
-  vi.stubEnv("XIANYU_MOCK", undefined);
-  expect(mockEnabled()).toBe(true);
-  vi.stubEnv("NODE_ENV", "production");
-  expect(() => configuredXianyuClient()).toThrow("模拟模式");
+it("测试库不访问真实接口", () => {
+  vi.stubEnv("DATABASE_URL", "postgres://localhost/db_mock");
+  expect(() => configuredXianyuClient()).toThrow("测试库");
 });

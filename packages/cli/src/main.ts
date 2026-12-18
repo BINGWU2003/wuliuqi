@@ -9,6 +9,13 @@ try {
   const result = await execute(args);
   if (!json && result && typeof result === "object" && "help" in result)
     console.log(result.help);
+  else if (
+    !json &&
+    result &&
+    typeof result === "object" &&
+    "loggedIn" in result
+  )
+    console.log("登录成功");
   else {
     if (!json && result && typeof result === "object" && "approval" in result)
       console.log("等待本人网页确认，尚未执行");

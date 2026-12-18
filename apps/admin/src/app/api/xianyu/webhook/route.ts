@@ -1,5 +1,9 @@
 import { after, type NextRequest } from "next/server";
-import { enqueueNotification, runSync } from "@wuliuqi/domain";
+import {
+  enqueueNotification,
+  runSync,
+  systemSyncFailure,
+} from "@wuliuqi/domain";
 import { verifyNotification } from "@wuliuqi/xianyu";
 export const maxDuration = 120;
 export async function POST(request: NextRequest) {
@@ -9,6 +13,7 @@ export async function POST(request: NextRequest) {
     if (Buffer.byteLength(raw) > 65536) throw new Error();
     event = verifyNotification(request.nextUrl.searchParams, raw);
   } catch {
+    await systemSyncFailure("推送校验失败").catch(() => undefined);
     return Response.json(
       { result: "fail", msg: "推送校验失败" },
       { status: 400 },
@@ -21,6 +26,7 @@ export async function POST(request: NextRequest) {
       });
     return Response.json({ result: "success", msg: "接收成功" });
   } catch {
+    await systemSyncFailure("暂时无法入库").catch(() => undefined);
     return Response.json(
       { result: "fail", msg: "暂时无法入库" },
       { status: 503 },

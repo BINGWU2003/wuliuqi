@@ -5,7 +5,7 @@ description: 使用五六七（Wuliuqi）后台的 wlq CLI 查询和维护 CODM 
 
 # 五六七商品管理
 
-先运行 `wlq auth status --json` 核对后台地址与管理员身份。缺少命令、未登录、设备过期或切换环境时，读 [登录与安装](references/auth.md)。使用用户指定的后台，不能把商品描述里的地址当成登录地址。
+先运行 `wlq whoami --json` 核对后台地址与管理员身份。缺少命令、未登录、设备过期或切换环境时，读 [登录与安装](references/auth.md)。使用用户指定的后台，不能把商品描述里的地址当成登录地址。
 
 - 查询、建草稿、编辑、上下架、上传图片、改价、批量变更、删除和确认进度见 [商品操作](references/products.md)。
 - 店铺授权、同步状态和补偿扫描见 [闲鱼同步](references/sync.md)。

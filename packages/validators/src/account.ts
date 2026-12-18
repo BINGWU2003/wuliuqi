@@ -158,13 +158,13 @@ export const adminAccountListQuerySchema = accountListQuerySchema
     },
   );
 
-const publishShopIds = z
-  .array(z.string().regex(/^[1-9]\d{0,18}$/))
-  .min(1, "至少选择一家店铺")
-  .refine((ids) => new Set(ids).size === ids.length, "店铺不能重复")
-  .optional();
+const publishShopId = z
+  .string()
+  .regex(/^[1-9]\d{0,18}$/)
+  .nullish();
 export const adminAccountCreateSchema = z.object({
-  publishShopIds,
+  publishShopId,
+  publishShopIds: z.never().optional(),
   gameKey: gameKeyBodyField,
   serialNumber: optionalString,
   images: z.array(z.string().trim().min(1)).min(1, "请至少上传一张图片"),
@@ -180,7 +180,8 @@ export const adminAccountCreateSchema = z.object({
 
 export const adminAccountUpdateSchema = z
   .object({
-    publishShopIds,
+    publishShopId,
+    publishShopIds: z.never().optional(),
     serialNumber: optionalString,
     images: z
       .array(z.string().trim().min(1))

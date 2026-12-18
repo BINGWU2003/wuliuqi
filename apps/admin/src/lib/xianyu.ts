@@ -1,5 +1,6 @@
 import {
   DomainError,
+  listPublishTemplates,
   type RemoteListing,
   getAdminAccountById,
   processPublication,
@@ -28,14 +29,16 @@ export async function finishAdminWrite(account: AdminAccount) {
 
 export async function catalog(page: number) {
   const sdk = client();
-  const [shops, products] = await Promise.all([
+  const [shops, products, templates] = await Promise.all([
     sdk.shops(),
     sdk.products(page),
+    listPublishTemplates(),
   ]);
   return {
     shops: shops.map((s) => ({
       id: s.authorize_id,
       name: s.shop_name || s.user_name,
+      template: templates.find((t) => t.shopId === s.authorize_id)?.productId,
       valid: s.is_valid,
     })),
     ...products,

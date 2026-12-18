@@ -100,6 +100,10 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       });
       const account = () =>
         prisma.codmAccount.findUniqueOrThrow({ where: { id } });
+      await prisma.xianyuProductMapping.update({
+        where: { itemId: link.itemId },
+        data: { accountId: id, state: "matched", snapshot: link.remote! },
+      });
       await reconcile(productId, sdk);
       row.content = "<b>测试</b>";
       d.update_time++;
@@ -143,18 +147,31 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       d.product_status = 22;
       await reconcile(productId, sdk);
       expect((await account()).status).toBe(1);
+      d.product_status = 23;
+      await reconcile(productId, sdk);
+      expect(await account()).toMatchObject({
+        status: 2,
+        email: "test@example.com",
+        soldPrice: null,
+      });
       d.product_status = 33;
       await reconcile(productId, sdk);
       expect(await account()).toMatchObject({
         status: 3,
         email: null,
-        soldAt: null,
+        soldAt: expect.any(Date),
         soldPrice: null,
       });
       d.product_status = 22;
       await reconcile(productId, sdk);
       expect(d.product_status).toBe(31);
       expect((await account()).status).toBe(3);
+      const { sellAdminAccount } = await import("./admin");
+      await sellAdminAccount(Number(id), { soldPrice: 88 });
+      expect(Number((await account()).soldPrice)).toBe(88);
+      await expect(
+        sellAdminAccount(Number(id), { soldPrice: 99 }),
+      ).rejects.toThrow("不能重复出售");
       await enqueueNotification({ ...push, id: "bad" });
       await runSync(
         { pushOnly: true },

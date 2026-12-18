@@ -474,9 +474,12 @@ describe("后台账号", () => {
   });
 
   it("统计账号状态、金额和运营列表", async () => {
-    prismaMock.codmAccount.aggregate.mockResolvedValue({
+    prismaMock.codmAccount.aggregate.mockResolvedValueOnce({
       _count: { _all: 6 },
       _sum: { price: 2850, costPrice: 1510, soldPrice: 1180 },
+    });
+    prismaMock.codmAccount.aggregate.mockResolvedValueOnce({
+      _sum: { costPrice: 0 },
     });
     prismaMock.codmAccount.groupBy.mockResolvedValue([
       {
@@ -619,9 +622,12 @@ describe("后台账号", () => {
   });
 
   it("统计账号为空时返回零值和空列表", async () => {
-    prismaMock.codmAccount.aggregate.mockResolvedValue({
+    prismaMock.codmAccount.aggregate.mockResolvedValueOnce({
       _count: { _all: 0 },
       _sum: { price: null, costPrice: null, soldPrice: null },
+    });
+    prismaMock.codmAccount.aggregate.mockResolvedValueOnce({
+      _sum: { costPrice: 0 },
     });
     prismaMock.codmAccount.groupBy.mockResolvedValue([]);
     prismaMock.codmAccount.findMany
@@ -1160,10 +1166,7 @@ describe("后台账号", () => {
 
   it("出售操作不可逆，已出售账号不能再次出售", async () => {
     prismaMock.codmAccount.findUnique.mockResolvedValue(
-      accountRecord({
-        email: null,
-        status: 3,
-      }),
+      accountRecord({ soldPrice: 88, email: null, status: 3 }),
     );
 
     await expect(sellAdminAccount(7, { soldPrice: 88 })).rejects.toMatchObject({

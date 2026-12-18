@@ -4,16 +4,10 @@ import { generateJson } from "./ai-model";
 
 const send = vi.fn<typeof fetch>();
 const call = () =>
-  generateJson(
-    "system",
-    { text: "商品" },
-    z.object({ value: z.number() }),
-    () => ({ value: 42 }),
-  );
+  generateJson("system", { text: "商品" }, z.object({ value: z.number() }));
 beforeEach(() => {
   send.mockReset();
   vi.stubGlobal("fetch", send);
-  vi.stubEnv("XIANYU_MOCK", undefined);
   vi.stubEnv("DATABASE_URL", undefined);
   for (const name of ["AI_PROVIDER", "AI_MODEL", "AI_API_KEY", "AI_BASE_URL"])
     vi.stubEnv(name, undefined);
@@ -166,13 +160,4 @@ it("允许本机免密，错误不回显响应或凭证", async () => {
   ).toBe(false);
   expect(send).toHaveBeenCalledTimes(2);
   expect(JSON.stringify(send.mock.calls)).not.toContain("old-key");
-});
-it("本机模拟库无需模型配置，绝不请求外部服务", async () => {
-  vi.stubEnv("DATABASE_URL", "postgresql://localhost/wlq_mock");
-  vi.stubEnv("XIANYU_MOCK", "true");
-  vi.stubEnv("AI_PROVIDER", "invalid");
-  expect(await call()).toEqual({ value: 42 });
-  vi.stubEnv("XIANYU_MOCK", undefined);
-  expect(await call()).toEqual({ value: 42 });
-  expect(send).not.toHaveBeenCalled();
 });

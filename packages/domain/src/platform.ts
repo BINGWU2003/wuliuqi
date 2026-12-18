@@ -2,6 +2,9 @@ import { randomBytes, createHash } from "node:crypto";
 import { prisma } from "@wuliuqi/db";
 import type { Prisma } from "@prisma/client";
 import {
+  defaultPermissions,
+  permissionList,
+  type Permission,
   authorizeInput,
   tokenInput,
   type Authorization,
@@ -14,7 +17,137 @@ const hash = (raw: string) =>
   createHash("sha256").update(raw).digest("base64url");
 const later = (seconds: number) => new Date(Date.now() + seconds * 1000);
 const devices = prisma.apiDevice;
-export type Caller = { actor: number; deviceId: string; privateRead: boolean };
+export type Caller = {
+  actor: number;
+  deviceId: string;
+  privateRead: boolean;
+  permissions: Permission[];
+};
+export function requirePermission(who: Caller, permission: Permission) {
+  if (!who.permissions.includes(permission))
+    throw new DomainError(
+      "FORBIDDEN",
+      "设备未获授权：" + permission + "，请运行 wlq login --configure",
+      403,
+    );
+}
+function grantFields(input: Permission[] | boolean) {
+  const permissions = permissionList.parse(
+    typeof input === "boolean"
+      ? [...defaultPermissions, ...(input ? ["email", "cost"] : [])]
+      : input,
+  );
+  return {
+    permissions,
+    privateRead: permissions.includes("email") && permissions.includes("cost"),
+  };
+}
+export async function editPermissions(
+  actor: number,
+  id: string,
+  permissions: Permission[],
+) {
+  await prisma.$transaction(async (tx) => {
+    const result = await tx.apiDevice.updateMany({
+      where: {
+        id,
+        userId: actor,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        accessHash: { not: null },
+      },
+      data: { ...grantFields(permissions), loginHash: null, loginUntil: null },
+    });
+    if (!result.count) invalid();
+    await tx.apiApproval.updateMany({
+      where: { deviceId: id, state: "pending" },
+      data: { state: "revoked" },
+    });
+    await audit({ actor, deviceId: id }, "编辑权限", "成功", tx, undefined, {
+      permissions,
+    });
+  });
+}
+
+// Only a bearer-authenticated CLI can register a pending browser return.
+// Hash the entire validated request, including state, mode and loopback port.
+function binding(request: Authorization) {
+  return hash(JSON.stringify(authorizeInput.parse(request)));
+}
+export async function prepareLogin(who: Caller, request: Authorization) {
+  const result = await devices.updateMany({
+    where: {
+      id: who.deviceId,
+      userId: who.actor,
+      kind: "browser",
+      name: request.device_name,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      accessHash: { not: null },
+    },
+    data: { loginHash: binding(request), loginUntil: later(300) },
+  });
+  return { prepared: !!result.count };
+}
+export async function pendingLogin(actor: number, request: Authorization) {
+  return devices.findFirst({
+    where: {
+      userId: actor,
+      kind: "browser",
+      loginHash: binding(request),
+      loginUntil: { gt: new Date() },
+      accessHash: { not: null },
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+    select: { id: true, permissions: true },
+  });
+}
+export async function resumeLogin(
+  actor: number,
+  request: Authorization,
+  id: string,
+  permissions?: Permission[],
+) {
+  if (Boolean(request.mode) !== Boolean(permissions)) invalid();
+  await prisma.$transaction(async (tx) => {
+    const result = await tx.apiDevice.updateMany({
+      where: {
+        id,
+        userId: actor,
+        kind: "browser",
+        loginHash: binding(request),
+        loginUntil: { gt: new Date() },
+        accessHash: { not: null },
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      data: {
+        loginHash: null,
+        loginUntil: null,
+        ...(permissions ? grantFields(permissions) : {}),
+      },
+    });
+    if (!result.count) invalid();
+    if (permissions)
+      await tx.apiApproval.updateMany({
+        where: { deviceId: id, state: "pending" },
+        data: { state: "revoked" },
+      });
+    await audit(
+      { actor, deviceId: id },
+      permissions ? "重新配置权限" : "复用登录",
+      "成功",
+      tx,
+      undefined,
+      permissions ? { permissions } : undefined,
+    );
+  });
+  const url = new URL(request.redirect_uri);
+  url.searchParams.set("state", request.state);
+  url.searchParams.set("resumed", id);
+  return url.href;
+}
 type AuditClient = Pick<Prisma.TransactionClient, "apiAudit">;
 export async function audit(
   who: { actor: number; deviceId?: string },
@@ -42,7 +175,7 @@ export async function authorizeBrowser(
   actor: number,
   raw: Authorization,
   allow: boolean,
-  privateRead: boolean,
+  selection: Permission[] | boolean,
 ) {
   const request = authorizeInput.parse(raw);
   const url = new URL(request.redirect_uri);
@@ -61,16 +194,11 @@ export async function authorizeBrowser(
           codeHash: hash(code),
           challenge: request.code_challenge,
           redirect: request.redirect_uri,
-          privateRead,
+          ...grantFields(selection),
           expiresAt: later(120),
         },
       });
-      await audit(
-        { actor, deviceId: d.id },
-        "授权码",
-        privateRead ? "允许含敏感读取" : "允许",
-        tx,
-      );
+      await audit({ actor, deviceId: d.id }, "授权码", "允许", tx);
     });
     url.searchParams.set("code", code);
   }
@@ -113,7 +241,7 @@ export async function reviewDevice(
   actor: number,
   code: string,
   allow?: boolean,
-  privateRead = false,
+  selection: Permission[] | boolean = false,
 ) {
   const userCodeHash = hash(code.trim().toUpperCase());
   const where = {
@@ -131,7 +259,7 @@ export async function reviewDevice(
         data: {
           userId: actor,
           userCodeHash: null,
-          privateRead,
+          ...grantFields(selection),
           revokedAt: allow ? null : new Date(),
         },
       });
@@ -139,7 +267,7 @@ export async function reviewDevice(
       await audit(
         { actor, deviceId: d.id },
         "设备码",
-        allow ? (privateRead ? "允许含敏感读取" : "允许") : "拒绝",
+        allow ? "允许" : "拒绝",
         tx,
       );
     });
@@ -237,7 +365,12 @@ export async function bearer(header: string | null): Promise<Caller> {
     }));
   if (!d || !d.userId)
     throw new DomainError("invalid_token", "请刷新令牌或重新登录", 401);
-  return { actor: d.userId, deviceId: d.id, privateRead: d.privateRead };
+  return {
+    actor: d.userId,
+    deviceId: d.id,
+    privateRead: d.privateRead,
+    permissions: permissionList.parse(d.permissions),
+  };
 }
 export async function revokeDevice(actor: number, deviceId: string) {
   await prisma.$transaction(async (tx) => {
@@ -265,11 +398,17 @@ export async function platformOverview(actor: number) {
       orderBy: { id: "asc" },
     }),
     devices.findMany({
-      where: { userId: actor, revokedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        userId: actor,
+        revokedAt: null,
+        accessHash: { not: null },
+        expiresAt: { gt: new Date() },
+      },
       select: {
         id: true,
         name: true,
         kind: true,
+        permissions: true,
         privateRead: true,
         expiresAt: true,
         createdAt: true,
@@ -292,7 +431,16 @@ export async function platformOverview(actor: number) {
     }),
     prisma.apiAudit.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
   ]);
-  return { actor, members, authorized, approvals, logs };
+  return {
+    actor,
+    members,
+    authorized: authorized.map((d) => ({
+      ...d,
+      permissions: permissionList.parse(d.permissions),
+    })),
+    approvals,
+    logs,
+  };
 }
 export async function manageMember(
   actor: number,

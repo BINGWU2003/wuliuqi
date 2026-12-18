@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { mockEnabled } from "@wuliuqi/xianyu";
 import { XianyuView } from "@/features/xianyu/components/xianyu-view";
 
 export const metadata: Metadata = {
@@ -12,13 +11,10 @@ export default async function XianyuPage({
   searchParams: Promise<{ view?: string }>;
 }) {
   const { view } = await searchParams;
-  const mock = mockEnabled();
   return (
     <XianyuView
-      mock={mock}
-      initialView={
-        view === "publications" || view === "local" ? view : "catalog"
-      }
+      key={view ?? "local"}
+      initialView={view === "catalog" ? view : "local"}
     />
   );
 }

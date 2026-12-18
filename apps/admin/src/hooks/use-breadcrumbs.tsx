@@ -19,25 +19,21 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
     { title: "账号管理", link: "/dashboard/accounts" },
     { title: "全部账号", link: "/dashboard/accounts" },
   ],
-  "/dashboard/accounts/recycle": [
-    { title: "工作台", link: "/dashboard/accounts" },
-    { title: "账号管理", link: "/dashboard/accounts" },
-    { title: "回收站", link: "/dashboard/accounts/recycle" },
-  ],
+
   "/dashboard/xianyu": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu" },
-    { title: "商品管理", link: "/dashboard/xianyu" },
+    { title: "待审核商品", link: "/dashboard/xianyu" },
   ],
   "/dashboard/xianyu/sync": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu" },
-    { title: "同步状态", link: "/dashboard/xianyu/sync" },
+    { title: "同步日志", link: "/dashboard/xianyu/sync" },
   ],
   "/dashboard/xianyu/operations": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu" },
-    { title: "操作与映射", link: "/dashboard/xianyu/operations" },
+    { title: "商品历史", link: "/dashboard/xianyu/operations" },
   ],
   "/dashboard/emails": [
     { title: "工作台", link: "/dashboard/accounts" },

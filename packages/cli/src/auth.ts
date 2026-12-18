@@ -47,7 +47,15 @@ export async function browserLogin(
   origin: string,
   device_name: string,
   show: (url: string) => void,
-  timeout = 120000,
+  timeout = 300000,
+  options: {
+    mode?: "configure" | "private";
+    prepare?: (
+      request: Parameters<ReturnType<typeof createClient>["prepare"]>[0],
+    ) => Promise<void>;
+    resume?: (id: string) => Promise<Pick<Tokens, "private_read">>;
+    save?: (tokens: Tokens) => Promise<void>;
+  } = {},
 ) {
   const sdk = createClient(origin);
   const state = random(),
@@ -57,63 +65,94 @@ export async function browserLogin(
     .digest("base64url");
   const server = createServer();
   let timer: NodeJS.Timeout | undefined;
+  let reply: import("node:http").ServerResponse | undefined;
   try {
-    const grant = await new Promise<{ code: string; redirect_uri: string }>(
-      (resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new CliError("TIMEOUT", "登录超时，请重新登录", 3)),
-          timeout,
-        );
-        server.once("error", reject);
-        server.listen(0, "127.0.0.1", () => {
-          const addr = server.address();
-          if (!addr || typeof addr === "string") return reject(Error());
-          const host = "127.0.0.1:" + addr.port;
-          const redirect_uri = "http://" + host + "/callback";
-          server.on("request", (req, res) => {
-            res.setHeader("Content-Type", "text/plain; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.setHeader("Referrer-Policy", "no-referrer");
-            const u = URL.parse(req.url ?? "", redirect_uri);
-            if (
-              req.method !== "GET" ||
-              req.headers.host !== host ||
-              u?.pathname !== "/callback" ||
-              u.searchParams.get("state") !== state
-            ) {
-              res.writeHead(400).end("无效的登录回调");
-              return;
-            }
-            const code = u.searchParams.get("code");
-            if (!code || u.searchParams.has("error")) {
-              res.end("已取消登录");
-              reject(new CliError("ACCESS_DENIED", "已拒绝登录", 3));
-              return;
-            }
-            res.end("已收到授权，请返回终端查看登录结果。");
-            resolve({ code, redirect_uri });
-          });
-          show(
-            sdk.authorizeUrl({
-              redirect_uri,
-              device_name,
-              state,
-              code_challenge,
-            }),
-          );
+    const grant = await new Promise<{
+      code: string;
+      redirect_uri: string;
+      resumed: string | null;
+    }>((resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new CliError("TIMEOUT", "登录超时，请重新登录", 3)),
+        timeout,
+      );
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => {
+        const addr = server.address();
+        if (!addr || typeof addr === "string") return reject(Error());
+        const host = "127.0.0.1:" + addr.port;
+        const redirect_uri = "http://" + host + "/callback";
+        server.on("request", (req, res) => {
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.setHeader("Referrer-Policy", "no-referrer");
+          const u = URL.parse(req.url ?? "", redirect_uri);
+          if (
+            req.method !== "GET" ||
+            req.headers.host !== host ||
+            u?.pathname !== "/callback" ||
+            u.searchParams.get("state") !== state
+          ) {
+            res.writeHead(400).end("无效的登录回调");
+            return;
+          }
+          const code = u.searchParams.get("code");
+          if (reply) {
+            res.writeHead(409).end("登录处理中");
+            return;
+          }
+          const resumed = u.searchParams.get("resumed");
+          if (
+            (!code && !(resumed && options.resume)) ||
+            u.searchParams.has("error")
+          ) {
+            res.end("已取消登录");
+            reject(new CliError("ACCESS_DENIED", "已拒绝登录", 3));
+            return;
+          }
+          reply = res;
+          resolve({ code: code ?? "", redirect_uri, resumed });
         });
-      },
-    );
-    return await sdk.exchange({
+        const request = {
+          client_id: "wuliuqi-cli",
+          response_type: "code",
+          code_challenge_method: "S256",
+          redirect_uri,
+          device_name,
+          state,
+          code_challenge,
+          ...(options.mode ? { mode: options.mode } : {}),
+        } as const;
+        const openPage = () => {
+          if (server.listening) show(sdk.authorizeUrl(request));
+        };
+        if (options.prepare)
+          void options.prepare(request).then(openPage, reject);
+        else openPage();
+      });
+    });
+    if (grant.resumed && options.resume) {
+      const result = await options.resume(grant.resumed);
+      reply?.end("登录成功，可以关闭此页面并返回终端。");
+      return result;
+    }
+    const tokens = await sdk.exchange({
       client_id,
       grant_type: "authorization_code",
       code_verifier,
-      ...grant,
+      code: grant.code,
+      redirect_uri: grant.redirect_uri,
     });
+    await options.save?.(tokens);
+    reply?.end("登录成功，可以关闭此页面并返回终端。");
+    return tokens;
+  } catch (e) {
+    reply?.end("登录失败，请返回终端查看详情。");
+    throw e;
   } finally {
     clearTimeout(timer);
     server.close();
-    server.closeAllConnections();
+    server.closeIdleConnections();
   }
 }
 
@@ -164,11 +203,7 @@ export function credentials(dir = join(homedir(), ".wuliuqi")) {
         throw Error();
       return s;
     } catch {
-      throw new CliError(
-        "LOGIN_REQUIRED",
-        "请先执行 wlq auth login --server 后台地址",
-        3,
-      );
+      throw new CliError("LOGIN_REQUIRED", "请先执行 wlq login", 3);
     }
   }
   async function save(origin: string, tokens: Tokens, loginId = random()) {
@@ -223,14 +258,62 @@ export function credentials(dir = join(homedir(), ".wuliuqi")) {
       device: boolean,
       noBrowser: boolean,
       name = hostname(),
+      mode?: "configure" | "private",
     ) {
-      const t = device
-        ? await deviceLogin(origin, name)
-        : await browserLogin(origin, name, (url) => {
-            console.error("请在本机浏览器确认 " + url);
-            if (!noBrowser) launch(url);
-          });
-      await locked(() => save(origin, t));
+      const prior = await read().catch(() => null);
+      const saveLogin = async (tokens: Tokens) => {
+        await locked(() => save(origin, tokens));
+      };
+      if (device) {
+        const tokens = await deviceLogin(origin, name);
+        await saveLogin(tokens);
+        return { origin, privateRead: tokens.private_read, loggedIn: true };
+      }
+      const t = await browserLogin(
+        origin,
+        name,
+        (url) => {
+          console.error("请在本机浏览器确认 " + url);
+          if (!noBrowser) launch(url);
+        },
+        300000,
+        {
+          mode,
+          save: saveLogin,
+          ...(prior?.origin === origin
+            ? {
+                prepare: async (request) => {
+                  try {
+                    await this.run(async (sdk, current) => {
+                      if (current === origin) await sdk.prepare(request);
+                    });
+                  } catch (e) {
+                    if (!(
+                      e instanceof ApiError &&
+                      [400, 401, 404].includes(e.status)
+                    ))
+                      throw e;
+                  }
+                },
+                resume: async (id) => {
+                  const me = await this.run(async (sdk, current) => {
+                    if (current !== origin)
+                      throw new CliError(
+                        "SESSION_CHANGED",
+                        "登录会话已切换",
+                        3,
+                      );
+                    return sdk.me();
+                  });
+                  if (me.deviceId !== id)
+                    throw new CliError("SESSION_CHANGED", "登录会话已切换", 3);
+                  return { private_read: me.privateRead };
+                },
+              }
+            : {}),
+        },
+      );
+
       return { origin, privateRead: t.private_read, loggedIn: true };
     },
     async run<T>(

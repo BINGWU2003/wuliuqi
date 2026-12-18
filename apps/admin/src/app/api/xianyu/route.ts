@@ -1,12 +1,17 @@
 import {
-  createStagedDraft,
+  removalInfo,
+  detach,
+  adminWrite,
+  reviewListing,
   syncSettings,
+  syncLogs,
   stageListings,
   stagedListings,
   listPublications,
   processPublication,
   publicationEnabled,
   publicationOptions,
+  savePublishTemplate,
   recoverPublication,
 } from "@wuliuqi/domain";
 import type { NextRequest } from "next/server";
@@ -14,11 +19,26 @@ import { z } from "zod";
 import { handleError, ok, fail } from "@/lib/api-response";
 import { requireAdminSession } from "@/lib/session";
 import { platformOrigin } from "@/lib/platform-origin";
+import { finishAdminWrite } from "@/lib/xianyu";
 import { catalog, preview, importPreview, client } from "@/lib/xianyu";
 import { suggestAttributes } from "@/lib/xianyu-attributes";
 
 const id = z.string().regex(/^[1-9]\d{0,18}$/);
 const query = z.discriminatedUnion("view", [
+  z.object({
+    view: z.literal("remove"),
+    accountId: z.coerce.number().int().positive(),
+  }),
+  z.object({
+    view: z.literal("logs"),
+    account: z.string().max(100).optional(),
+    shopId: id.optional(),
+    direction: z.enum(["in", "out", "system"]).optional(),
+    result: z.string().max(20).optional(),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    page: z.coerce.number().int().positive().max(100000).default(1),
+  }),
   z.object({
     view: z.literal("options"),
     accountId: z.coerce.number().int().positive().optional(),
@@ -35,10 +55,19 @@ const query = z.discriminatedUnion("view", [
   z.object({ view: z.literal("detail"), productId: id }),
   z.object({
     view: z.literal("local"),
+    ignored: z.literal("1").optional(),
+    shopId: id.optional(),
     page: z.coerce.number().int().min(1).max(100000),
   }),
 ]);
 const action = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("detach"), accountId: z.int().positive() }),
+  z.object({
+    action: z.literal("template"),
+    productId: id,
+    shopId: id,
+    updated: z.int(),
+  }),
   z.object({
     action: z.literal("recover"),
     accountId: z.int().positive(),
@@ -62,12 +91,11 @@ const action = z.discriminatedUnion("action", [
     updated: z.int().nonnegative(),
   }),
   z.object({
-    action: z.literal("draft"),
-    suggestions: z
-      .record(z.string(), z.union([z.int().nonnegative(), z.string()]))
-      .optional(),
+    action: z.literal("review"),
+    mode: z.enum(["ignore", "restore", "save", "approve"]),
     itemId: id,
     version: z.iso.datetime(),
+    form: z.record(z.string(), z.unknown()).optional(),
   }),
 ]);
 
@@ -75,6 +103,8 @@ export async function GET(request: NextRequest) {
   try {
     await requireAdminSession();
     const input = query.parse(Object.fromEntries(request.nextUrl.searchParams));
+    if (input.view === "remove") return ok(await removalInfo(input.accountId));
+    if (input.view === "logs") return ok(await syncLogs(input));
     if (input.view === "options")
       return ok(await publicationOptions(input.accountId));
     if (input.view === "publications")
@@ -90,7 +120,7 @@ export async function GET(request: NextRequest) {
     if (input.view === "detail") return ok(await preview(input.productId));
     const result =
       input.view === "local"
-        ? await stagedListings(input.page)
+        ? await stagedListings(input.page, !!input.ignored, input.shopId)
         : await catalog(input.page);
     return ok({ view: input.view, result });
   } catch (error) {
@@ -108,6 +138,16 @@ export async function POST(request: NextRequest) {
     )
       return fail("FORBIDDEN", "请从管理后台发起请求", 403);
     const input = action.parse(await request.json());
+    if (input.action === "detach") {
+      await adminWrite(actor, "解除闲鱼关联", input.accountId, (tx) =>
+        detach(input.accountId, tx),
+      );
+      return ok({ saved: true });
+    }
+    if (input.action === "template") {
+      await savePublishTemplate(input.productId, input.shopId, input.updated);
+      return ok({ saved: true });
+    }
     if (input.action === "recover") {
       await recoverPublication(
         input.accountId,
@@ -134,15 +174,21 @@ export async function POST(request: NextRequest) {
       return fail("DISABLED", "AI 属性建议已停用", 409);
     if (input.action === "suggest")
       return ok(await suggestAttributes(input.itemId, input.version));
-    if (input.action === "draft")
-      return ok(
-        await createStagedDraft(
-          input.itemId,
-          input.version,
-          input.suggestions,
-          actor,
-        ),
+    if (input.action === "review") {
+      if (
+        input.mode === "save" &&
+        (!input.form || JSON.stringify(input.form).length > 200000)
+      )
+        return fail("INVALID", "暂存内容无效", 400);
+      const result = await reviewListing(
+        input.itemId,
+        input.version,
+        input.mode,
+        actor,
+        input.form,
       );
+      return ok("id" in result ? await finishAdminWrite(result) : result);
+    }
     return ok(
       await stageListings(
         await importPreview(input.productId, input.updated),

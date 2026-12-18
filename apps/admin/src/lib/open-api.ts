@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  permissionList,
   authorizeInput,
   deviceInput,
   tokenInput,
@@ -92,14 +93,16 @@ const page = [
   "updated_from",
   "updated_to",
 ].map((name) => ({ name, in: "query", schema: { type: "string" } }));
-const changed = z.object({ product });
+const changed = z.object({
+  product: z.union([product, product.pick({ id: true, version: true })]),
+});
 export const openApi = {
   openapi: "3.1.0",
   info: {
     title: "五六七商品开放 API",
     version: "1.0.0",
     description:
-      "公共客户端 wuliuqi-cli。浏览器打开 /platform，传入 Authorization 参数。回调仅允许 http://127.0.0.1:端口/callback。价格为元，状态 1 上架、2 下架、3 已售。",
+      "公共客户端 wuliuqi-cli。浏览器打开 /cli/authorize，传入 Authorization 参数。回调仅允许 http://127.0.0.1:端口/callback。价格为元，状态 1 上架、2 下架、3 已售。",
   },
   servers: [{ url: "/api/v1" }],
   components: {
@@ -111,6 +114,13 @@ export const openApi = {
   },
   security: [{ bearer: [] }],
   paths: {
+    "/oauth/prepare": {
+      post: operation(
+        "登记本机浏览器登录请求",
+        z.object({ prepared: z.boolean() }),
+        authorizeInput,
+      ),
+    },
     "/oauth/device": {
       post: operation(
         "申请设备码",
@@ -153,6 +163,7 @@ export const openApi = {
           actor: z.int(),
           deviceId: z.uuid(),
           privateRead: z.boolean(),
+          permissions: permissionList,
         }),
       ),
     },
@@ -190,7 +201,7 @@ export const openApi = {
         false,
         true,
       ),
-      delete: operation("申请移入回收站", approval, removeInput, id, 202),
+      delete: operation("申请删除账号", approval, removeInput, id, 202),
     },
     "/products/batch": {
       post: operation(

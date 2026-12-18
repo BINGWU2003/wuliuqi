@@ -10,7 +10,7 @@ datasource db {
 model CodmAccount {
   deletedAt DateTime? @map("deleted_at")
   archivedEmail String? @map("archived_email") @db.VarChar(255)
-  publishShopIds String[] @default([]) @map("publish_shop_ids")
+  publishShopId String? @map("publish_shop_id")
   publication XianyuPublication?
   xianyuMappings XianyuProductMapping[]
   id           BigInt    @id @default(autoincrement())
@@ -112,6 +112,13 @@ model User {
   @@map("users")
 }
 
+model XianyuPublishTemplate {
+  shopId String @id @map("shop_id")
+  productId String @map("product_id")
+  profile Json
+  @@map("xianyu_publish_templates")
+}
+
 model XianyuShop {
   id        String @id
   username  String
@@ -129,6 +136,7 @@ model XianyuProductMapping {
   itemId    String @unique @map("item_id")
   accountId BigInt? @map("account_id")
   state     String
+  reviewDraft Json? @map("review_draft")
   remote    Json
   snapshot  Json?
   remoteTime BigInt @map("remote_time")
@@ -137,7 +145,8 @@ model XianyuProductMapping {
   shop      XianyuShop @relation(fields: [shopId], references: [id], onDelete: Restrict)
 
   @@id([productId, shopId])
-  @@unique([accountId, shopId])
+  @@unique([accountId])
+  @@unique([productId])
   @@index([state, updatedAt])
   @@map("xianyu_product_mappings")
 }
@@ -168,7 +177,7 @@ model XianyuSync {
   full Boolean @default(true)
   ai Boolean @default(true)
   minutes Int @default(5)
-  retries Int @default(5)
+  retries Int @default(3)
   cursor Int @default(0)
   fullDay String @default("")
   lease String?
@@ -223,6 +232,9 @@ model ApiDevice {
   challenge String?
   expiresAt DateTime @map("expires_at")
   nextPoll DateTime? @map("next_poll")
+  permissions String[] @default([])
+  loginHash String? @map("login_hash")
+  loginUntil DateTime? @map("login_until")
   privateRead Boolean @default(false) @map("private_read")
   accessHash String? @unique @map("access_hash")
   refreshHash String? @unique @map("refresh_hash")
@@ -270,4 +282,24 @@ model XianyuAlert {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
   @@index([acknowledgedBy,updatedAt])
   @@map("xianyu_alerts")
+}
+
+model XianyuSyncLog {
+ id String @id @default(uuid())
+ createdAt DateTime @default(now()) @map("created_at")
+ direction String
+ source String
+ action String
+ result String
+ message String?
+ accountId String? @map("account_id")
+ serialNumber String? @map("serial_number")
+ productId String? @map("product_id")
+ shopId String? @map("shop_id")
+ taskId String? @map("task_id")
+ attempt Int @default(0)
+ changes Json?
+ @@index([createdAt])
+ @@index([accountId,createdAt])
+ @@map("xianyu_sync_logs")
 }

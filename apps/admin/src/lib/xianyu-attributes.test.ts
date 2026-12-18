@@ -20,8 +20,6 @@ const suggest = () => suggestAttributes("90001", "v1");
 beforeEach(() => {
   send.mockReset();
   vi.stubGlobal("fetch", send);
-  vi.stubEnv("XIANYU_MOCK", "true");
-  vi.stubEnv("DATABASE_URL", "postgresql://127.0.0.1/wlq_mock");
   staged.mockResolvedValue({
     text: "15把神话，传说皮肤共32把",
     definitions: fields,
@@ -32,20 +30,40 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("本机模拟只补充规则未识别的字段", async () => {
+it("模型只补充规则未识别的字段", async () => {
+  vi.stubEnv("AI_PROVIDER", "openai");
+  vi.stubEnv("AI_MODEL", "test");
+  vi.stubEnv("AI_API_KEY", "test");
+  vi.stubEnv("AI_BASE_URL", "https://example.invalid/v1");
+  send.mockResolvedValueOnce(
+    Response.json({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: JSON.stringify({
+              suggestions: [
+                {
+                  key: "legendary_skins",
+                  value: 32,
+                  evidence: "传说皮肤共32把",
+                },
+              ],
+            }),
+          },
+        },
+      ],
+    }),
+  );
   expect(await suggest()).toEqual({ legendary_skins: 32 });
-  expect(send).not.toHaveBeenCalled();
 });
 it("规则已覆盖全部字段时无需配置模型", async () => {
-  vi.stubEnv("DATABASE_URL", undefined);
-  vi.stubEnv("XIANYU_MOCK", undefined);
   staged.mockResolvedValue({ text: "15把神话，32把传说", definitions: fields });
   expect(await suggest()).toEqual({});
   expect(send).not.toHaveBeenCalled();
 });
 it("仅传递待补属性和公开文本，忽略虚构证据、未知字段与覆盖规则的建议", async () => {
-  vi.stubEnv("DATABASE_URL", undefined);
-  vi.stubEnv("XIANYU_MOCK", undefined);
   vi.stubEnv("AI_PROVIDER", "openai");
   vi.stubEnv("AI_MODEL", "test");
   vi.stubEnv("AI_API_KEY", "test");
