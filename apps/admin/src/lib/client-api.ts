@@ -336,7 +336,7 @@ export async function updateCarousel(name: string, items: CarouselItem[]) {
   });
 }
 
-export async function uploadImage(file: File, folder: string) {
+async function uploadImage(file: File, folder: string) {
   const uploadFile = await compressImageFile(file);
   const credential = await createUploadCredential(uploadFile, folder);
   const cos = new COS({

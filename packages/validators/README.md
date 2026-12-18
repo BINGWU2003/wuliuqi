@@ -39,7 +39,7 @@ import type { AdminAccountCreateInput } from "@wuliuqi/validators";
 
 ```powershell
 pnpm --filter @wuliuqi/validators check-types
-pnpm --filter @wuliuqi/validators lint
+pnpm lint
 ```
 
 ## 注意事项

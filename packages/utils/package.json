@@ -9,16 +9,12 @@
     "./codm-attributes": "./src/codm-attributes.ts"
   },
   "scripts": {
-    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "browser-image-compression": "catalog:"
   },
   "devDependencies": {
-    "@wuliuqi/eslint-config": "workspace:*",
-    "@wuliuqi/typescript-config": "workspace:*",
-    "eslint": "catalog:",
     "typescript": "catalog:"
   }
 }

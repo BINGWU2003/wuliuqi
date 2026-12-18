@@ -1,16 +1,16 @@
 import type { GameKey, PublicShopAccount } from "@wuliuqi/types";
 import { COLLECTIONS_META, isCollectionHandle } from "./config";
 
-export const BROWSE_SNAPSHOT_STORAGE_KEY = "wuliuqi-shop-browse-snapshots";
-export const BROWSE_ORIGIN_STORAGE_KEY = "wuliuqi-shop-browse-return-origin";
+const BROWSE_SNAPSHOT_STORAGE_KEY = "wuliuqi-shop-browse-snapshots";
+const BROWSE_ORIGIN_STORAGE_KEY = "wuliuqi-shop-browse-return-origin";
 export const BROWSE_ORIGIN_CHANGE_EVENT = "wuliuqi:browse-origin-changed";
 
 export const BROWSE_SNAPSHOT_TTL_MS = 15 * 60 * 1000;
 export const MAX_BROWSE_SNAPSHOTS = 8;
 export const RESTORE_INTENT_TTL_MS = 15 * 1000;
-export const CARD_HIGHLIGHT_DURATION_MS = 1800;
+const CARD_HIGHLIGHT_DURATION_MS = 1800;
 
-export interface BrowseCatalogState {
+interface BrowseCatalogState {
   accounts: PublicShopAccount[];
   page: number;
   total: number;
@@ -93,7 +93,7 @@ export function normalizeBrowseUrl(rawUrl: string): string {
   }
 }
 
-export function normalizePathname(rawUrl: string): string {
+function normalizePathname(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, "http://shop.local");
     return parsed.pathname.length > 1 && parsed.pathname.endsWith("/")
@@ -536,7 +536,7 @@ function writeReturnOrigin(
   }
 }
 
-export function clearBrowseReturnOrigin(options?: {
+function clearBrowseReturnOrigin(options?: {
   storage?: StorageLike | null;
 }): void {
   const storage =

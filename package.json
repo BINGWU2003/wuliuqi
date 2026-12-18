@@ -4,16 +4,22 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "lint": "oxlint --type-aware --deny-warnings",
     "check-types": "turbo run check-types --force",
     "test": "turbo run test",
-    "postinstall": "pnpm --filter @wuliuqi/db generate"
+    "postinstall": "pnpm --filter @wuliuqi/db generate",
+    "lint:fix": "oxlint --type-aware --deny-warnings --fix",
+    "fmt": "oxfmt --write",
+    "fmt:check": "oxfmt --check",
+    "knip": "knip"
   },
   "devDependencies": {
-    "prettier": "catalog:",
     "turbo": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "knip": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:"
   },
   "packageManager": "pnpm@10.34.4",
   "engines": {

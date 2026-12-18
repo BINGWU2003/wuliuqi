@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "maintenance/retire/run.mjs"
+      ]
+    },
+    "packages/cli": {
+      "entry": [
+        "src/main.ts"
+      ]
+    },
+    "packages/xianyu": {
+      "entry": [
+        "src/**/*.test.ts"
+      ]
+    },
+    "packages/db": {
+      "entry": [
+        "scripts/*.mjs"
+      ],
+      "ignoreDependencies": [
+        "postgres"
+      ]
+    }
+  }
+}

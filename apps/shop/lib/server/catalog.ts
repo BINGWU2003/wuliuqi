@@ -151,7 +151,7 @@ export async function getPublicAccountById(
   }
 
   const { email, ...publicAccount } = account;
-  void email;
+   email;
 
   return publicAccount;
 }

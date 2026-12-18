@@ -27,7 +27,7 @@ Vercel 部署时将 `DATABASE_POOL_SIZE` 设为 `1`，避免多个 serverless �
 
 ```sh
 pnpm --filter shop dev
-pnpm --filter shop lint
+pnpm lint
 pnpm --filter shop test
 pnpm --filter shop check-types
 pnpm --filter shop build

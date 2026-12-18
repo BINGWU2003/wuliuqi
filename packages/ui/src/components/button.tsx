@@ -48,7 +48,7 @@ function Button({
   ...props
 }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
-  void appName;
+   appName;
 
   return (
     <Comp

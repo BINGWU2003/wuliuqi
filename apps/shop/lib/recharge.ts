@@ -1,6 +1,6 @@
 export type RechargeMode = "normal" | "double";
 
-export type RechargePlanKind = "normal" | "leastOverflow" | "doublePriority";
+type RechargePlanKind = "normal" | "leastOverflow" | "doublePriority";
 
 export interface CpPackage {
   id: string;

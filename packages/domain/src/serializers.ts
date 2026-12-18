@@ -230,7 +230,7 @@ export function serializeGameAttributeDefinition(
   };
 }
 
-export function serializeAccountAttributeValues(
+function serializeAccountAttributeValues(
   attributes: AccountAttributes,
   definitions: GameAttributeDefinition[],
 ): AccountAttributeValue[] {
@@ -370,7 +370,7 @@ export function serializeEmailPostfix(
   };
 }
 
-export function serializeUser(user: UserRecord): AdminUser {
+function serializeUser(user: UserRecord): AdminUser {
   return {
     id: user.id,
     name: user.name,

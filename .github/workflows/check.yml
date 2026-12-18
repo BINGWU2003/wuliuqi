@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   lint-and-check-types:
-    name: Lint and Check Types
+    name: Repository checks
     runs-on: ubuntu-latest
 
     steps:
@@ -36,6 +36,12 @@ jobs:
 
       - name: Run lint
         run: pnpm run lint
+
+      - name: Check formatting
+        run: pnpm run fmt:check
+
+      - name: Check unused code
+        run: pnpm run knip
 
       - name: Run type check
         run: pnpm run check-types

@@ -14,6 +14,7 @@ import { login } from '@/lib/client-api';
 import { errorMessage } from '@/lib/feedback';
 
 export function SignInView() {
+  const [year] = useState(() => new Date().getFullYear());
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState('');
@@ -79,7 +80,7 @@ export function SignInView() {
         </div>
 
         <div className='relative z-10 text-xs text-zinc-500'>
-          © {new Date().getFullYear()} 五六七管理端 · 仅限授权管理员登录
+          © {year} 五六七管理端 · 仅限授权管理员登录
         </div>
       </div>
 

@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 80,
+  "endOfLine": "lf",
+  "ignorePatterns": [
+    "**/.next/**",
+    "**/.source/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/next-env.d.ts",
+    "**/.turbo/**",
+    "pnpm-lock.yaml",
+    "skills-lock.json"
+  ]
+}

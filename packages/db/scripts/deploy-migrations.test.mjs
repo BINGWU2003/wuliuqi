@@ -9,7 +9,7 @@ const production = {
     "postgresql://user:p%40ss@aws-0-test.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true",
 };
 
-test("local, preview and custom deployments never run migrations", () => {
+await test("local, preview and custom deployments never run migrations", () => {
   for (const env of [
     {},
     { ...production, VERCEL: undefined },
@@ -19,7 +19,7 @@ test("local, preview and custom deployments never run migrations", () => {
     deploy(env, () => assert.fail("unexpected migration"));
 });
 
-test("Supabase uses session pooling without changing the runtime URL", () => {
+await test("Supabase uses session pooling without changing the runtime URL", () => {
   const env = { ...production, VERCEL_TARGET_ENV: "production" };
   assert.equal(
     migrationUrl(env),
@@ -33,7 +33,7 @@ test("Supabase uses session pooling without changing the runtime URL", () => {
   );
 });
 
-test("missing and unsupported connections stop production builds", () => {
+await test("missing and unsupported connections stop production builds", () => {
   for (const DATABASE_URL of [
     undefined,
     "malformed",
@@ -44,7 +44,7 @@ test("missing and unsupported connections stop production builds", () => {
     assert.throws(() => migrationUrl({ ...production, DATABASE_URL }));
 });
 
-test("retry advisory lock contention only, with a bounded wait", () => {
+await test("retry advisory lock contention only, with a bounded wait", () => {
   const busy = {
     status: 1,
     stderr: "P1002 Timed out trying to acquire a postgres advisory lock",
@@ -65,7 +65,7 @@ test("retry advisory lock contention only, with a bounded wait", () => {
   assert.equal(calls, 4);
 });
 
-test("SQL failures stop the build without exposing connection details", () => {
+await test("SQL failures stop the build without exposing connection details", () => {
   let calls = 0;
   assert.throws(
     () =>

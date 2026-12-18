@@ -35,7 +35,7 @@ export const SHOP_SORT_OPTIONS: readonly { label: string; value: AccountSort }[]
 ];
 
 export type ShopPriceRangeValue = (typeof SHOP_PRICE_RANGES)[number]["value"];
-export type ShopAttributeSelections = Record<string, string>;
+type ShopAttributeSelections = Record<string, string>;
 
 export interface CollectionFilterState {
   attributeSelections: ShopAttributeSelections;
@@ -139,7 +139,7 @@ export function parseCollectionFilterState(
   };
 }
 
-export function priceRangeOption(
+function priceRangeOption(
   value: ShopPriceRangeValue,
 ): ShopPriceRangeOption | undefined {
   return SHOP_PRICE_RANGES.find((range) => range.value === value);

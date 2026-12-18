@@ -16,7 +16,7 @@ npx skills add BINGWU2003/wuliuqi --skill wuliuqi
 ## 应用
 
 - `apps/shop`：买家访问的 CODM 账号商城前台。
-- `apps/admin`：管理端，包含账号、邮箱、轮播、计数器管理。
+- `apps/admin`：管理端，包含账号、邮箱、轮播管理。
 - `apps/docs`：公开买家帮助中心，使用本地 Markdown 和全文搜索。
 
 ## 主要包
@@ -28,8 +28,6 @@ npx skills add BINGWU2003/wuliuqi --skill wuliuqi
 - `@wuliuqi/validators`：Zod 请求校验。
 - `@wuliuqi/types`：共享 API 和业务类型。
 - `@wuliuqi/ui`：共享 shadcn 风格 React UI 组件。
-- `@wuliuqi/eslint-config`：共享 ESLint 配置。
-- `@wuliuqi/typescript-config`：共享 TypeScript 配置。
 
 ## 常用命令
 
@@ -49,10 +47,18 @@ pnpm --filter shop check-types
 pnpm --filter admin check-types
 pnpm --filter docs check-types
 
-pnpm --filter shop lint
-pnpm --filter admin lint
-pnpm --filter docs lint
+pnpm lint
+pnpm lint:fix
+pnpm fmt
+pnpm fmt:check
+pnpm knip
+pnpm check-types
+pnpm test
 ```
+
+工程检查统一在仓库根目录执行。Oxlint 使用类型感知规则，警告也会导致检查失败。Oxfmt 负责格式化，Knip 检查未使用的文件、依赖和导出。新增手动执行的脚本时，请在 `knip.json` 中声明入口。
+
+共享 TypeScript 选项位于 `tsconfig.base.json`。各应用和包通过自己的 `tsconfig.json` 声明文件范围和路径别名，Next.js 专属选项由各应用维护。
 
 开发端口：
 

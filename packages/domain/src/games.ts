@@ -24,7 +24,7 @@ type GameConfig = GameOption & {
   serialPrefix: string;
 };
 
-export const GAME_CONFIGS: Record<GameKey, GameConfig> = {
+const GAME_CONFIGS: Record<GameKey, GameConfig> = {
   [GAME_KEY.codm]: {
     key: GAME_KEY.codm,
     label: "CODM",

@@ -124,12 +124,12 @@ pnpm --filter @wuliuqi/db check-types
 ### 代码检查
 
 ```powershell
-pnpm --filter @wuliuqi/db lint
+pnpm lint
 ```
 
 用途：
 
-- 执行 ESLint。
+- 在仓库根目录执行 Oxlint。
 - 不主动修改数据库。
 
 ### 邮箱绑定状态巡检

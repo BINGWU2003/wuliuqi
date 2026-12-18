@@ -7,6 +7,10 @@ import { createClient } from "@wuliuqi/api-client";
 import { browserLogin, credentials, deviceLogin, originOf } from "./auth";
 import { execute } from "./commands";
 import { uploadImage, signUpload } from "./image";
+function requestBody(body: RequestInit["body"]) {
+  if (typeof body !== "string") throw new Error("Expected a JSON request body");
+  return JSON.parse(body);
+}
 const origin = "https://admin.invalid";
 const tokens = {
   access_token: "access",
@@ -47,7 +51,7 @@ it("浏览器回调拒绝错误 state，授权码与 PKCE 绑定", async () => {
   let challenge = "";
   const send = vi.fn<typeof fetch>(async (url, init) => {
     expect(url).toBe(origin + "/api/v1/oauth/token");
-    const body = JSON.parse(String(init?.body));
+    const body = requestBody(init?.body);
     expect(
       createHash("sha256").update(body.code_verifier).digest("base64url"),
     ).toBe(challenge);
@@ -112,7 +116,7 @@ it("设备码等待和减速，仅向终端展示用户码", async () => {
 it("两个并发读取只轮换一次，退出撤销并清理本地凭据", async () => {
   const { store, file } = await session(0);
   const send = vi.fn<typeof fetch>(async (url, init) => {
-    if (String(url).endsWith("/token")) return Response.json(tokens);
+    if (typeof url === "string" && url.endsWith("/token")) return Response.json(tokens);
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer access",
     );
@@ -124,7 +128,7 @@ it("两个并发读取只轮换一次，退出撤销并清理本地凭据", asyn
     execute(["auth", "status"], store),
   ]);
   expect(
-    send.mock.calls.filter(([u]) => String(u).endsWith("/token")),
+    send.mock.calls.filter(([u]) => typeof u === "string" && u.endsWith("/token")),
   ).toHaveLength(1);
   await execute(["auth", "logout"], store);
   await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
@@ -161,7 +165,7 @@ it("批量预览只查详情，提交返回确认请求，单件上下架传入�
   });
   expect(send.mock.calls[1]?.[0]).toBe(origin + "/api/v1/products/batch");
   await execute(["product", "publish", "1", "--version", "v1"], store);
-  expect(JSON.parse(String(send.mock.calls[2]?.[1]?.body))).toEqual({
+  expect(requestBody(send.mock.calls[2]?.[1]?.body)).toEqual({
     version: "v1",
     patch: { status: 1 },
   });

@@ -1,6 +1,6 @@
 import { Icons } from '@/components/icons';
 
-export interface PermissionCheck {
+interface PermissionCheck {
   permission?: string;
   plan?: string;
   feature?: string;
@@ -27,15 +27,15 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-export interface NavItemWithChildren extends NavItem {
+interface NavItemWithChildren extends NavItem {
   items: NavItemWithChildren[];
 }
 
-export interface NavItemWithOptionalChildren extends NavItem {
+interface NavItemWithOptionalChildren extends NavItem {
   items?: NavItemWithChildren[];
 }
 
-export interface FooterItem {
+interface FooterItem {
   title: string;
   items: {
     title: string;
@@ -44,6 +44,6 @@ export interface FooterItem {
   }[];
 }
 
-export type MainNavItem = NavItemWithOptionalChildren;
+type MainNavItem = NavItemWithOptionalChildren;
 
-export type SidebarNavItem = NavItemWithChildren;
+type SidebarNavItem = NavItemWithChildren;
