@@ -1,0 +1,215 @@
+import { it, expect, vi, afterEach } from "vitest";
+import { mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient } from "@wuliuqi/api-client";
+import { browserLogin, credentials, deviceLogin, originOf } from "./auth";
+import { execute } from "./commands";
+import { uploadImage, signUpload } from "./image";
+const origin = "https://admin.invalid";
+const tokens = {
+  access_token: "access",
+  refresh_token: "refresh",
+  expires_in: 900,
+  private_read: false,
+};
+const dirs: string[] = [];
+async function temporary() {
+  const dir = await mkdtemp(join(tmpdir(), "wlq-cli-test-"));
+  dirs.push(dir);
+  return dir;
+}
+async function session(expires = Date.now() + 600000) {
+  const dir = await temporary();
+  const file = join(dir, "session.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      origin,
+      access: "old",
+      refresh: "first",
+      loginId: "test",
+      expires,
+    }),
+  );
+  return { dir, file, store: credentials(dir) };
+}
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const dir of dirs.splice(0))
+    await rm(dir, { recursive: true, force: true });
+});
+it("浏览器回调拒绝错误 state，授权码与 PKCE 绑定", async () => {
+  const local = fetch;
+  let challenge = "";
+  const send = vi.fn<typeof fetch>(async (url, init) => {
+    expect(url).toBe(origin + "/api/v1/oauth/token");
+    const body = JSON.parse(String(init?.body));
+    expect(
+      createHash("sha256").update(body.code_verifier).digest("base64url"),
+    ).toBe(challenge);
+    expect(body.code).toBe("right");
+    return Response.json(tokens);
+  });
+  vi.stubGlobal("fetch", send);
+  let callback: Promise<void> | undefined;
+  const login = browserLogin(origin, "test", (url) => {
+    const q = new URL(url).searchParams;
+    challenge = q.get("code_challenge")!;
+    const uri = q.get("redirect_uri");
+    callback = (async () => {
+      expect((await local(uri + "?state=bad&code=bad")).status).toBe(400);
+      expect(
+        (await local(uri + "?state=" + q.get("state") + "&code=right")).status,
+      ).toBe(200);
+    })();
+  });
+  expect(await login).toEqual(tokens);
+  await callback;
+  expect(send).toHaveBeenCalledTimes(1);
+});
+it("拒绝远程明文或带凭据的后台地址", () => {
+  for (const url of [
+    "http://example.com",
+    "https://a:b@example.com",
+    "https://admin.invalid/path",
+  ])
+    expect(() => originOf(url)).toThrow();
+  expect(originOf("http://127.0.0.1:3001/")).toBe("http://127.0.0.1:3001");
+});
+it("设备码等待和减速，仅向终端展示用户码", async () => {
+  vi.useFakeTimers();
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const send = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        device_code: "sensitive",
+        user_code: "ABCD",
+        verification_uri: origin + "/platform",
+        expires_in: 600,
+        interval: 5,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: "authorization_pending" }, { status: 400 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: "slow_down" }, { status: 400 }),
+    )
+    .mockResolvedValueOnce(Response.json(tokens));
+  vi.stubGlobal("fetch", send);
+  const p = deviceLogin(origin, "device");
+  await vi.advanceTimersByTimeAsync(19999);
+  expect(send).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await p).toEqual(tokens);
+  expect(log.mock.calls.flat().join()).not.toContain("sensitive");
+});
+it("两个并发读取只轮换一次，退出撤销并清理本地凭据", async () => {
+  const { store, file } = await session(0);
+  const send = vi.fn<typeof fetch>(async (url, init) => {
+    if (String(url).endsWith("/token")) return Response.json(tokens);
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      "Bearer access",
+    );
+    return Response.json({ actor: 1 });
+  });
+  vi.stubGlobal("fetch", send);
+  await Promise.all([
+    execute(["auth", "status"], store),
+    execute(["auth", "status"], store),
+  ]);
+  expect(
+    send.mock.calls.filter(([u]) => String(u).endsWith("/token")),
+  ).toHaveLength(1);
+  await execute(["auth", "logout"], store);
+  await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("批量预览只查详情，提交返回确认请求，单件上下架传入版本", async () => {
+  const { store, dir } = await session();
+  const send = vi.fn<typeof fetch>(async (url, init) =>
+    Response.json(
+      init?.method === "GET"
+        ? { title: "test", version: "v1", email: "hidden", price: 100 }
+        : { approval: { state: "pending" } },
+    ),
+  );
+  vi.stubGlobal("fetch", send);
+  const file = join(dir, "changes.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      changes: [
+        { action: "edit", id: 1, version: "v1", patch: { price: 200 } },
+      ],
+    }),
+  );
+  const args = ["product", "batch", "--file", file];
+  const result = await execute(args, store);
+  expect(result).toMatchObject({
+    submitted: false,
+    preview: [{ stale: false, before: { price: 100 } }],
+  });
+  expect(JSON.stringify(result)).not.toContain("hidden");
+  expect(send.mock.calls.map(([, i]) => i?.method)).toEqual(["GET"]);
+  expect(await execute([...args, "--submit"], store)).toMatchObject({
+    approval: { state: "pending" },
+  });
+  expect(send.mock.calls[1]?.[0]).toBe(origin + "/api/v1/products/batch");
+  await execute(["product", "publish", "1", "--version", "v1"], store);
+  expect(JSON.parse(String(send.mock.calls[2]?.[1]?.body))).toEqual({
+    version: "v1",
+    patch: { status: 1 },
+  });
+  await expect(
+    execute(["product", "delete", "1"], store),
+  ).rejects.toMatchObject({ code: "USAGE" });
+  await expect(
+    execute(["product", "publish", "1", "--version", "v1", "--dry-run"], store),
+  ).rejects.toMatchObject({ code: "USAGE" });
+});
+it("先验证文件，再签名单对象 PUT，隔离两端凭据", async () => {
+  const dir = await temporary(),
+    file = join(dir, "test.png");
+  const ticket = {
+    bucket: "test-123",
+    region: "ap-test",
+    key: "accounts/1800000000000_abcd1234.png",
+    url: "https://cdn.invalid/a.png",
+    contentType: "image/png",
+    size: 8,
+    startTime: 100,
+    expiredTime: 200,
+    credentials: {
+      tmpSecretId: "demo",
+      tmpSecretKey: "test",
+      sessionToken: "temp",
+    },
+  };
+  const sdk = createClient(origin, "access", async () => Response.json(ticket));
+  const put = vi.fn<typeof fetch>(
+    async () => new Response(null, { status: 200 }),
+  );
+  await writeFile(file, "invalid");
+  await expect(uploadImage(sdk, file, put)).rejects.toMatchObject({
+    code: "INVALID_IMAGE",
+  });
+  await writeFile(file, Buffer.from("89504e470d0a1a0a", "hex"));
+  const result = await uploadImage(sdk, file, put);
+  expect(result).toEqual({
+    url: ticket.url,
+    contentType: "image/png",
+    size: 8,
+  });
+  expect(signUpload(ticket, "test-123.cos.ap-test.myqcloud.com")).toContain(
+    "q-signature=c9d45f55e3630c16367010ebe5b183a176177e8b",
+  );
+  expect(put.mock.calls[0]?.[0]).toBe(
+    "https://test-123.cos.ap-test.myqcloud.com/accounts/1800000000000_abcd1234.png",
+  );
+  expect(JSON.stringify(put.mock.calls)).not.toContain("Bearer");
+});

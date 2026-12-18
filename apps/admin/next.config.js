@@ -1,7 +1,19 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async headers() {
+    return [
+      {
+        source: "/platform",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+    ];
+  },
   transpilePackages: [
     "@wuliuqi/auth",
+    "@wuliuqi/xianyu",
     "@wuliuqi/db",
     "@wuliuqi/domain",
     "@wuliuqi/storage",

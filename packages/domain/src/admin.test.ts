@@ -420,10 +420,10 @@ describe("后台账号", () => {
     });
 
     expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({
-      where: {},
+      where: { deletedAt: null },
     });
     expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: {},
+      where: { deletedAt: null },
       orderBy: { updatedAt: "desc" },
       skip: 0,
       take: 10,
@@ -465,6 +465,7 @@ describe("后台账号", () => {
     });
 
     const where = {
+      deletedAt: null,
       updatedAt: { gte: updatedFrom, lte: updatedTo },
     };
     expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({ where });
@@ -533,21 +534,23 @@ describe("后台账号", () => {
     const statistics = await getAdminAccountStatistics();
 
     expect(prismaMock.codmAccount.aggregate).toHaveBeenCalledWith({
+      where: { OR: [{ deletedAt: null }, { status: 3 }] },
       _count: { _all: true },
       _sum: { price: true, costPrice: true, soldPrice: true },
     });
     expect(prismaMock.codmAccount.groupBy).toHaveBeenCalledWith({
+      where: { OR: [{ deletedAt: null }, { status: 3 }] },
       by: ["status"],
       _count: { _all: true },
       _sum: { price: true, costPrice: true, soldPrice: true },
     });
     expect(prismaMock.codmAccount.findMany).toHaveBeenNthCalledWith(1, {
-      where: { status: 3 },
+      where: { deletedAt: null, status: 3 },
       orderBy: { updatedAt: "desc" },
       take: 5,
     });
     expect(prismaMock.codmAccount.findMany).toHaveBeenNthCalledWith(2, {
-      where: { status: { in: [1, 2] } },
+      where: { deletedAt: null, status: { in: [1, 2] } },
       orderBy: [{ price: "desc" }, { updatedAt: "desc" }],
       take: 5,
     });
@@ -959,7 +962,7 @@ describe("后台账号", () => {
     });
 
     expect(prismaMock.codmAccount.update).toHaveBeenCalledWith({
-      where: { id: 7 },
+      where: { id: 7, deletedAt: null },
       data: expect.objectContaining({
         attributes: { rank: "legendary" },
         costPrice: 88,
@@ -1006,7 +1009,7 @@ describe("后台账号", () => {
     });
 
     expect(prismaMock.codmAccount.update).toHaveBeenCalledWith({
-      where: { id: 7 },
+      where: { id: 7, deletedAt: null },
       data: expect.objectContaining({
         attributes: {},
       }),
@@ -1096,7 +1099,7 @@ describe("后台账号", () => {
     await updateAdminAccountStatus(7, 2);
 
     expect(prismaMock.codmAccount.update).toHaveBeenCalledWith({
-      where: { id: 7 },
+      where: { id: 7, deletedAt: null },
       data: { status: 2 },
     });
     expect(prismaMock.codmEmail.updateMany).not.toHaveBeenCalledWith(
@@ -1138,7 +1141,7 @@ describe("后台账号", () => {
     const account = await sellAdminAccount(7, { soldPrice: 88 });
 
     expect(prismaMock.codmAccount.update).toHaveBeenCalledWith({
-      where: { id: 7 },
+      where: { id: 7, deletedAt: null },
       data: {
         email: null,
         soldAt: beforeSell,

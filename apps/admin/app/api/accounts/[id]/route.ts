@@ -1,5 +1,8 @@
+import { adminWrite } from "@wuliuqi/domain";
+import { finishAdminWrite } from "@/lib/xianyu";
 import {
   deleteAdminAccount,
+  processPublication,
   getAdminAccountById,
   updateAdminAccount,
 } from "@wuliuqi/domain";
@@ -43,7 +46,7 @@ export async function PATCH(
   segmentData: { params: Params },
 ) {
   try {
-    await requireAdminSession();
+    const { id: actor } = await requireAdminSession();
     const { id: rawId } = await segmentData.params;
     const id = parseId(rawId);
 
@@ -52,13 +55,16 @@ export async function PATCH(
     }
 
     const input = adminAccountUpdateSchema.parse(await request.json());
-    const account = await updateAdminAccount(
-      id,
-      input,
-      request.nextUrl.searchParams.get("game_key") ?? undefined,
+    const account = await adminWrite(actor, "编辑商品", id, (tx) =>
+      updateAdminAccount(
+        id,
+        input,
+        request.nextUrl.searchParams.get("game_key") ?? undefined,
+        tx,
+      ),
     );
 
-    return ok(account);
+    return ok(await finishAdminWrite(account));
   } catch (error) {
     return handleError(error, "更新账号失败");
   }
@@ -69,7 +75,7 @@ export async function DELETE(
   segmentData: { params: Params },
 ) {
   try {
-    await requireAdminSession();
+    const { id: actor } = await requireAdminSession();
     const { id: rawId } = await segmentData.params;
     const id = parseId(rawId);
 
@@ -77,12 +83,23 @@ export async function DELETE(
       return fail("BAD_REQUEST", "无效的账号ID", 400);
     }
 
-    await deleteAdminAccount(
-      id,
-      request.nextUrl.searchParams.get("game_key") ?? undefined,
+    const result = await adminWrite(actor, "移入回收站", id, (tx) =>
+      deleteAdminAccount(
+        id,
+        request.nextUrl.searchParams.get("game_key") ?? undefined,
+        tx,
+      ),
     );
 
-    return ok({ deleted: true });
+    const state = result.remote
+      ? await processPublication(id).catch(() => "failed")
+      : undefined;
+    return ok({
+      deleted: true,
+      needsCheck:
+        result.unlinked ||
+        (result.remote && !["confirmed", "cancelled"].includes(state ?? "")),
+    });
   } catch (error) {
     return handleError(error, "删除账号失败");
   }

@@ -79,6 +79,7 @@ export interface ShopHomeAccountListResult {
 }
 
 export interface AdminAccount extends ShopAccount {
+  xianyuSync?: string;
   costPrice: number;
   soldPrice?: number;
   soldAt?: string;

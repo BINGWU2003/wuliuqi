@@ -1,0 +1,4 @@
+interface:
+  display_name: "五六七商品管理"
+  short_description: "通过五六七 CLI 管理商品、核对闲鱼同步状态和跟进网页确认"
+  default_prompt: "使用 $wuliuqi 查询在售商品并汇总同步异常。"

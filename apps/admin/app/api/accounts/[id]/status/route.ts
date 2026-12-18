@@ -1,3 +1,5 @@
+import { adminWrite } from "@wuliuqi/domain";
+import { finishAdminWrite } from "@/lib/xianyu";
 import { updateAdminAccountStatus } from "@wuliuqi/domain";
 import { accountStatusSchema } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
@@ -11,7 +13,7 @@ export async function PATCH(
   segmentData: { params: Params },
 ) {
   try {
-    await requireAdminSession();
+    const { id: actor } = await requireAdminSession();
     const { id: rawId } = await segmentData.params;
     const id = parseId(rawId);
 
@@ -20,13 +22,16 @@ export async function PATCH(
     }
 
     const { status } = accountStatusSchema.parse(await request.json());
-    const account = await updateAdminAccountStatus(
-      id,
-      status,
-      request.nextUrl.searchParams.get("game_key") ?? undefined,
+    const account = await adminWrite(actor, "修改上下架状态", id, (tx) =>
+      updateAdminAccountStatus(
+        id,
+        status,
+        request.nextUrl.searchParams.get("game_key") ?? undefined,
+        tx,
+      ),
     );
 
-    return ok(account);
+    return ok(await finishAdminWrite(account));
   } catch (error) {
     return handleError(error, "更新账号状态失败");
   }
