@@ -18,6 +18,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { XianyuSyncView } from "./xianyu-sync-view";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -240,7 +248,10 @@ export function XianyuView({
             onClick={() => change(view, page)}
           >
             <Icons.refresh
-              className={cn("size-4", !data && !error && "animate-spin")}
+              className={cn(
+                "size-4",
+                (busy || (!data && !error)) && "animate-spin",
+              )}
             />
             刷新
           </Button>
@@ -255,15 +266,17 @@ export function XianyuView({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : !data ? (
-          <div className="space-y-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-28 w-full rounded-xl" />
-            ))}
-          </div>
+          <XianyuListSkeleton />
         ) : null}
 
         {data?.view === "catalog" ? (
-          <div className="space-y-4">
+          <div
+            aria-busy={busy || undefined}
+            className={cn(
+              "space-y-4 transition-opacity",
+              busy && "opacity-60 delay-150",
+            )}
+          >
             <Card className="shadow-none">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">批量扫描与导入</CardTitle>
@@ -362,7 +375,17 @@ export function XianyuView({
                   </div>
                 ))
               ) : (
-                <p className="text-muted-foreground text-sm">暂无授权店铺</p>
+                <Empty className="border py-5">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Icons.store />
+                    </EmptyMedia>
+                    <EmptyTitle>暂无授权店铺</EmptyTitle>
+                    <EmptyDescription>
+                      请先在闲鱼管家完成店铺授权，授权后即可同步商品与模板。
+                    </EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
               )}
             </div>
 
@@ -425,7 +448,17 @@ export function XianyuView({
                         ) : null}
 
                         {detail.listings.length === 0 ? (
-                          <p className="text-muted-foreground">暂无刊登记录</p>
+                          <Empty className="border py-5">
+                            <EmptyHeader>
+                              <EmptyMedia variant="icon">
+                                <Icons.product />
+                              </EmptyMedia>
+                              <EmptyTitle>暂无刊登记录</EmptyTitle>
+                              <EmptyDescription>
+                                该管家商品尚未关联到任何有效店铺的刊登记录。
+                              </EmptyDescription>
+                            </EmptyHeader>
+                          </Empty>
                         ) : null}
 
                         {detail.listings.map(({ shop }) =>
@@ -715,13 +748,32 @@ export function XianyuView({
         ) : null}
 
         {data && data.result.list.length === 0 ? (
-          <Card className="shadow-none">
-            <CardContent className="text-muted-foreground py-10 text-center text-sm">
-              {view === "catalog"
-                ? "暂无闲鱼商品"
-                : "暂无待审核商品，请先在闲鱼商品详情中导入。"}
-            </CardContent>
-          </Card>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Icons.product />
+              </EmptyMedia>
+              <EmptyTitle>
+                {view === "catalog" ? "暂无闲鱼商品" : "暂无待审核商品"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {view === "catalog"
+                  ? "闲鱼管家当前没有可展示的商品记录，可稍后点击刷新重试。"
+                  : "请先在「闲鱼商品」列表中批量扫描或在详情中导入商品。"}
+              </EmptyDescription>
+            </EmptyHeader>
+            {view === "local" ? (
+              <EmptyContent>
+                <Link
+                  href="/dashboard/xianyu?view=catalog"
+                  className={cn(buttonVariants({ size: "sm" }))}
+                >
+                  前往闲鱼商品
+                  <Icons.arrowRight className="size-4" />
+                </Link>
+              </EmptyContent>
+            ) : null}
+          </Empty>
         ) : null}
 
         {data ? (
@@ -755,5 +807,31 @@ export function XianyuView({
         ) : null}
       </div>
     </PageContainer>
+  );
+}
+
+export function XianyuListSkeleton({ count = 4 }: { count?: number }) {
+  return (
+    <div role="status" aria-label="闲鱼商品列表加载中" className="space-y-3">
+      {Array.from({ length: count }).map((_, index) => (
+        <Card key={index} className="py-0 shadow-none">
+          <CardContent className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-4 w-3/4 max-w-md" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Skeleton className="h-4 w-16" />
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                  <Skeleton className="h-3.5 w-20" />
+                  <Skeleton className="h-3.5 w-14" />
+                </div>
+                <Skeleton className="h-3.5 w-48" />
+              </div>
+              <Skeleton className="h-8 w-20 rounded-md" />
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   );
 }

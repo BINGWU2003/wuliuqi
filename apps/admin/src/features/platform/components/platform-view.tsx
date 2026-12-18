@@ -19,6 +19,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { PermissionPicker } from "./permission-picker";
 import { defaultPermissions, type Permission } from "@wuliuqi/validators";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -306,12 +313,15 @@ export function PlatformView({
         ) : null}
 
         {!data && !error ? (
-          <div className="space-y-4">
-            <Skeleton className="h-10 w-96 max-w-full" />
-            <Skeleton className="h-56 w-full rounded-xl" />
-          </div>
+          <PlatformSkeleton />
         ) : data ? (
-          <>
+          <div
+            aria-busy={busy || undefined}
+            className={cn(
+              "space-y-5 transition-opacity",
+              busy && "opacity-60 delay-150",
+            )}
+          >
             {consentCard}
             {!request ? (
               <Tabs value={tab} onValueChange={setTab}>
@@ -341,13 +351,21 @@ export function PlatformView({
                     </Link>
                   ) : null}
                   {pendingApprovals.length === 0 ? (
-                    <Card className="shadow-none">
-                      <CardContent className="text-muted-foreground py-10 text-center">
-                        {approval
-                          ? "请求已处理、已过期或不属于当前账号。"
-                          : "暂无待确认操作"}
-                      </CardContent>
-                    </Card>
+                    <Empty className="border">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <Icons.checks />
+                        </EmptyMedia>
+                        <EmptyTitle>
+                          {approval ? "确认请求不可用" : "暂无待确认操作"}
+                        </EmptyTitle>
+                        <EmptyDescription>
+                          {approval
+                            ? "该请求已处理、已过期或不属于当前管理员账号。"
+                            : "所有 CLI 敏感操作请求均已处理完成。"}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
                   ) : (
                     pendingApprovals.map((a) => (
                       <Card key={a.id} className="shadow-none">
@@ -447,9 +465,18 @@ export function PlatformView({
                     </CardHeader>
                     <CardContent className="divide-border divide-y">
                       {data.authorized.length === 0 ? (
-                        <p className="text-muted-foreground py-4 text-center">
-                          暂无已授权设备
-                        </p>
+                        <Empty className="border-0 py-8">
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <Icons.device />
+                            </EmptyMedia>
+                            <EmptyTitle>暂无已授权设备</EmptyTitle>
+                            <EmptyDescription>
+                              在终端运行五六七 CLI
+                              登录或输入上方设备码即可完成授权。
+                            </EmptyDescription>
+                          </EmptyHeader>
+                        </Empty>
                       ) : (
                         data.authorized.map((d) => (
                           <div
@@ -545,44 +572,59 @@ export function PlatformView({
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="divide-border divide-y">
-                      {data.logs.map((l) => (
-                        <div
-                          key={l.id}
-                          className="space-y-1 py-3 first:pt-0 last:pb-0"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">{l.action}</span>
-                            <Badge variant="outline">{l.result}</Badge>
-                            {l.productId ? (
-                              <span className="text-muted-foreground font-mono text-xs">
-                                商品 #{l.productId}
-                              </span>
+                      {data.logs.length === 0 ? (
+                        <Empty className="border-0 py-8">
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <Icons.history />
+                            </EmptyMedia>
+                            <EmptyTitle>暂无操作审计记录</EmptyTitle>
+                            <EmptyDescription>
+                              通过开放平台或 CLI 产生的操作将记录在此处。
+                            </EmptyDescription>
+                          </EmptyHeader>
+                        </Empty>
+                      ) : (
+                        data.logs.map((l) => (
+                          <div
+                            key={l.id}
+                            className="space-y-1 py-3 first:pt-0 last:pb-0"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{l.action}</span>
+                              <Badge variant="outline">{l.result}</Badge>
+                              {l.productId ? (
+                                <span className="text-muted-foreground font-mono text-xs">
+                                  商品 #{l.productId}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="text-muted-foreground text-xs">
+                              {formatTime(l.createdAt)} ·{" "}
+                              {data.members.find((m) => m.id === l.actor)
+                                ?.name ??
+                                (l.actor ? `#${l.actor}` : "系统")}{" "}
+                              ·{" "}
+                              {l.deviceId?.slice(0, 8) ??
+                                (l.source === "sync"
+                                  ? "闲鱼同步"
+                                  : l.source === "admin"
+                                    ? "管理网页"
+                                    : "开放平台")}
+                            </p>
+                            {l.detail !== null ? (
+                              <details className="text-xs">
+                                <summary className="text-muted-foreground cursor-pointer">
+                                  查看操作详情
+                                </summary>
+                                <pre className="bg-muted mt-1.5 overflow-auto rounded-md p-2 whitespace-pre-wrap break-all">
+                                  {JSON.stringify(l.detail, null, 2)}
+                                </pre>
+                              </details>
                             ) : null}
                           </div>
-                          <p className="text-muted-foreground text-xs">
-                            {formatTime(l.createdAt)} ·{" "}
-                            {data.members.find((m) => m.id === l.actor)?.name ??
-                              (l.actor ? `#${l.actor}` : "系统")}{" "}
-                            ·{" "}
-                            {l.deviceId?.slice(0, 8) ??
-                              (l.source === "sync"
-                                ? "闲鱼同步"
-                                : l.source === "admin"
-                                  ? "管理网页"
-                                  : "开放平台")}
-                          </p>
-                          {l.detail !== null ? (
-                            <details className="text-xs">
-                              <summary className="text-muted-foreground cursor-pointer">
-                                查看操作详情
-                              </summary>
-                              <pre className="bg-muted mt-1.5 overflow-auto rounded-md p-2 whitespace-pre-wrap break-all">
-                                {JSON.stringify(l.detail, null, 2)}
-                              </pre>
-                            </details>
-                          ) : null}
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </CardContent>
                   </Card>
                 </TabsContent>
@@ -742,7 +784,7 @@ export function PlatformView({
                 </TabsContent>
               </Tabs>
             ) : null}
-          </>
+          </div>
         ) : null}
       </div>
 
@@ -765,5 +807,34 @@ export function PlatformView({
         }}
       />
     </PageContainer>
+  );
+}
+
+export function PlatformSkeleton() {
+  return (
+    <div role="status" aria-label="开放平台数据加载中" className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <Skeleton key={index} className="h-9 w-24 rounded-md" />
+        ))}
+      </div>
+      <div className="space-y-3">
+        {Array.from({ length: 2 }).map((_, index) => (
+          <Card key={index} className="shadow-none">
+            <CardHeader>
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-4 w-56" />
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Skeleton className="h-20 w-full rounded-lg" />
+              <div className="flex gap-2">
+                <Skeleton className="h-9 w-28 rounded-md" />
+                <Skeleton className="h-9 w-20 rounded-md" />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
   );
 }

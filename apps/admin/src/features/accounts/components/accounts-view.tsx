@@ -54,7 +54,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   Select,
   SelectContent,
@@ -63,6 +72,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { useDataTable } from "@/hooks/use-data-table";
 import { channelLabel } from "@/lib/channel-label";
 import {
@@ -750,6 +760,48 @@ export function AccountsView() {
     });
   }
 
+  const accountsEmptyState = hasFilters ? (
+    <Empty className="border-0 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icons.search />
+        </EmptyMedia>
+        <EmptyTitle>未找到匹配的账号</EmptyTitle>
+        <EmptyDescription>
+          尝试更换搜索关键词或筛选条件，或清空筛选查看全部账号。
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={handleResetFilters}>
+          清空筛选
+        </Button>
+      </EmptyContent>
+    </Empty>
+  ) : (
+    <Empty className="border-0 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icons.package />
+        </EmptyMedia>
+        <EmptyTitle>暂无账号数据</EmptyTitle>
+        <EmptyDescription>
+          新建第一个账号以开始管理库存与销售记录。
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button
+          size="sm"
+          onClick={() =>
+            void setParams({ create: "1", edit: null, view: null })
+          }
+        >
+          <Icons.add className="size-4" />
+          新建账号
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+
   return (
     <PageContainer
       pageTitle="账号管理"
@@ -909,30 +961,83 @@ export function AccountsView() {
         {/* Desktop DataTable */}
         <div className="hidden min-h-[520px] flex-1 flex-col sm:flex">
           {accountsQuery.isLoading ? (
-            <DataTableSkeleton columnCount={8} rowCount={8} withPagination />
+            <DataTableSkeleton
+              columnCount={8}
+              rowCount={10}
+              withViewOptions={false}
+              withPagination
+              cellWidths={[
+                "44px",
+                "104px",
+                "220px",
+                "96px",
+                "104px",
+                "112px",
+                "128px",
+                "88px",
+              ]}
+            />
           ) : (
             <DataTable
               table={table}
+              emptyState={accountsEmptyState}
+              aria-busy={
+                accountsQuery.isPlaceholderData ||
+                accountsQuery.isFetching ||
+                undefined
+              }
               className={cn(
                 "transition-opacity",
-                accountsQuery.isPlaceholderData && "opacity-60",
+                (accountsQuery.isPlaceholderData || accountsQuery.isFetching) &&
+                  "opacity-60 delay-150",
               )}
             />
           )}
         </div>
 
         {/* Mobile Card View */}
-        <div className="space-y-3 sm:hidden">
+        <div
+          aria-busy={
+            accountsQuery.isPlaceholderData ||
+            accountsQuery.isFetching ||
+            undefined
+          }
+          className={cn(
+            "space-y-3 transition-opacity sm:hidden",
+            !accountsQuery.isLoading &&
+              (accountsQuery.isPlaceholderData || accountsQuery.isFetching) &&
+              "opacity-60 delay-150",
+          )}
+        >
           {accountsQuery.isLoading ? (
             Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-36 w-full rounded-xl" />
+              <Card key={index} className="py-0 shadow-none">
+                <CardContent className="space-y-3 p-3.5">
+                  <div className="flex gap-3">
+                    <Skeleton className="size-16 shrink-0 rounded-lg" />
+                    <div className="flex-1 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Skeleton className="h-5 w-20 rounded-full" />
+                        <Skeleton className="h-5 w-14 rounded-full" />
+                      </div>
+                      <Skeleton className="h-4 w-4/5" />
+                      <Skeleton className="h-3.5 w-2/5" />
+                    </div>
+                  </div>
+                  <div className="border-border flex items-center justify-between border-t pt-2.5">
+                    <Skeleton className="h-4 w-24" />
+                    <div className="flex gap-2">
+                      <Skeleton className="h-8 w-14 rounded-md" />
+                      <Skeleton className="h-8 w-14 rounded-md" />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
             ))
           ) : accounts.length === 0 ? (
-            <Card>
-              <CardContent className="text-muted-foreground py-10 text-center text-sm">
-                暂无匹配的账号数据
-              </CardContent>
-            </Card>
+            <div className="border-border rounded-xl border">
+              {accountsEmptyState}
+            </div>
           ) : (
             accounts.map((account) => {
               const isSold = account.status === ACCOUNT_STATUS.sold;
@@ -1167,7 +1272,15 @@ export function AccountsView() {
               ，删除后不可恢复。
             </DialogDescription>
           </DialogHeader>
-          {removal.isFetching && <p>正在核实销售状态…</p>}
+          {removal.isFetching && (
+            <div
+              role="status"
+              className="text-muted-foreground flex items-center gap-2 text-sm"
+            >
+              <Spinner className="size-4" />
+              <span>正在核实销售状态…</span>
+            </div>
+          )}
           {removal.error && (
             <p role="alert">
               {errorMessage(removal.error, "核实失败，请稍后重试")}
@@ -1206,19 +1319,17 @@ export function AccountsView() {
             >
               取消
             </Button>
-            <Button
+            <LoadingButton
               variant="destructive"
-              disabled={
-                !removal.isSuccess ||
-                removal.isFetching ||
-                deleteMutation.isPending
-              }
+              loading={deleteMutation.isPending}
+              loadingLabel="删除中…"
+              disabled={!removal.isSuccess || removal.isFetching}
               onClick={() =>
                 deleteTarget && deleteMutation.mutate(deleteTarget)
               }
             >
               确认删除
-            </Button>
+            </LoadingButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

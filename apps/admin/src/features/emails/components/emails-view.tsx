@@ -31,6 +31,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -266,6 +274,46 @@ export function EmailsView() {
     void setParams({ q: null, bindStatus: "all", page: 1 });
   }
 
+  const emailsEmptyState = hasFilters ? (
+    <Empty className="border-0 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icons.search />
+        </EmptyMedia>
+        <EmptyTitle>未找到匹配的邮箱</EmptyTitle>
+        <EmptyDescription>
+          尝试更换搜索关键词或绑定状态筛选，或清空筛选查看全部邮箱。
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={handleResetFilters}>
+          清空筛选
+        </Button>
+      </EmptyContent>
+    </Empty>
+  ) : (
+    <Empty className="border-0 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icons.mail />
+        </EmptyMedia>
+        <EmptyTitle>暂无邮箱记录</EmptyTitle>
+        <EmptyDescription>
+          新建绑定邮箱以便在管理账号库存时快速关联。
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button
+          size="sm"
+          onClick={() => void setParams({ create: "1", edit: null })}
+        >
+          <Icons.add className="size-4" />
+          新建邮箱
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+
   return (
     <PageContainer
       pageTitle="邮箱管理"
@@ -368,30 +416,66 @@ export function EmailsView() {
         {/* Desktop DataTable */}
         <div className="hidden min-h-[500px] flex-1 flex-col sm:flex">
           {emailsQuery.isLoading ? (
-            <DataTableSkeleton columnCount={5} rowCount={8} withPagination />
+            <DataTableSkeleton
+              columnCount={5}
+              rowCount={10}
+              withViewOptions={false}
+              withPagination
+              cellWidths={["300px", "120px", "160px", "160px", "88px"]}
+            />
           ) : (
             <DataTable
               table={table}
+              emptyState={emailsEmptyState}
+              aria-busy={
+                emailsQuery.isPlaceholderData ||
+                emailsQuery.isFetching ||
+                undefined
+              }
               className={cn(
                 "transition-opacity",
-                emailsQuery.isPlaceholderData && "opacity-60",
+                (emailsQuery.isPlaceholderData || emailsQuery.isFetching) &&
+                  "opacity-60 delay-150",
               )}
             />
           )}
         </div>
 
         {/* Mobile Card View */}
-        <div className="space-y-3 sm:hidden">
+        <div
+          aria-busy={
+            emailsQuery.isPlaceholderData || emailsQuery.isFetching || undefined
+          }
+          className={cn(
+            "space-y-3 transition-opacity sm:hidden",
+            !emailsQuery.isLoading &&
+              (emailsQuery.isPlaceholderData || emailsQuery.isFetching) &&
+              "opacity-60 delay-150",
+          )}
+        >
           {emailsQuery.isLoading ? (
             Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className="h-28 w-full rounded-xl" />
+              <Card key={index} className="py-0 shadow-none">
+                <CardContent className="space-y-3 p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Skeleton className="h-3.5 w-28" />
+                    <Skeleton className="h-3.5 w-24" />
+                  </div>
+                  <div className="border-border flex gap-2 border-t pt-2.5">
+                    <Skeleton className="h-8 flex-1 rounded-md" />
+                    <Skeleton className="h-8 w-8 rounded-md" />
+                  </div>
+                </CardContent>
+              </Card>
             ))
           ) : emails.length === 0 ? (
-            <Card>
-              <CardContent className="text-muted-foreground py-10 text-center text-sm">
-                暂无匹配的邮箱记录
-              </CardContent>
-            </Card>
+            <div className="border-border rounded-xl border">
+              {emailsEmptyState}
+            </div>
           ) : (
             emails.map((email) => {
               const linked = isEmailLinked(email);

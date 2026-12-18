@@ -143,7 +143,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
           </Link>
           {hasTarget ? (
             <Button variant="outline" disabled={busy} onClick={refresh}>
-              <Icons.refresh className="size-4" />
+              <Icons.refresh className={cn("size-4", busy && "animate-spin")} />
               刷新
             </Button>
           ) : null}
@@ -169,14 +169,17 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : !history ? (
-          <div className="space-y-3">
-            <Skeleton className="h-36 w-full rounded-xl" />
-            <Skeleton className="h-28 w-full rounded-xl" />
-          </div>
+          <XianyuOperationsSkeleton />
         ) : null}
 
         {history ? (
-          <>
+          <div
+            aria-busy={busy || undefined}
+            className={cn(
+              "space-y-4 transition-opacity",
+              busy && "opacity-60 delay-150",
+            )}
+          >
             <Card className="shadow-none">
               <CardHeader>
                 <CardTitle className="text-base">
@@ -212,11 +215,17 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
             </Card>
 
             {history.events.length === 0 ? (
-              <Card className="shadow-none">
-                <CardContent className="text-muted-foreground py-8 text-center">
-                  暂无变更记录
-                </CardContent>
-              </Card>
+              <Empty className="border">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Icons.history />
+                  </EmptyMedia>
+                  <EmptyTitle>暂无变更记录</EmptyTitle>
+                  <EmptyDescription>
+                    当前商品还没有历史同步或编辑快照记录。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               history.events.map((e) => (
                 <Card key={e.id} className="py-0 shadow-none">
@@ -306,7 +315,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
                 下一页
               </Button>
             </div>
-          </>
+          </div>
         ) : null}
       </div>
 
@@ -321,5 +330,40 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
         onConfirm={() => void executePendingConfirm()}
       />
     </PageContainer>
+  );
+}
+
+export function XianyuOperationsSkeleton() {
+  return (
+    <div role="status" aria-label="商品历史加载中" className="space-y-4">
+      <Card className="shadow-none">
+        <CardHeader>
+          <Skeleton className="h-5 w-52" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex gap-3">
+            <Skeleton className="size-16 shrink-0 rounded-lg" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-3.5 w-full" />
+            </div>
+          </div>
+          <Skeleton className="h-3.5 w-64" />
+        </CardContent>
+      </Card>
+      {Array.from({ length: 3 }).map((_, index) => (
+        <Card key={index} className="py-0 shadow-none">
+          <CardContent className="space-y-2 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-5 w-14 rounded-full" />
+              <Skeleton className="h-3.5 w-48" />
+            </div>
+            <Skeleton className="h-3.5 w-28" />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   );
 }

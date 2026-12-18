@@ -37,7 +37,7 @@ export function ComboboxField({
   options,
   placeholder = "Select an option",
   searchPlaceholder = "Search...",
-  emptyMessage = "No results found.",
+  emptyMessage = "未找到匹配项。",
 }: BaseFieldProps & {
   options: { value: string; label: string; disabled?: boolean }[];
   placeholder?: string;
