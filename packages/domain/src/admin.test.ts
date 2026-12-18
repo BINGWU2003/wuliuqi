@@ -236,6 +236,8 @@ describe("后台商品查询与统计", () => {
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
     await listAdminAccounts({
+      keyword: undefined,
+      shop_id: undefined,
       remote_status: XIANYU_REMOTE_STATUS.listed,
       show_in_shop: true,
       sold: false,
