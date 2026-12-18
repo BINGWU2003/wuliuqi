@@ -5,6 +5,7 @@ import {
   DEFAULT_GAME_KEY,
   GAME_KEY,
   SHOP_GAME_ATTRIBUTE_FILTERS,
+  XIANYU_REMOTE_STATUS,
 } from "@wuliuqi/types";
 import type {
   AccountSort,
@@ -19,16 +20,21 @@ import type {
   ShopHomeAccountListQuery,
 } from "@wuliuqi/validators";
 import { prisma } from "@wuliuqi/db";
-import { accountDelegate, normalizeGameKey } from "./games";
+import { normalizeGameKey } from "./games";
 import {
-  serializeAccount,
   serializeGameAttributeDefinition,
+  serializeShopAccount,
 } from "./serializers";
-import type { AccountRecord } from "./serializers";
 
 const CODM_GAME_KEY: GameKey = DEFAULT_GAME_KEY;
-const ACCOUNT_LISTED_STATUS = ACCOUNT_STATUS.listed;
 const HOME_RECENT_MONTHS = 3;
+
+const SHOP_VISIBLE_WHERE: Prisma.XianyuProductWhereInput = {
+  showInShop: true,
+  ignored: false,
+  remoteStatus: XIANYU_REMOTE_STATUS.listed,
+  soldAt: null,
+};
 
 type HomeSort = AccountSort;
 
@@ -114,7 +120,10 @@ function encodeHomeCursor(account: PublicShopAccount, sort: HomeSort) {
   ).toString("base64url");
 }
 
-function homeCursorWhere(cursor: HomeCursor | null, sort: HomeSort) {
+function homeCursorWhere(
+  cursor: HomeCursor | null,
+  sort: HomeSort,
+): Prisma.XianyuProductWhereInput {
   if (!cursor) {
     return {};
   }
@@ -124,7 +133,7 @@ function homeCursorWhere(cursor: HomeCursor | null, sort: HomeSort) {
   }
 
   const cursorDate = new Date(cursor.createdAt);
-  const conditions: Prisma.CodmAccountWhereInput[] =
+  const conditions: Prisma.XianyuProductWhereInput[] =
     sort === ACCOUNT_SORT.priceAsc || sort === ACCOUNT_SORT.priceDesc
       ? homePriceCursorConditions({
           cursor,
@@ -165,7 +174,7 @@ function homePriceCursorConditions({
     sort === ACCOUNT_SORT.priceAsc
       ? { price: { gt: cursor.price } }
       : { price: { lt: cursor.price } };
-  const conditions: Prisma.CodmAccountWhereInput[] = [
+  const conditions: Prisma.XianyuProductWhereInput[] = [
     priceCondition,
     {
       price: cursor.price,
@@ -184,7 +193,7 @@ function homePriceCursorConditions({
 
 function homeOrderBy(
   sort: HomeSort,
-): Prisma.CodmAccountOrderByWithRelationInput[] {
+): Prisma.XianyuProductOrderByWithRelationInput[] {
   if (sort === ACCOUNT_SORT.priceAsc) {
     return [{ price: "asc" }, { createdAt: "desc" }, { id: "desc" }];
   }
@@ -199,7 +208,7 @@ function homeOrderBy(
 function shopAttributeWhere(
   query: AccountListQuery,
   gameKey: GameKey,
-): Prisma.CodmAccountWhereInput[] {
+): Prisma.XianyuProductWhereInput[] {
   return SHOP_GAME_ATTRIBUTE_FILTERS[gameKey].flatMap((config) => {
     const min = query[config.minQueryKey];
     const max = query[config.maxQueryKey];
@@ -240,11 +249,11 @@ export async function listShopHomeAccounts(
         }
       : {};
 
-  const [definitions, accounts] = await Promise.all([
+  const [definitions, rows] = await Promise.all([
     listAttributeDefinitions(gameKey),
-    accountDelegate(prisma, gameKey).findMany({
+    prisma.xianyuProduct.findMany({
       where: {
-        status: ACCOUNT_LISTED_STATUS,
+        ...SHOP_VISIBLE_WHERE,
         createdAt: { gte: createdAfter },
         ...priceWhere,
         ...homeCursorWhere(cursor, sort),
@@ -253,12 +262,13 @@ export async function listShopHomeAccounts(
       take: limit + 1,
     }),
   ]);
-  const rows = accounts as AccountRecord[];
   const hasMore = rows.length > limit;
   const list = rows
     .slice(0, limit)
-    .map((account) =>
-      stripShopAccountEmail(serializeAccount(account, definitions, gameKey)),
+    .map((product) =>
+      stripShopAccountEmail(
+        serializeShopAccount(product, definitions, gameKey),
+      ),
     );
   const lastAccount = list.at(-1);
 
@@ -274,45 +284,63 @@ export async function listShopAccounts(
   query: AccountListQuery,
 ): Promise<ShopAccountListResult> {
   const gameKey = normalizeGameKey(query.game_key);
-  const accountsDelegate = accountDelegate(prisma, gameKey);
   const page = query.page;
   const limit = query.limit;
-  const where: Prisma.CodmAccountWhereInput = { deletedAt: null };
+  const andConditions: Prisma.XianyuProductWhereInput[] = [];
 
-  if (query.status !== undefined) {
-    where.status = query.status;
+  if (query.status === ACCOUNT_STATUS.sold) {
+    andConditions.push({
+      ignored: false,
+      serialNumber: { not: null },
+      OR: [
+        { remoteStatus: XIANYU_REMOTE_STATUS.sold },
+        { soldAt: { not: null } },
+      ],
+    });
+  } else if (query.status === ACCOUNT_STATUS.unlisted) {
+    andConditions.push({
+      ignored: false,
+      serialNumber: { not: null },
+      soldAt: null,
+      remoteStatus: {
+        notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
+      },
+    });
+  } else {
+    andConditions.push(SHOP_VISIBLE_WHERE);
   }
 
   if (query.min_price !== undefined || query.max_price !== undefined) {
-    where.price = {
-      gte: query.min_price,
-      lte: query.max_price,
-    };
+    andConditions.push({
+      price: {
+        gte: query.min_price,
+        lte: query.max_price,
+      },
+    });
   }
 
   if (query.keyword) {
-    where.OR = [
-      { title: { contains: query.keyword } },
-      { serialNumber: { contains: query.keyword } },
-    ];
+    andConditions.push({
+      OR: [
+        { title: { contains: query.keyword } },
+        { serialNumber: { contains: query.keyword } },
+      ],
+    });
   }
 
-  const attributeWhere = shopAttributeWhere(query, gameKey);
+  andConditions.push(...shopAttributeWhere(query, gameKey));
 
-  if (attributeWhere.length > 0) {
-    where.AND = attributeWhere;
-  }
-
-  const orderBy: Prisma.CodmAccountOrderByWithRelationInput =
+  const where: Prisma.XianyuProductWhereInput = { AND: andConditions };
+  const orderBy: Prisma.XianyuProductOrderByWithRelationInput =
     query.sort === ACCOUNT_SORT.priceAsc
       ? { price: "asc" }
       : query.sort === ACCOUNT_SORT.priceDesc
         ? { price: "desc" }
         : { updatedAt: "desc" };
 
-  const [total, accounts, attributeDefinitions] = await Promise.all([
-    accountsDelegate.count({ where }),
-    accountsDelegate.findMany({
+  const [total, products, attributeDefinitions] = await Promise.all([
+    prisma.xianyuProduct.count({ where }),
+    prisma.xianyuProduct.findMany({
       where,
       orderBy,
       skip: (page - 1) * limit,
@@ -322,9 +350,9 @@ export async function listShopAccounts(
   ]);
 
   return {
-    list: (accounts as AccountRecord[]).map((account) =>
+    list: products.map((product) =>
       stripShopAccountEmail(
-        serializeAccount(account, attributeDefinitions, gameKey),
+        serializeShopAccount(product, attributeDefinitions, gameKey),
       ),
     ),
     pagination: {
@@ -350,15 +378,19 @@ export async function getShopAccountById(
   gameKeyInput: string | null = CODM_GAME_KEY,
 ): Promise<ShopAccount | null> {
   const gameKey = normalizeGameKey(gameKeyInput);
-  const [account, attributeDefinitions] = await Promise.all([
-    accountDelegate(prisma, gameKey).findUnique({
-      where: { id, deletedAt: null },
+  const [product, attributeDefinitions] = await Promise.all([
+    prisma.xianyuProduct.findFirst({
+      where: {
+        id,
+        ignored: false,
+        OR: [{ showInShop: true }, { serialNumber: { not: null } }],
+      },
     }),
     listAttributeDefinitions(gameKey),
   ]);
 
-  return account
-    ? serializeAccount(account as AccountRecord, attributeDefinitions, gameKey)
+  return product
+    ? serializeShopAccount(product, attributeDefinitions, gameKey)
     : null;
 }
 
@@ -373,10 +405,10 @@ export async function listShopRecentAccountsByGame(
 
   createdAfter.setMonth(createdAfter.getMonth() - months);
 
-  const [accounts, attributeDefinitions] = await Promise.all([
-    accountDelegate(prisma, gameKey).findMany({
+  const [products, attributeDefinitions] = await Promise.all([
+    prisma.xianyuProduct.findMany({
       where: {
-        status: ACCOUNT_LISTED_STATUS,
+        ...SHOP_VISIBLE_WHERE,
         createdAt: {
           gte: createdAfter,
         },
@@ -387,9 +419,9 @@ export async function listShopRecentAccountsByGame(
     listAttributeDefinitions(gameKey),
   ]);
 
-  return (accounts as AccountRecord[]).map((account) =>
+  return products.map((product) =>
     stripShopAccountEmail(
-      serializeAccount(account, attributeDefinitions, gameKey),
+      serializeShopAccount(product, attributeDefinitions, gameKey),
     ),
   );
 }

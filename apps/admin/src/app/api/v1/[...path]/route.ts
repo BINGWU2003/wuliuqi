@@ -1,42 +1,42 @@
-import { after, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { z } from "zod";
 import {
+  approvalStatus,
   audit,
   bearer,
+  configuredXianyuClient,
+  DomainError,
+  exchangeToken,
+  getAdminAccountById,
+  issueDeviceCode,
+  listAdminAccounts,
+  openCreate,
+  openProduct,
   prepareLogin,
   requirePermission,
-  exchangeToken,
-  issueDeviceCode,
   revokeDevice,
-  openCreate,
   submitChanges,
-  approvalStatus,
-  openProduct,
-  listAdminAccounts,
-  getAdminAccountById,
-  processPublication,
-  configuredXianyuClient,
-  runSync,
   syncDashboard,
-  DomainError,
   type Caller,
 } from "@wuliuqi/domain";
 import {
-  authorizeInput,
-  deviceInput,
-  tokenInput,
   adminAccountListQuerySchema,
-  imageInput,
-  scanInput,
+  authorizeInput,
   batchInput,
+  deviceInput,
   editInput,
+  imageInput,
   removeInput,
+  scanInput,
+  tokenInput,
 } from "@wuliuqi/validators";
 import { createUploadCredential } from "@wuliuqi/storage";
 import { openApi } from "@/lib/open-api";
+import { runXianyuSyncWithAi } from "@/lib/xianyu-sync-runner";
 import { platformOrigin } from "@/lib/platform-origin";
 
 export const maxDuration = 120;
+
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -45,6 +45,7 @@ const json = (data: unknown, status = 200) =>
       ...(status === 401 ? { "WWW-Authenticate": "Bearer" } : {}),
     },
   });
+
 async function body(r: NextRequest, form = false) {
   const type = r.headers.get("content-type")?.split(";")[0]?.trim();
   if (form && type === "application/x-www-form-urlencoded")
@@ -53,6 +54,7 @@ async function body(r: NextRequest, form = false) {
     throw new DomainError("invalid_request", "请提交 JSON", 415);
   return r.json();
 }
+
 async function route(
   r: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -110,10 +112,19 @@ async function route(
     if (get && key === "shops")
       return respond("查询店铺", await configuredXianyuClient().shops());
     if (get && key === "sync") {
-      const { queued, options, cursor, fullDay, errors } =
-        await syncDashboard();
+      const {
+        queued,
+        verifyingCount,
+        writeEnabled,
+        options,
+        cursor,
+        fullDay,
+        errors,
+      } = await syncDashboard();
       return respond("同步概况", {
         queued,
+        verifyingCount,
+        writeEnabled,
         enabled: options.enabled,
         cursor,
         fullDay,
@@ -125,7 +136,10 @@ async function route(
     }
     if (post && key === "sync")
       return respond("手动扫描", {
-        processed: await runSync(scanInput.parse(await body(r))),
+        processed: await runXianyuSyncWithAi({
+          ...scanInput.parse(await body(r)),
+          actor: who.actor,
+        }),
       });
     if (post && key === "images") {
       action = "申请图片上传";
@@ -143,9 +157,6 @@ async function route(
     if (post && key === "products") {
       action = "创建商品";
       const product = await openCreate(who, await body(r));
-      after(async () => {
-        await processPublication(product.id);
-      });
       return json({ product: visible(product) }, 201);
     }
     const batch = post && key === "products/batch";
@@ -177,22 +188,19 @@ async function route(
               : [{ id, action: "delete", ...removeInput.parse(data) }],
           batch,
         );
-        if (result.approval)
+        if ("approval" in result)
           return json(
             {
               approval: {
                 ...result.approval,
                 url: new URL(
-                  "/platform?approval=" + result.approval.id,
+                  "/dashboard/platform?approval=" + result.approval.id,
                   platformOrigin(r),
                 ).href,
               },
             },
             202,
           );
-        after(async () => {
-          await processPublication(id);
-        });
         return json({ product: visible(result.product!) });
       }
     }

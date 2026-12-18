@@ -1,52 +1,21 @@
-import {
-  DomainError,
-  listPublishTemplates,
-  type RemoteListing,
-  getAdminAccountById,
-  processPublication,
-  publicationEnabled,
-  configuredXianyuClient,
-} from "@wuliuqi/domain";
-import type { AdminAccount } from "@wuliuqi/types";
-import { type ProductDetail, profileFromDetail } from "@wuliuqi/xianyu";
+import { configuredXianyuClient } from "@wuliuqi/domain";
+import { profileFromDetail, type ProductDetail } from "@wuliuqi/xianyu";
 
-export function client() {
-  return configuredXianyuClient();
-}
-
-export async function finishAdminWrite(account: AdminAccount) {
-  if (!publicationEnabled()) return account;
-  try {
-    const state = await processPublication(account.id);
-    if (!state) return account;
-    const fresh = await getAdminAccountById(account.id);
-    return { ...(fresh ?? account), xianyuSync: state };
-  } catch {
-    // The local transaction already committed. Never prompt the user to create it twice.
-    return { ...account, xianyuSync: "failed" };
-  }
-}
-
-export async function catalog(page: number) {
-  const sdk = client();
-  const [shops, products, templates] = await Promise.all([
-    sdk.shops(),
-    sdk.products(page),
-    listPublishTemplates(),
-  ]);
+function content(
+  product: ProductDetail,
+  row: NonNullable<ProductDetail["publish_shop"]>[number],
+) {
   return {
-    shops: shops.map((s) => ({
-      id: s.authorize_id,
-      name: s.shop_name || s.user_name,
-      template: templates.find((t) => t.shopId === s.authorize_id)?.productId,
-      valid: s.is_valid,
-    })),
-    ...products,
+    title: row.title || product.title,
+    description: (row.content ?? "").trim(),
+    images: row.images ?? [],
+    priceCents: product.price,
+    status: product.product_status,
   };
 }
 
 export async function preview(productId: string) {
-  const sdk = client();
+  const sdk = configuredXianyuClient();
   const [shops, product] = await Promise.all([
     sdk.shops(),
     sdk.detail(productId),
@@ -72,31 +41,4 @@ export async function preview(productId: string) {
       };
     }),
   };
-}
-function content(
-  product: ProductDetail,
-  row: NonNullable<ProductDetail["publish_shop"]>[number],
-) {
-  return {
-    title: row.title || product.title,
-    description: (row.content ?? "").trim(),
-    images: row.images ?? [],
-    priceCents: product.price,
-    status: product.product_status,
-  };
-}
-export async function importPreview(
-  productId: string,
-  updated: number,
-): Promise<RemoteListing[]> {
-  const data = await preview(productId);
-  if (data.updated !== updated)
-    throw new DomainError("STALE_LISTING", "商品已更新，请重新查看详情", 409);
-  if (!data.listings.length)
-    throw new DomainError("EMPTY_LISTING", "暂无可关联的店铺商品");
-  return data.listings.map(({ itemId, shop, ...rest }) => {
-    if (!shop?.valid || !itemId || itemId === "0")
-      throw new DomainError("MISSING_SHOP", "请核对店铺授权和闲鱼商品编号");
-    return { productId, updated, itemId, shop, ...rest };
-  });
 }

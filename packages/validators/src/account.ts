@@ -2,11 +2,12 @@ import z from "zod";
 import {
   ACCOUNT_SORT,
   ACCOUNT_SORT_VALUES,
-  ACCOUNT_STATUS,
   DEFAULT_GAME_KEY,
   HOME_GAME_FILTER,
   HOME_GAME_FILTERS,
+  PRODUCT_VIEW_TAB_VALUES,
   SHOP_GAME_ATTRIBUTE_FILTERS,
+  XIANYU_SYNC_STATE_VALUES,
 } from "@wuliuqi/types";
 import type { ShopAttributeFilterQueryKey } from "@wuliuqi/types";
 import {
@@ -46,6 +47,13 @@ const optionalDateTimeFromQuery = z.preprocess(
     .transform((value) => new Date(value))
     .optional(),
 );
+
+const optionalBooleanFromQuery = z.preprocess((value) => {
+  if (value === "" || value === undefined || value === "all") return undefined;
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return value;
+}, z.boolean().optional());
 
 export const accountAttributesSchema = z.record(
   z.string().trim().min(1),
@@ -144,6 +152,13 @@ export type ShopHomeAccountListQuery = z.infer<
 
 export const adminAccountListQuerySchema = accountListQuerySchema
   .safeExtend({
+    tab: z.enum(PRODUCT_VIEW_TAB_VALUES).optional(),
+    remote_status: optionalNumberFromQuery.pipe(z.number().int().optional()),
+    show_in_shop: optionalBooleanFromQuery,
+    sold: optionalBooleanFromQuery,
+    ignored: z.enum(["all", "true", "false"]).optional(),
+    shop_id: optionalString,
+    sync_state: z.enum(XIANYU_SYNC_STATE_VALUES).optional(),
     updated_from: optionalDateTimeFromQuery,
     updated_to: optionalDateTimeFromQuery,
   })
@@ -158,50 +173,75 @@ export const adminAccountListQuerySchema = accountListQuerySchema
     },
   );
 
-const publishShopId = z
+const shopIdSchema = z
   .string()
-  .regex(/^[1-9]\d{0,18}$/)
-  .nullish();
+  .trim()
+  .regex(/^[1-9]\d{0,18}$/, "请选择有效的授权闲鱼店铺");
+
+const nullableOptionalEmail = z.preprocess(
+  (value) => (value === "" ? null : value),
+  z.string().trim().min(1).max(255).nullable().optional(),
+);
+
 export const adminAccountCreateSchema = z.object({
-  publishShopId,
-  publishShopIds: z.never().optional(),
+  shopId: shopIdSchema,
   gameKey: gameKeyBodyField,
-  serialNumber: optionalString,
-  images: z.array(z.string().trim().min(1)).min(1, "请至少上传一张图片"),
-  attributes: accountAttributesSchema.default({}),
-  price: z.coerce.number().min(0, "价格不能为负数"),
-  costPrice: z.coerce.number().min(0, "成本价不能为负数").default(0),
-  title: z.string().trim().min(1, "标题为必填项"),
-  description: z.string().trim().min(1, "描述为必填项"),
-  xianyuUrl: optionalString,
-  email: optionalString,
-  status: writableAccountStatusFieldSchema.default(ACCOUNT_STATUS.listed),
+  title: z.string().trim().min(1, "标题为必填项").max(255),
+  description: z.string().trim().min(5, "闲鱼描述至少 5 个字符").max(5000),
+  images: z
+    .array(z.string().trim().min(1))
+    .min(1, "请至少上传一张图片")
+    .max(9, "闲鱼最多支持 9 张图片"),
+  price: z.coerce.number().positive("闲鱼售价必须大于 0"),
+  publishNow: z.boolean().optional().default(false),
+  showInShop: z.boolean().optional().default(false),
+  attributes: accountAttributesSchema.optional().default({}),
+  costPrice: z.coerce.number().min(0, "成本价不能为负数").optional().default(0),
+  email: nullableOptionalEmail,
 });
 
 export const adminAccountUpdateSchema = z
   .object({
-    publishShopId,
-    publishShopIds: z.never().optional(),
-    serialNumber: optionalString,
+    // Xianyu public fields
+    title: z.string().trim().min(1, "标题为必填项").max(255).optional(),
+    description: z
+      .string()
+      .trim()
+      .min(5, "闲鱼描述至少 5 个字符")
+      .max(5000)
+      .optional(),
     images: z
       .array(z.string().trim().min(1))
       .min(1, "请至少上传一张图片")
+      .max(9, "闲鱼最多支持 9 张图片")
       .optional(),
-    attributes: accountAttributesSchema.optional(),
-    price: z.coerce.number().min(0, "价格不能为负数").optional(),
-    costPrice: z.coerce.number().min(0, "成本价不能为负数").optional(),
-    title: z.string().trim().min(1, "标题为必填项").optional(),
-    description: z.string().trim().min(1, "描述为必填项").optional(),
-    xianyuUrl: optionalString,
-    email: optionalString,
+    price: z.coerce.number().positive("闲鱼售价必须大于 0").optional(),
     status: writableAccountStatusFieldSchema.optional(),
+    expectedRemoteUpdateTime: z.coerce.number().int().nonnegative().optional(),
+
+    // Local extension fields
+    showInShop: z.boolean().optional(),
+    ignored: z.boolean().optional(),
+    attributes: accountAttributesSchema.optional(),
+    costPrice: z.coerce.number().min(0, "成本价不能为负数").optional(),
+    soldPrice: z.coerce
+      .number()
+      .min(0, "成交价不能为负数")
+      .nullable()
+      .optional(),
+    email: nullableOptionalEmail,
   })
-  .refine((data) => Object.keys(data).length > 0, {
-    message: "请至少提供一个要更新的字段",
-  });
+  .refine(
+    (data) =>
+      Object.keys(data).some((key) => key !== "expectedRemoteUpdateTime"),
+    {
+      message: "请至少提供一个要更新的字段",
+    },
+  );
 
 export const accountStatusSchema = z.object({
   status: writableAccountStatusFieldSchema,
+  expectedRemoteUpdateTime: z.coerce.number().int().nonnegative().optional(),
 });
 
 export const adminAccountSellSchema = z.object({

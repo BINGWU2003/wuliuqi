@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
+import { SyncDirectionBadge, SyncResultBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -19,7 +20,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { channelLabel } from "@/lib/channel-label";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,6 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
     title: string;
     description: string;
     body: object;
-    destructive?: boolean;
   } | null>(null);
 
   const { history, error } = state;
@@ -103,9 +102,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
     try {
       const result = await requestJson<{ message: string }>(api, {
         method: "POST",
-        body: JSON.stringify({
-          ...pendingConfirm.body,
-        }),
+        body: JSON.stringify(pendingConfirm.body),
       });
       toast.success(result.message);
       setPendingConfirm(null);
@@ -119,21 +116,19 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
 
   return (
     <PageContainer
-      pageTitle={history ? `${history.serial} · 同步与变更历史` : "商品历史"}
-      pageDescription="查看账号的渠道同步历史和公开字段变更。"
+      pageTitle={
+        history
+          ? `${history.serial ?? `#${history.productId}`} · 同步与变更历史`
+          : "商品历史"
+      }
+      pageDescription="查看该闲鱼商品的双向同步日志与操作审计记录，支持一键恢复历史公开字段。"
       pageHeaderAction={
         <>
           <Link
             href="/dashboard/accounts"
             className={cn(buttonVariants({ variant: "outline" }))}
           >
-            账号列表
-          </Link>
-          <Link
-            href="/dashboard/xianyu?view=local"
-            className={cn(buttonVariants({ variant: "outline" }))}
-          >
-            待审核商品
+            商品管理
           </Link>
           <Link
             href="/dashboard/xianyu/sync"
@@ -157,9 +152,9 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
               <EmptyMedia variant="icon">
                 <Icons.history />
               </EmptyMedia>
-              <EmptyTitle>请选择要查看的账号或闲鱼商品</EmptyTitle>
+              <EmptyTitle>请选择要查看的商品</EmptyTitle>
               <EmptyDescription>
-                从账号列表的更多操作进入商品历史。
+                从商品管理的更多操作菜单进入商品历史。
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -173,46 +168,58 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
         ) : null}
 
         {history ? (
-          <div
-            aria-busy={busy || undefined}
-            className={cn(
-              "space-y-4 transition-opacity",
-              busy && "opacity-60 delay-150",
-            )}
-          >
+          <div className="space-y-4">
             <Card className="shadow-none">
               <CardHeader>
-                <CardTitle className="text-base">
-                  当前商品 ·{" "}
-                  {history.archived
-                    ? "已删除"
-                    : history.current.status === 3
-                      ? "已售"
-                      : history.current.status === 1
-                        ? "已上架"
-                        : "已下架"}{" "}
-                  ·{" "}
-                  {channelLabel(history.publication ?? history.links[0]?.state)}
+                <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                  <span>{history.shopName}</span>
+                  <Badge variant="outline">管家 #{history.productId}</Badge>
+                  {history.itemId ? (
+                    <Badge variant="outline">闲鱼 #{history.itemId}</Badge>
+                  ) : null}
+                  <SyncResultBadge result={history.syncState} />
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <FieldsPreview item={history.current} />
-                {history.links.length > 0 ? (
-                  <div className="border-border space-y-1.5 border-t pt-3 text-xs">
-                    {history.links.map((l) => (
-                      <Link
-                        className="text-primary block underline underline-offset-2"
-                        key={l.itemId}
-                        href={"/dashboard/xianyu/sync?accountId=" + history.id}
-                      >
-                        {l.shop} · 闲鱼 {l.itemId} · {channelLabel(l.state)} ·
-                        同步日志
-                      </Link>
-                    ))}
-                  </div>
+                {history.syncMessage ? (
+                  <Alert variant="destructive">
+                    <Icons.alertCircle className="size-4" />
+                    <AlertDescription>{history.syncMessage}</AlertDescription>
+                  </Alert>
                 ) : null}
               </CardContent>
             </Card>
+
+            {history.syncLogs.length > 0 ? (
+              <Card className="shadow-none">
+                <CardHeader>
+                  <CardTitle className="text-base">最近同步流水</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  {history.syncLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="border-border flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <SyncDirectionBadge direction={log.direction} />
+                        <span className="font-medium">{log.action}</span>
+                        <SyncResultBadge result={log.result} />
+                        {log.message ? (
+                          <span className="text-muted-foreground">
+                            {log.message}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="text-muted-foreground font-mono">
+                        {new Date(log.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ) : null}
 
             {history.events.length === 0 ? (
               <Empty className="border">
@@ -220,9 +227,9 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
                   <EmptyMedia variant="icon">
                     <Icons.history />
                   </EmptyMedia>
-                  <EmptyTitle>暂无变更记录</EmptyTitle>
+                  <EmptyTitle>暂无操作审计记录</EmptyTitle>
                   <EmptyDescription>
-                    当前商品还没有历史同步或编辑快照记录。
+                    在管理后台或开放平台编辑商品后，变更快照会记录于此。
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -232,9 +239,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
                   <CardContent className="space-y-2 p-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <strong>{e.action}</strong>
-                      <Badge variant="secondary">
-                        {channelLabel(e.result)}
-                      </Badge>
+                      <SyncResultBadge result={e.result} />
                       <span className="text-muted-foreground text-xs">
                         {new Date(e.createdAt).toLocaleString()} ·{" "}
                         {e.source === "sync"
@@ -256,16 +261,12 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
                           <FieldsPreview item={e.restore} />
                           <Button
                             size="sm"
-                            disabled={
-                              busy ||
-                              history.archived ||
-                              history.current.status === 3
-                            }
+                            disabled={busy || history.current.status === 3}
                             onClick={() =>
                               setPendingConfirm({
-                                title: "恢复历史字段",
+                                title: "恢复历史公开字段",
                                 description:
-                                  "确认恢复以上标题、描述、售价和图片？已关联的闲鱼商品也会同步，销售状态不会从历史版本恢复。",
+                                  "确认恢复以上标题、描述、售价和图片并实时推送至闲鱼？销售状态不会被覆盖。",
                                 body: {
                                   action: "restore",
                                   accountId: history.id,
@@ -275,7 +276,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
                               })
                             }
                           >
-                            恢复这四项字段
+                            恢复并同步闲鱼
                           </Button>
                         </div>
                       ) : null}
@@ -324,8 +325,7 @@ export function XianyuOperationsView({ accountId }: { accountId?: string }) {
         loading={busy}
         title={pendingConfirm?.title}
         description={pendingConfirm?.description}
-        confirmLabel="确认执行"
-        variant={pendingConfirm?.destructive ? "destructive" : "default"}
+        confirmLabel="确认恢复"
         onClose={() => setPendingConfirm(null)}
         onConfirm={() => void executePendingConfirm()}
       />
@@ -341,29 +341,10 @@ export function XianyuOperationsSkeleton() {
           <Skeleton className="h-5 w-52" />
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex gap-3">
-            <Skeleton className="size-16 shrink-0 rounded-lg" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-3.5 w-full" />
-            </div>
-          </div>
-          <Skeleton className="h-3.5 w-64" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-3.5 w-full" />
         </CardContent>
       </Card>
-      {Array.from({ length: 3 }).map((_, index) => (
-        <Card key={index} className="py-0 shadow-none">
-          <CardContent className="space-y-2 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-5 w-14 rounded-full" />
-              <Skeleton className="h-3.5 w-48" />
-            </div>
-            <Skeleton className="h-3.5 w-28" />
-          </CardContent>
-        </Card>
-      ))}
     </div>
   );
 }

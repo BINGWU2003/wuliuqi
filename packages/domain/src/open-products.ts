@@ -6,33 +6,46 @@ import {
   adminAccountUpdateSchema,
   batchInput,
   productCreate,
-  type ProductChange,
   type Permission,
+  type ProductChange,
 } from "@wuliuqi/validators";
-import { plainDescription } from "@wuliuqi/xianyu";
+import { DomainError } from "./admin";
+import { audit, requirePermission, type Caller } from "./platform";
 import {
-  createAdminAccount,
-  updateAdminAccount,
-  deleteAdminAccount,
-  DomainError,
-} from "./admin";
-import { asRichText } from "./xianyu";
-import { requirePermission, audit, type Caller } from "./platform";
+  createXianyuProduct,
+  deleteXianyuProduct,
+  updateXianyuProduct,
+  type Gateway,
+} from "./xianyu-sync";
+import { deriveAccountStatus, normalizeImages } from "./serializers";
 
 type Tx = Prisma.TransactionClient;
-const options = { isolationLevel: "Serializable" as const, timeout: 20000 };
+const serializable = {
+  isolationLevel: "Serializable" as const,
+  timeout: 20000,
+};
+
 function stale(): never {
   throw new DomainError("STALE", "商品或授权已变化，请重新获取并提交", 409);
 }
+
 export function openProduct(a: AdminAccount, permissions: Permission[] = []) {
   return {
     id: a.id,
     version: a.updatedAt!,
+    productId: a.productId,
+    itemId: a.itemId,
+    shopId: a.shopId,
+    shopName: a.shopName,
     serialNumber: a.serialNumber,
     title: a.title,
-    description: plainDescription(a.description),
+    description: a.description,
     price: a.price,
     status: a.status,
+    remoteStatus: a.remoteStatus,
+    syncState: a.syncState,
+    showInShop: a.showInShop,
+    ignored: a.ignored,
     images: a.images,
     attributes: a.attributes,
     xianyuUrl: a.xianyuUrl,
@@ -40,7 +53,8 @@ export function openProduct(a: AdminAccount, permissions: Permission[] = []) {
     ...(permissions.includes("cost") ? { costPrice: a.costPrice } : {}),
   };
 }
-async function active(tx: Tx, who: Caller) {
+
+async function active(tx: Pick<Tx, "apiDevice">, who: Caller) {
   if (
     !(await tx.apiDevice.findFirst({
       where: {
@@ -54,63 +68,64 @@ async function active(tx: Tx, who: Caller) {
   )
     stale();
 }
-export async function openCreate(who: Caller, body: unknown) {
+
+export async function openCreate(
+  who: Caller,
+  body: unknown,
+  gateway?: Gateway,
+) {
   requirePermission(who, "edit");
   const input = productCreate.parse(body);
-  if (input.status === 1 || input.publishShopId)
+  if (input.publishNow || input.showInShop) {
     requirePermission(who, "publish");
-  return prisma.$transaction(async (tx) => {
-    await active(tx, who);
-    const created = await createAdminAccount(
-      adminAccountCreateSchema.parse({
-        ...input,
-        description: asRichText(input.description),
-      }),
-      tx,
-    );
-    await audit(who, "创建商品", "成功", tx, created.id, {
-      after: openProduct(created),
-    });
-    return openProduct(created, who.permissions);
-  }, options);
-}
-async function before(tx: Tx, c: ProductChange) {
-  const a = await tx.codmAccount.findUnique({
-    where: { id: c.id, deletedAt: null },
+  }
+  await active(prisma, who);
+  const created = await createXianyuProduct(
+    adminAccountCreateSchema.parse(input),
+    who.actor,
+    gateway,
+  );
+  await audit(who, "创建商品", "成功", prisma, created.id, {
+    after: openProduct(created),
   });
-  if (!a || a.updatedAt.toISOString() !== c.version) stale();
+  return openProduct(created, who.permissions);
+}
+
+async function beforeSnapshot(tx: Pick<Tx, "xianyuProduct">, c: ProductChange) {
+  const p = await tx.xianyuProduct.findUnique({ where: { id: c.id } });
+  if (!p || p.updatedAt.toISOString() !== c.version) stale();
   return {
-    title: a.title,
-    description: plainDescription(a.describe ?? ""),
-    price: Number(a.price),
-    status: a.status,
-    images: a.images ?? [],
-    attributes: a.attributes ?? {},
+    productId: p.productId,
+    title: p.title,
+    description: p.description,
+    price: Number(p.price),
+    status: deriveAccountStatus(p.remoteStatus, p.soldAt),
+    remoteStatus: p.remoteStatus,
+    showInShop: p.showInShop,
+    ignored: p.ignored,
+    images: normalizeImages(p.images),
+    attributes: p.attributes ?? {},
     version: c.version,
   };
 }
-async function apply(tx: Tx, who: Caller, c: ProductChange) {
-  const original = await before(tx, c);
+
+async function applyChange(who: Caller, c: ProductChange, gateway?: Gateway) {
+  const original = await beforeSnapshot(prisma, c);
   if (c.action === "delete") {
-    await deleteAdminAccount(c.id, undefined, tx);
-    await audit(who, "删除账号", "成功", tx, c.id, { before: original });
+    await deleteXianyuProduct(c.id, who.actor, gateway);
+    await audit(who, "删除商品", "成功", prisma, c.id, { before: original });
     return;
   }
-  const patch = adminAccountUpdateSchema.parse({
-    ...c.patch,
-    description:
-      c.patch.description === undefined
-        ? undefined
-        : asRichText(c.patch.description),
-  });
-  const result = await updateAdminAccount(c.id, patch, undefined, tx);
-  await audit(who, "修改商品", "成功", tx, c.id, {
+  const patch = adminAccountUpdateSchema.parse(c.patch);
+  const result = await updateXianyuProduct(c.id, patch, who.actor, gateway);
+  await audit(who, "修改商品", "成功", prisma, c.id, {
     before: original,
     patch: c.patch,
     version: result.updatedAt!,
   });
   return openProduct(result, who.permissions);
 }
+
 export function checkChanges(
   who: Caller,
   changes: ProductChange[],
@@ -123,36 +138,50 @@ export function checkChanges(
       for (const key of Object.keys(c.patch))
         requirePermission(
           who,
-          key === "status" ? "publish" : key === "price" ? "price" : "edit",
+          key === "status" || key === "showInShop"
+            ? "publish"
+            : key === "price"
+              ? "price"
+              : key === "costPrice"
+                ? "cost"
+                : key === "email"
+                  ? "email"
+                  : "edit",
         );
   }
 }
+
 export async function submitChanges(
   who: Caller,
   raw: ProductChange[],
   batch = false,
+  gateway?: Gateway,
 ) {
   const { changes } = batchInput.parse({ changes: raw });
   checkChanges(who, changes, batch);
+  await active(prisma, who);
+
+  const single = changes[0]!;
+  if (
+    !batch &&
+    changes.length === 1 &&
+    single.action === "edit" &&
+    single.patch.price === undefined
+  ) {
+    return { product: await applyChange(who, single, gateway) };
+  }
+
   return prisma.$transaction(async (tx) => {
     await active(tx, who);
-    const single = changes[0]!;
-    if (
-      !batch &&
-      changes.length === 1 &&
-      single.action === "edit" &&
-      single.patch.price === undefined
-    ) {
-      return { product: await apply(tx, who, single) };
-    }
     const preview = [];
-    for (const c of changes)
-      preview.push({ ...c, before: await before(tx, c) });
+    for (const c of changes) {
+      preview.push({ ...c, before: await beforeSnapshot(tx, c) });
+    }
     const request = await tx.apiApproval.create({
       data: {
         deviceId: who.deviceId,
         changes: preview,
-        expiresAt: new Date(Date.now() + 600000),
+        expiresAt: new Date(Date.now() + 600_000),
       },
     });
     await audit(who, "申请确认", "待确认", tx, undefined, {
@@ -167,8 +196,9 @@ export async function submitChanges(
         state: request.state,
       },
     };
-  }, options);
+  }, serializable);
 }
+
 export async function approvalStatus(who: Caller, id: string) {
   const row = await prisma.apiApproval.findFirst({
     where: { id, deviceId: who.deviceId },
@@ -183,8 +213,14 @@ export async function approvalStatus(who: Caller, id: string) {
     expiresAt: row.expiresAt,
   };
 }
-export async function decideChanges(actor: number, id: string, allow: boolean) {
-  return prisma.$transaction(async (tx) => {
+
+export async function decideChanges(
+  actor: number,
+  id: string,
+  allow: boolean,
+  gateway?: Gateway,
+) {
+  const { who, changes } = await prisma.$transaction(async (tx) => {
     const where = {
       id,
       state: "pending",
@@ -196,30 +232,44 @@ export async function decideChanges(actor: number, id: string, allow: boolean) {
       include: { device: true },
     });
     if (!request) stale();
-    const who = {
+
+    const caller: Caller = {
       actor,
       deviceId: request.deviceId,
       privateRead: false,
       permissions: request.device.permissions as Permission[],
     };
-    const result = await tx.apiApproval.updateMany({
-      where,
-      data: { state: allow ? "applied" : "rejected" },
-    });
-    if (!result.count) stale();
-    await audit(who, "网页确认", allow ? "通过" : "拒绝", tx, undefined, {
-      id,
-    });
-    if (!allow) return [];
-    const { changes } = batchInput.parse({
+
+    const parsed = batchInput.parse({
       changes: (request.changes as unknown as ProductChange[]).map((c) =>
         c.action === "delete"
           ? { action: c.action, id: c.id, version: c.version }
           : { action: c.action, id: c.id, version: c.version, patch: c.patch },
       ),
     });
-    checkChanges(who, changes, false);
-    for (const c of changes) await apply(tx, who, c);
-    return changes.map((c) => c.id);
-  }, options);
+
+    if (allow) {
+      checkChanges(caller, parsed.changes, false);
+      for (const c of parsed.changes) {
+        await beforeSnapshot(tx, c);
+      }
+    }
+
+    const result = await tx.apiApproval.updateMany({
+      where,
+      data: { state: allow ? "applied" : "rejected" },
+    });
+    if (!result.count) stale();
+
+    await audit(caller, "网页确认", allow ? "通过" : "拒绝", tx, undefined, {
+      id,
+    });
+
+    return { who: caller, changes: allow ? parsed.changes : [] };
+  }, serializable);
+
+  for (const c of changes) {
+    await applyChange(who, c, gateway);
+  }
+  return changes.map((c) => c.id);
 }

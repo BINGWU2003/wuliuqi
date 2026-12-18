@@ -1,15 +1,14 @@
-import { adminWrite } from "@wuliuqi/domain";
-import { finishAdminWrite } from "@/lib/xianyu";
 import {
-  deleteAdminAccount,
-  removeRemoteDraft,
+  deleteXianyuProduct,
   getAdminAccountById,
-  updateAdminAccount,
+  updateXianyuProduct,
 } from "@wuliuqi/domain";
 import { adminAccountUpdateSchema } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
 import { fail, handleError, ok, parseId } from "@/lib/api-response";
 import { requireAdminSession } from "@/lib/session";
+
+export const maxDuration = 60;
 
 type Params = Promise<{ id: string }>;
 
@@ -23,21 +22,21 @@ export async function GET(
     const id = parseId(rawId);
 
     if (!id) {
-      return fail("BAD_REQUEST", "无效的账号ID", 400);
+      return fail("BAD_REQUEST", "无效的商品ID", 400);
     }
 
-    const account = await getAdminAccountById(
+    const product = await getAdminAccountById(
       id,
       request.nextUrl.searchParams.get("game_key") ?? undefined,
     );
 
-    if (!account) {
-      return fail("NOT_FOUND", "账号未找到", 404);
+    if (!product) {
+      return fail("NOT_FOUND", "商品未找到", 404);
     }
 
-    return ok(account);
+    return ok(product);
   } catch (error) {
-    return handleError(error, "获取账号详情失败");
+    return handleError(error, "获取商品详情失败");
   }
 }
 
@@ -51,27 +50,20 @@ export async function PATCH(
     const id = parseId(rawId);
 
     if (!id) {
-      return fail("BAD_REQUEST", "无效的账号ID", 400);
+      return fail("BAD_REQUEST", "无效的商品ID", 400);
     }
 
     const input = adminAccountUpdateSchema.parse(await request.json());
-    const account = await adminWrite(actor, "编辑商品", id, (tx) =>
-      updateAdminAccount(
-        id,
-        input,
-        request.nextUrl.searchParams.get("game_key") ?? undefined,
-        tx,
-      ),
-    );
+    const product = await updateXianyuProduct(id, input, actor);
 
-    return ok(await finishAdminWrite(account));
+    return ok(product);
   } catch (error) {
-    return handleError(error, "更新账号失败");
+    return handleError(error, "更新商品失败");
   }
 }
 
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   segmentData: { params: Params },
 ) {
   try {
@@ -80,21 +72,12 @@ export async function DELETE(
     const id = parseId(rawId);
 
     if (!id) {
-      return fail("BAD_REQUEST", "无效的账号ID", 400);
+      return fail("BAD_REQUEST", "无效的商品ID", 400);
     }
 
-    const remote = request.nextUrl.searchParams.get("removeDraft");
-    if (remote) await removeRemoteDraft(id, remote);
-    await adminWrite(actor, "删除账号", id, (tx) =>
-      deleteAdminAccount(
-        id,
-        request.nextUrl.searchParams.get("game_key") ?? undefined,
-        tx,
-      ),
-    );
-
-    return ok({ deleted: true });
+    const result = await deleteXianyuProduct(id, actor);
+    return ok(result);
   } catch (error) {
-    return handleError(error, "删除账号失败");
+    return handleError(error, "删除商品失败");
   }
 }

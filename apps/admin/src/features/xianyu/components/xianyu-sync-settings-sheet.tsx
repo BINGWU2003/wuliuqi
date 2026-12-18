@@ -6,8 +6,8 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Icons } from "@/components/icons";
+import { EnabledStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FieldGroup } from "@/components/ui/field";
@@ -34,6 +34,7 @@ const syncSettingsSchema = z.object({
   incremental: z.boolean(),
   full: z.boolean(),
   ai: z.boolean(),
+  autoShowInShop: z.boolean(),
   minutes: z
     .number({ error: "请输入增量间隔" })
     .int("增量间隔需为整数")
@@ -87,6 +88,7 @@ export function XianyuSyncSettingsSheet({
       incremental: false,
       full: false,
       ai: false,
+      autoShowInShop: false,
       minutes: 5 as number | undefined,
       retries: 3 as number | undefined,
     },
@@ -102,6 +104,7 @@ export function XianyuSyncSettingsSheet({
           incremental: value.incremental,
           full: value.full,
           ai: value.ai,
+          autoShowInShop: value.ai && value.autoShowInShop,
           minutes: value.minutes ?? 5,
           retries: value.retries ?? 3,
         },
@@ -119,6 +122,7 @@ export function XianyuSyncSettingsSheet({
       incremental: data.options.incremental,
       full: data.options.full,
       ai: data.options.ai,
+      autoShowInShop: data.options.autoShowInShop,
       minutes: data.options.minutes,
       retries: data.options.retries,
     });
@@ -136,9 +140,11 @@ export function XianyuSyncSettingsSheet({
           <div className="flex items-center gap-2">
             <SheetTitle>闲鱼同步策略与调度</SheetTitle>
             {data ? (
-              <Badge variant={data.options.enabled ? "default" : "secondary"}>
-                {data.options.enabled ? "已开启" : "已暂停"}
-              </Badge>
+              <EnabledStatusBadge
+                enabled={data.options.enabled}
+                enabledLabel="已开启"
+                disabledLabel="已暂停"
+              />
             ) : null}
           </div>
           <SheetDescription>
@@ -208,7 +214,7 @@ export function XianyuSyncSettingsSheet({
                       variant="outline"
                       loading={activeScan === "incremental"}
                       loadingLabel="增量扫描中…"
-                      disabled={busy || !data.options.enabled}
+                      disabled={busy}
                       onClick={() =>
                         actionMutation.mutate({
                           action: "scan",
@@ -225,7 +231,7 @@ export function XianyuSyncSettingsSheet({
                       variant="outline"
                       loading={activeScan === "full"}
                       loadingLabel="全量核对中…"
-                      disabled={busy || !data.options.enabled}
+                      disabled={busy}
                       onClick={() =>
                         actionMutation.mutate({
                           action: "scan",
@@ -272,11 +278,26 @@ export function XianyuSyncSettingsSheet({
                     <form.AppField name="ai">
                       {(field) => (
                         <field.CheckboxField
-                          label="AI 属性建议"
+                          label="同步新商品自动 AI 提取属性"
                           disabled={busy}
                         />
                       )}
                     </form.AppField>
+                  </div>
+                  <div className="border-border border-t pt-3">
+                    <form.Subscribe selector={(s) => s.values.ai}>
+                      {(aiEnabled) => (
+                        <form.AppField name="autoShowInShop">
+                          {(field) => (
+                            <field.SwitchField
+                              label="提取后自动上架前台"
+                              description="同步到新在售商品且提取出至少 1 项游戏属性时，自动开启前台展示并分配序列号；无属性杂项自动跳过"
+                              disabled={busy || !aiEnabled}
+                            />
+                          )}
+                        </form.AppField>
+                      )}
+                    </form.Subscribe>
                   </div>
                 </div>
 

@@ -6,35 +6,42 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { ColumnDef } from "@tanstack/react-table";
+import { type ColumnDef, Subscribe } from "@tanstack/react-table";
 import {
   ACCOUNT_SORT,
   ACCOUNT_STATUS,
-  ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
+  XIANYU_REMOTE_STATUS,
+  XIANYU_REMOTE_STATUS_LABELS,
+  XIANYU_SYNC_STATE,
   type AccountSort,
   type AdminAccount,
+  type XianyuSyncState,
 } from "@wuliuqi/types";
 import { format } from "date-fns";
 import Image from "next/image";
 import Link from "next/link";
 import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { toast } from "sonner";
-import { z } from "zod";
 import { CellTooltip } from "@/components/cell-tooltip";
 import { DataTable } from "@/components/data-table/data-table";
 import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
-
-import { AccountStatusBadge } from "@/components/status-badge";
+import { AlertModal } from "@/components/modal/alert-modal";
+import {
+  StatusBadge,
+  SyncResultBadge,
+  XianyuRemoteStatusBadge,
+} from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DateRangePicker,
   type DateRangePreset,
@@ -65,60 +72,120 @@ import {
 import { Input } from "@/components/ui/input";
 import { LoadingButton } from "@/components/ui/loading-button";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Spinner } from "@/components/ui/spinner";
-import { useDataTable } from "@/hooks/use-data-table";
-import { channelLabel } from "@/lib/channel-label";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { useDataTable } from "@/hooks/use-data-table";
+import {
+  bulkUpdateAccounts,
   deleteAccount,
-  requestJson,
   fetchAccounts,
+  fetchLocalShops,
+  saveShopTemplate,
   sellAccount,
+  triggerManualSync,
+  updateAccount,
   updateAccountStatus,
+  verifyProduct,
+  type BatchEnrichScope,
+  type BatchEnrichTarget,
+  type BulkLocalOperation,
 } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
-import { useAppForm } from "@/lib/form";
 import { formatDate, formatPrice } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, scrollPageToTop } from "@/lib/utils";
 import { AccountDialog } from "./account-dialog";
+import { BatchEnrichDialog } from "./batch-enrich-dialog";
 
 const DATE_PRESET_ITEMS = [
   { value: "all", label: "全部日期" },
   { value: "today", label: "今天" },
   { value: "this_week", label: "本周" },
   { value: "this_month", label: "本月" },
-  { value: "last_month", label: "上月" },
   { value: "last_7_days", label: "近 7 天" },
   { value: "last_30_days", label: "近 30 天" },
 ] as const;
 
-const STATUS_OPTIONS = [
-  { value: "all", label: "全部状态" },
+const SORT_OPTIONS: Array<{ value: AccountSort; label: string }> = [
+  { value: ACCOUNT_SORT.latest, label: "最近更新" },
+  { value: ACCOUNT_SORT.priceAsc, label: "售价从低到高" },
+  { value: ACCOUNT_SORT.priceDesc, label: "售价从高到低" },
+];
+
+const SYNC_STATE_OPTIONS = [
+  { value: "all", label: "全部同步态" },
+  { value: XIANYU_SYNC_STATE.synced, label: "已同步" },
+  { value: XIANYU_SYNC_STATE.verifying, label: "确认中" },
+  { value: XIANYU_SYNC_STATE.failed, label: "同步异常" },
+];
+
+const REMOTE_STATUS_OPTIONS = [
+  { value: "all", label: "全部闲鱼状态" },
   {
-    value: String(ACCOUNT_STATUS.listed),
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.listed],
+    value: String(XIANYU_REMOTE_STATUS.listed),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.listed]!,
   },
   {
-    value: String(ACCOUNT_STATUS.unlisted),
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
+    value: String(XIANYU_REMOTE_STATUS.draft),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.draft]!,
   },
   {
-    value: String(ACCOUNT_STATUS.sold),
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
+    value: String(XIANYU_REMOTE_STATUS.unlisted),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.unlisted]!,
+  },
+  {
+    value: String(XIANYU_REMOTE_STATUS.sold),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.sold]!,
+  },
+  {
+    value: String(XIANYU_REMOTE_STATUS.soldOut),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.soldOut]!,
+  },
+  {
+    value: String(XIANYU_REMOTE_STATUS.autoUnlisted),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.autoUnlisted]!,
+  },
+  {
+    value: String(XIANYU_REMOTE_STATUS.deleted),
+    label: XIANYU_REMOTE_STATUS_LABELS[XIANYU_REMOTE_STATUS.deleted]!,
   },
 ];
 
-const SORT_OPTIONS: Array<{ value: AccountSort; label: string }> = [
-  { value: ACCOUNT_SORT.latest, label: "最近更新" },
-  { value: ACCOUNT_SORT.priceAsc, label: "标价从低到高" },
-  { value: ACCOUNT_SORT.priceDesc, label: "标价从高到低" },
+const SHOW_IN_SHOP_OPTIONS = [
+  { value: "all", label: "全部前台状态" },
+  { value: "true", label: "前台已展" },
+  { value: "false", label: "前台隐藏" },
+];
+
+const SOLD_OPTIONS = [
+  { value: "all", label: "全部售出状态" },
+  { value: "false", label: "未售出" },
+  { value: "true", label: "已售出" },
+];
+
+const IGNORED_OPTIONS = [
+  { value: "false", label: "未忽略" },
+  { value: "true", label: "已忽略" },
+  { value: "all", label: "全部（含忽略）" },
 ];
 
 function parseDateValue(value: string): Date | undefined {
@@ -128,48 +195,35 @@ function parseDateValue(value: string): Date | undefined {
   return new Date(year, month - 1, day);
 }
 
-function getPresetDates(
-  range: string,
-  now = new Date(),
-): DateRange | undefined {
-  if (range === "all" || range === "custom") return undefined;
-  const from = new Date(now);
-  const to = new Date(now);
-  from.setHours(0, 0, 0, 0);
-  to.setHours(23, 59, 59, 999);
-
-  if (range === "this_week") {
-    const daysSinceMonday = (from.getDay() + 6) % 7;
-    from.setDate(from.getDate() - daysSinceMonday);
-  } else if (range === "this_month") {
-    from.setDate(1);
-  } else if (range === "last_month") {
-    from.setDate(1);
-    from.setMonth(from.getMonth() - 1);
-    to.setDate(0);
-  } else if (range === "last_7_days") {
-    from.setDate(from.getDate() - 6);
-  } else if (range === "last_30_days") {
-    from.setDate(from.getDate() - 29);
-  }
-
-  return { from, to };
-}
-
 function getDateRangeBounds(range: string, fromStr: string, toStr: string) {
   if (range === "all") return {};
+  const now = new Date();
+  let from: Date | undefined;
+  let to: Date | undefined;
+
   if (range === "custom") {
-    if (!fromStr || !toStr || fromStr > toStr) return {};
-    return {
-      updatedFrom: new Date(`${fromStr}T00:00:00`).toISOString(),
-      updatedTo: new Date(`${toStr}T23:59:59.999`).toISOString(),
-    };
+    from = parseDateValue(fromStr);
+    to = parseDateValue(toStr);
+    if (from) from.setHours(0, 0, 0, 0);
+    if (to) to.setHours(23, 59, 59, 999);
+  } else {
+    from = new Date(now);
+    to = new Date(now);
+    from.setHours(0, 0, 0, 0);
+    to.setHours(23, 59, 59, 999);
+    if (range === "this_week") {
+      from.setDate(from.getDate() - ((from.getDay() + 6) % 7));
+    } else if (range === "this_month") {
+      from.setDate(1);
+    } else if (range === "last_7_days") {
+      from.setDate(from.getDate() - 6);
+    } else if (range === "last_30_days") {
+      from.setDate(from.getDate() - 29);
+    }
   }
-  const presetDates = getPresetDates(range);
-  if (!presetDates?.from || !presetDates.to) return {};
   return {
-    updatedFrom: presetDates.from.toISOString(),
-    updatedTo: presetDates.to.toISOString(),
+    updated_from: from?.toISOString(),
+    updated_to: to?.toISOString(),
   };
 }
 
@@ -177,54 +231,54 @@ export function AccountsView() {
   const queryClient = useQueryClient();
   const [params, setParams] = useQueryStates(
     {
-      page: parseAsInteger.withDefault(1),
-      perPage: parseAsInteger.withDefault(20),
-      q: parseAsString.withDefault(""),
-      status: parseAsString.withDefault("all"),
+      remoteStatus: parseAsString.withDefault("all"),
+      showInShop: parseAsString.withDefault("all"),
+      sold: parseAsString.withDefault("all"),
+      ignored: parseAsString.withDefault("false"),
+      shopId: parseAsString.withDefault("all"),
+      syncState: parseAsString.withDefault("all"),
+      keyword: parseAsString.withDefault(""),
       sort: parseAsString.withDefault(ACCOUNT_SORT.latest),
       range: parseAsString.withDefault("all"),
       from: parseAsString.withDefault(""),
       to: parseAsString.withDefault(""),
-      create: parseAsString,
-      edit: parseAsInteger,
-      view: parseAsInteger,
+      page: parseAsInteger.withDefault(1),
+      limit: parseAsInteger.withDefault(20),
     },
-    { history: "replace", shallow: true },
+    { shallow: true },
   );
 
-  const [keywordInput, setKeywordInput] = useState(params.q);
-  const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
-  const [removeDraft, setRemoveDraft] = useState(false);
-  const removal = useQuery({
-    queryKey: ["removal", deleteTarget?.id],
-    queryFn: () =>
-      requestJson<{ productId?: string; shop?: string; canDelete: boolean }>(
-        "/api/xianyu?view=remove&accountId=" + deleteTarget?.id,
-      ),
-    enabled: !!deleteTarget,
-    retry: false,
-    gcTime: 0,
-  });
-  const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
+  const [keywordInput, setKeywordInput] = useState(params.keyword);
 
-  const sellForm = useAppForm({
-    defaultValues: {
-      soldPrice: 0 as number | undefined,
-    },
-    validators: {
-      onSubmit: z.object({
-        soldPrice: z
-          .number({ error: "请输入有效的成交价" })
-          .min(0, "成交价不能小于 0"),
-      }),
-    },
-    onSubmit: async ({ value }) => {
-      if (!sellTarget) return;
-      await sellMutation.mutateAsync({
-        account: sellTarget,
-        soldPrice: value.soldPrice ?? 0,
-      });
-    },
+  useEffect(() => {
+    const trimmed = keywordInput.trim();
+    if (trimmed === params.keyword) return;
+    const timer = window.setTimeout(() => {
+      void setParams({ keyword: trimmed, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [keywordInput, params.keyword, setParams]);
+  const [dialogState, setDialogState] = useState<{
+    open: boolean;
+    accountId?: number;
+    mode: "edit" | "view";
+  }>({ open: false, mode: "edit" });
+  const [priceTarget, setPriceTarget] = useState<AdminAccount | null>(null);
+  const [priceInput, setPriceInput] = useState("");
+  const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
+  const [sellInput, setSellInput] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [batchEnrichState, setBatchEnrichState] = useState<{
+    open: boolean;
+    scope: BatchEnrichScope | "selected";
+    autoShowInShop: boolean;
+    selectedItems: BatchEnrichTarget[];
+  }>({
+    open: false,
+    scope: "pending_shop",
+    autoShowInShop: true,
+    selectedItems: [],
   });
 
   const dateBounds = useMemo(
@@ -232,182 +286,272 @@ export function AccountsView() {
     [params.range, params.from, params.to],
   );
 
-  const datePresets = useMemo<DateRangePreset[]>(
-    () =>
-      DATE_PRESET_ITEMS.map((item) => ({
-        value: item.value,
-        label: item.label,
-        range: getPresetDates(item.value),
-      })),
-    [],
-  );
-
-  const selectedDateRange = useMemo<DateRange | undefined>(() => {
-    if (params.range === "custom") {
-      const from = parseDateValue(params.from);
-      const to = parseDateValue(params.to);
-      return from || to ? { from, to } : undefined;
-    }
-    return getPresetDates(params.range);
-  }, [params.range, params.from, params.to]);
-
-  const queryParams = useMemo(
+  const queryInput = useMemo(
     () => ({
       game_key: DEFAULT_GAME_KEY,
-      page: params.page,
-      limit: params.perPage,
-      keyword: params.q || undefined,
-      status:
-        params.status === "all"
+      remote_status:
+        params.remoteStatus === "all" ? undefined : Number(params.remoteStatus),
+      show_in_shop:
+        params.showInShop === "true" || params.showInShop === "false"
+          ? (params.showInShop as "true" | "false")
+          : undefined,
+      sold:
+        params.sold === "true" || params.sold === "false"
+          ? (params.sold as "true" | "false")
+          : undefined,
+      ignored: (params.ignored === "true" || params.ignored === "all"
+        ? params.ignored
+        : "false") as "all" | "true" | "false",
+      shop_id: params.shopId === "all" ? undefined : params.shopId,
+      sync_state:
+        params.syncState === "all"
           ? undefined
-          : (Number(params.status) as AdminAccount["status"]),
+          : (params.syncState as XianyuSyncState),
+      keyword: params.keyword || undefined,
       sort: params.sort as AccountSort,
-      updated_from: dateBounds.updatedFrom,
-      updated_to: dateBounds.updatedTo,
+      page: params.page,
+      limit: params.limit,
+      ...dateBounds,
     }),
     [
-      params.page,
-      params.perPage,
-      params.q,
-      params.status,
+      params.remoteStatus,
+      params.showInShop,
+      params.sold,
+      params.ignored,
+      params.shopId,
+      params.syncState,
+      params.keyword,
       params.sort,
+      params.page,
+      params.limit,
       dateBounds,
     ],
   );
 
   const accountsQuery = useQuery({
-    queryKey: ["accounts", "list", queryParams],
-    queryFn: () => fetchAccounts(queryParams),
+    queryKey: ["accounts", "list", queryInput],
+    queryFn: () => fetchAccounts(queryInput),
     placeholderData: keepPreviousData,
   });
 
-  const invalidateAccounts = () => {
-    void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-    void queryClient.invalidateQueries({ queryKey: ["statistics"] });
-    void queryClient.invalidateQueries({ queryKey: ["emails"] });
-    void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
-  };
+  const shopsQuery = useQuery({
+    queryKey: ["xianyu", "shops"],
+    queryFn: fetchLocalShops,
+    staleTime: 60_000,
+  });
 
-  const toggleStatusMutation = useMutation({
-    mutationFn: async (account: AdminAccount) => {
-      const nextStatus =
-        account.status === ACCOUNT_STATUS.listed
-          ? ACCOUNT_STATUS.unlisted
-          : ACCOUNT_STATUS.listed;
-      return {
-        wasListed: account.status === ACCOUNT_STATUS.listed,
-        updated: await updateAccountStatus(
-          account.id,
-          nextStatus,
-          account.gameKey,
-        ),
-      };
+  function refreshAll() {
+    void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
+  }
+
+  const syncMutation = useMutation({
+    mutationFn: (mode: "incremental" | "full") => triggerManualSync(mode),
+    onSuccess: (_res, mode) => {
+      toast.success(mode === "full" ? "已触发全量同步核对" : "已触发增量同步");
+      refreshAll();
     },
-    onSuccess: ({ wasListed, updated }) => {
-      if (
-        updated.xianyuSync &&
-        !["cancelled", "confirmed"].includes(updated.xianyuSync)
-      ) {
-        toast.warning(
-          updated.status === ACCOUNT_STATUS.listed
-            ? "商城已上架，闲鱼尚未确认，请查看同步日志"
-            : "商城已下架，闲鱼尚未确认，请查看同步日志",
-        );
-      } else {
-        toast.success(wasListed ? "账号已下架" : "账号已上架");
-      }
-      invalidateAccounts();
+    onError: (err) => toast.error(errorMessage(err, "触发同步失败")),
+  });
+
+  const toggleShopMutation = useMutation({
+    mutationFn: ({ id, showInShop }: { id: number; showInShop: boolean }) =>
+      updateAccount(id, { showInShop }),
+    onSuccess: (saved) => {
+      toast.success(
+        saved.showInShop
+          ? `已上架前台网站（序列号 ${saved.serialNumber ?? saved.id}）`
+          : "已从前台网站隐藏",
+      );
+      refreshAll();
     },
-    onError: (err) => toast.error(errorMessage(err, "状态更新失败")),
+    onError: (err) => toast.error(errorMessage(err, "切换前台展示失败")),
+  });
+
+  const toggleIgnoreMutation = useMutation({
+    mutationFn: ({ id, ignored }: { id: number; ignored: boolean }) =>
+      updateAccount(id, { ignored }),
+    onSuccess: (saved) => {
+      toast.success(saved.ignored ? "已移入忽略列表" : "已恢复到正常商品列表");
+      refreshAll();
+    },
+    onError: (err) => toast.error(errorMessage(err, "操作失败")),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ item, status }: { item: AdminAccount; status: 1 | 2 }) =>
+      updateAccountStatus(item.id, status, item.remoteUpdateTime),
+    onSuccess: (_saved, { status }) => {
+      toast.success(
+        status === ACCOUNT_STATUS.listed
+          ? "已提交闲鱼上架，等待异步确认"
+          : "已提交闲鱼下架，前台已自动隐藏",
+      );
+      refreshAll();
+    },
+    onError: (err) => toast.error(errorMessage(err, "变更闲鱼状态失败")),
+  });
+
+  const quickPriceMutation = useMutation({
+    mutationFn: ({ item, price }: { item: AdminAccount; price: number }) =>
+      updateAccount(item.id, {
+        price,
+        expectedRemoteUpdateTime: item.remoteUpdateTime,
+      }),
+    onSuccess: () => {
+      toast.success("已提交闲鱼改价，正在确认生效");
+      setPriceTarget(null);
+      refreshAll();
+    },
+    onError: (err) => toast.error(errorMessage(err, "改价失败")),
   });
 
   const sellMutation = useMutation({
-    mutationFn: async ({
-      account,
-      soldPrice,
-    }: {
-      account: AdminAccount;
-      soldPrice: number;
-    }) => sellAccount(account.id, soldPrice, account.gameKey),
-    onSuccess: (sold) => {
+    mutationFn: ({ id, soldPrice }: { id: number; soldPrice: number }) =>
+      sellAccount(id, soldPrice),
+    onSuccess: (saved) => {
+      toast.success(
+        saved.syncState === "failed"
+          ? "已记录售出，但闲鱼下架需人工核对"
+          : "已记录成交并同步处理闲鱼状态",
+      );
       setSellTarget(null);
-      if (
-        sold.xianyuSync &&
-        !["confirmed", "cancelled"].includes(sold.xianyuSync)
-      ) {
-        toast.warning("账号已出售，闲鱼下架尚未确认，请查看同步日志");
-      } else {
-        toast.success("账号已出售，邮箱已解绑");
-      }
-      invalidateAccounts();
+      refreshAll();
     },
-    onError: (err) => toast.error(errorMessage(err, "出售失败")),
+    onError: (err) => toast.error(errorMessage(err, "确认售出失败")),
+  });
+
+  const verifyMutation = useMutation({
+    mutationFn: (id: number) => verifyProduct(id),
+    onSuccess: () => {
+      toast.success("已从闲鱼拉取最新状态");
+      refreshAll();
+    },
+    onError: (err) => toast.error(errorMessage(err, "核对远端状态失败")),
+  });
+
+  const templateMutation = useMutation({
+    mutationFn: (item: AdminAccount) =>
+      saveShopTemplate(item.productId, item.shopId),
+    onSuccess: (_res, item) => {
+      toast.success(`已将该商品保存为「${item.shopName}」的发布模板`);
+      void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
+    },
+    onError: (err) => toast.error(errorMessage(err, "保存发布模板失败")),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (account: AdminAccount) =>
-      deleteAccount(
-        account.id,
-        account.gameKey,
-        removeDraft && removal.data?.canDelete
-          ? removal.data.productId
-          : undefined,
-      ),
+    mutationFn: (id: number) => deleteAccount(id),
     onSuccess: () => {
+      toast.success("已删除闲管家草稿与本地记录");
       setDeleteTarget(null);
-      setRemoveDraft(false);
-      toast.success("账号已删除");
-      invalidateAccounts();
+      refreshAll();
     },
     onError: (err) => toast.error(errorMessage(err, "删除失败")),
   });
 
-  const isMutating =
-    toggleStatusMutation.isPending ||
-    sellMutation.isPending ||
-    deleteMutation.isPending;
+  const bulkMutation = useMutation({
+    mutationFn: ({
+      accountIds,
+      operation,
+    }: {
+      accountIds: number[];
+      operation: BulkLocalOperation;
+    }) => bulkUpdateAccounts(accountIds, operation),
+    onSuccess: (res, { operation }) => {
+      const labels: Record<BulkLocalOperation, string> = {
+        show_in_shop: "已批量开启前台展示",
+        hide_from_shop: "已批量从前台隐藏",
+        ignore: "已批量移入忽略列表",
+        unignore: "已批量取消忽略",
+      };
+      toast.success(
+        `${labels[operation]}（更新 ${res.updatedCount} 件${res.skippedCount > 0 ? `，跳过 ${res.skippedCount} 件` : ""}）`,
+      );
+      table.resetRowSelection();
+      refreshAll();
+      void queryClient.invalidateQueries({ queryKey: ["statistics"] });
+    },
+    onError: (err) => toast.error(errorMessage(err, "批量操作失败")),
+  });
 
-  const dialogOpen = Boolean(params.create || params.edit || params.view);
-  const dialogMode: "edit" | "view" = params.view ? "view" : "edit";
-  const dialogAccountId = params.view ?? params.edit ?? undefined;
-
-  const closeDialog = () => {
-    void setParams({ create: null, edit: null, view: null });
-  };
-
-  const openSellDialog = (account: AdminAccount) => {
-    setSellTarget(account);
-    sellForm.reset({
-      soldPrice: account.status === 3 ? undefined : account.price,
-    });
-  };
-
-  const accounts = accountsQuery.data?.list ?? [];
+  const rows = useMemo(
+    () => accountsQuery.data?.list ?? [],
+    [accountsQuery.data?.list],
+  );
   const total = accountsQuery.data?.pagination.total ?? 0;
-  const totalPages = accountsQuery.data?.pagination.totalPages ?? 1;
+  const pageCount = Math.max(1, accountsQuery.data?.pagination.totalPages ?? 1);
+
+  const shopOptions = useMemo(
+    () => [
+      { value: "all", label: "全部店铺" },
+      ...(shopsQuery.data?.shops ?? []).map((s) => ({
+        value: s.id,
+        label: s.name,
+      })),
+    ],
+    [shopsQuery.data?.shops],
+  );
 
   const columns = useMemo<ColumnDef<DataTableFeatures, AdminAccount>[]>(
     () => [
       {
-        id: "account",
-        accessorKey: "title",
-        header: "账号",
-        size: 320,
+        id: "select",
+        size: 40,
+        enableSorting: false,
         enableHiding: false,
-        meta: { label: "账号" },
+        header: ({ table: t }) => (
+          <Subscribe source={t.atoms.rowSelection}>
+            {() => {
+              const allSelected = t.getIsAllPageRowsSelected();
+              const someSelected = t.getIsSomePageRowsSelected();
+              return (
+                <div className="flex items-center justify-center">
+                  <Checkbox
+                    aria-label="全选当前页"
+                    checked={allSelected}
+                    indeterminate={someSelected && !allSelected}
+                    onCheckedChange={(checked) =>
+                      t.toggleAllPageRowsSelected(Boolean(checked))
+                    }
+                  />
+                </div>
+              );
+            }}
+          </Subscribe>
+        ),
+        cell: ({ row }) => (
+          <div className="flex items-center justify-center">
+            <Checkbox
+              aria-label={`选择 ${row.original.title}`}
+              checked={row.getIsSelected()}
+              onCheckedChange={(checked) =>
+                row.toggleSelected(Boolean(checked))
+              }
+            />
+          </div>
+        ),
+      },
+      {
+        id: "product",
+        header: "闲鱼商品",
+        size: 300,
+        enableSorting: false,
+        enableHiding: false,
         cell: ({ row }) => {
-          const account = row.original;
+          const item = row.original;
+          const cover = item.images[0];
           return (
-            <div className="flex min-w-64 items-center gap-3">
-              <div className="border-border bg-muted relative size-12 shrink-0 overflow-hidden rounded-md border">
-                {account.images[0] ? (
+            <div className="flex items-start gap-3">
+              <div className="bg-muted relative size-12 shrink-0 overflow-hidden rounded-md border">
+                {cover ? (
                   <Image
+                    src={cover}
+                    alt={item.title}
                     fill
-                    alt={account.title}
-                    className="object-cover"
                     sizes="48px"
-                    src={account.images[0]}
                     unoptimized
+                    className="object-cover"
                   />
                 ) : (
                   <div className="text-muted-foreground flex size-full items-center justify-center">
@@ -415,19 +559,32 @@ export function AccountsView() {
                   </div>
                 )}
               </div>
-              <div className="min-w-0">
-                <CellTooltip
-                  text={account.title}
-                  className="max-w-52 font-medium"
-                />
-                <div className="text-muted-foreground mt-1 flex items-center gap-1.5 text-xs">
-                  <Badge
-                    variant="secondary"
-                    className="h-5 font-mono text-[11px]"
-                  >
-                    {account.serialNumber}
+              <div className="min-w-0 flex-1 space-y-1">
+                <button
+                  type="button"
+                  className="hover:text-primary line-clamp-1 text-left text-sm font-medium"
+                  onClick={() =>
+                    setDialogState({
+                      open: true,
+                      accountId: item.id,
+                      mode: "edit",
+                    })
+                  }
+                >
+                  {item.title}
+                </button>
+                <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+                  <Badge variant="outline" className="h-5 px-1.5 text-[11px]">
+                    {item.shopName}
                   </Badge>
-                  <span>{account.images.length} 图</span>
+                  {item.serialNumber ? (
+                    <span className="font-mono">{item.serialNumber}</span>
+                  ) : (
+                    <span>未分配序列号</span>
+                  )}
+                  <span className="font-mono opacity-75">
+                    #{item.productId}
+                  </span>
                 </div>
               </div>
             </div>
@@ -435,32 +592,73 @@ export function AccountsView() {
         },
       },
       {
-        id: "attributes",
-        accessorKey: "attributeValues",
-        header: "属性",
-        size: 210,
-        meta: { label: "属性" },
+        id: "remoteStatus",
+        accessorKey: "remoteStatus",
+        header: "闲鱼状态",
+        size: 108,
+        enableSorting: false,
+        meta: { label: "闲鱼状态" },
+        cell: ({ row }) => (
+          <XianyuRemoteStatusBadge status={row.original.remoteStatus} />
+        ),
+      },
+      {
+        id: "syncState",
+        accessorKey: "syncState",
+        header: "同步状态",
+        size: 116,
+        enableSorting: false,
+        meta: { label: "同步状态" },
         cell: ({ row }) => {
-          const attrs = row.original.attributeValues ?? [];
-          if (attrs.length === 0) {
-            return <span className="text-muted-foreground">-</span>;
-          }
+          const item = row.original;
+          const isSynced = item.syncState === XIANYU_SYNC_STATE.synced;
           return (
-            <div className="flex max-w-52 flex-wrap gap-1">
-              {attrs.slice(0, 3).map((attr) => (
-                <Badge
-                  key={attr.key}
-                  variant="outline"
-                  className="text-[11px] font-normal"
-                >
-                  {attr.label}: {attr.displayValue}
-                </Badge>
-              ))}
-              {attrs.length > 3 ? (
-                <Badge variant="secondary" className="text-[11px]">
-                  +{attrs.length - 3}
-                </Badge>
+            <div className="space-y-1">
+              {isSynced ? (
+                <SyncResultBadge result={item.syncState} />
+              ) : (
+                <Link href={`/dashboard/xianyu/sync?account=${item.productId}`}>
+                  <SyncResultBadge result={item.syncState} />
+                </Link>
+              )}
+              {item.syncMessage ? (
+                <CellTooltip
+                  text={item.syncMessage}
+                  className="text-destructive max-w-28 text-[11px]"
+                />
               ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: "showInShop",
+        accessorKey: "showInShop",
+        header: "前台展示",
+        size: 104,
+        enableSorting: false,
+        meta: { label: "前台展示" },
+        cell: ({ row }) => {
+          const item = row.original;
+          const toggleable =
+            !item.ignored &&
+            item.status === ACCOUNT_STATUS.listed &&
+            item.remoteStatus === XIANYU_REMOTE_STATUS.listed;
+          return (
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={item.showInShop}
+                disabled={!toggleable || toggleShopMutation.isPending}
+                onCheckedChange={(checked) =>
+                  toggleShopMutation.mutate({
+                    id: item.id,
+                    showInShop: checked,
+                  })
+                }
+              />
+              <span className="text-muted-foreground text-xs">
+                {item.showInShop ? "已展示" : "隐藏"}
+              </span>
             </div>
           );
         },
@@ -469,137 +667,149 @@ export function AccountsView() {
         id: "price",
         accessorKey: "price",
         header: "售价",
-        size: 110,
+        size: 120,
+        enableSorting: false,
         meta: { label: "售价" },
-        cell: ({ row }) => (
-          <span className="text-destructive font-mono font-semibold tabular-nums">
-            {formatPrice(row.original.price)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          const canQuickPrice =
+            item.status !== ACCOUNT_STATUS.sold &&
+            item.remoteStatus !== XIANYU_REMOTE_STATUS.deleted;
+          return (
+            <div className="space-y-0.5 text-xs">
+              <div className="flex items-center gap-1">
+                <span className="font-mono text-sm font-semibold tabular-nums">
+                  {formatPrice(item.price)}
+                </span>
+                {canQuickPrice ? (
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-primary inline-flex cursor-pointer items-center transition-colors outline-none focus-visible:text-primary"
+                    title="快捷改价"
+                    aria-label="快捷改价"
+                    onClick={() => {
+                      setPriceTarget(item);
+                      setPriceInput(String(item.price));
+                    }}
+                  >
+                    <Icons.edit className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
+              {item.costPrice > 0 ? (
+                <div className="text-muted-foreground font-mono text-[11px] tabular-nums">
+                  成本 {formatPrice(item.costPrice)}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
-        id: "costPrice",
-        accessorKey: "costPrice",
-        header: "成本",
-        size: 110,
-        meta: { label: "成本" },
-        cell: ({ row }) => (
-          <span className="text-muted-foreground font-mono tabular-nums">
-            {formatPrice(row.original.costPrice)}
-          </span>
-        ),
-      },
-      {
-        id: "soldPrice",
+        id: "sold",
         accessorKey: "soldPrice",
-        header: "成交价",
-        size: 110,
-        meta: { label: "成交价" },
-        cell: ({ row }) =>
-          row.original.status === ACCOUNT_STATUS.sold ? (
-            <span className="font-mono tabular-nums">
-              {row.original.soldPrice == null
-                ? "待补充"
-                : formatPrice(row.original.soldPrice)}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">-</span>
-          ),
+        header: "成交",
+        size: 132,
+        enableSorting: false,
+        meta: { label: "成交" },
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.needsSoldPrice) {
+            return (
+              <button
+                type="button"
+                className="text-destructive text-xs font-medium underline underline-offset-2"
+                onClick={() => {
+                  setSellTarget(item);
+                  setSellInput(String(item.price));
+                }}
+              >
+                待补成交价
+              </button>
+            );
+          }
+          if (item.soldPrice !== undefined) {
+            return (
+              <div className="space-y-0.5 text-xs">
+                <div className="font-mono text-sm font-medium tabular-nums">
+                  {formatPrice(item.soldPrice)}
+                </div>
+                {item.profit !== undefined ? (
+                  <div className="text-muted-foreground font-mono text-[11px] tabular-nums">
+                    毛利 {formatPrice(item.profit)}
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
+          return <span className="text-muted-foreground text-xs">—</span>;
+        },
       },
       {
-        id: "profit",
-        accessorKey: "profit",
-        header: "毛利润",
-        size: 110,
-        meta: { label: "毛利润" },
-        cell: ({ row }) =>
-          row.original.status === ACCOUNT_STATUS.sold &&
-          row.original.profit !== undefined ? (
-            <span className="font-mono tabular-nums">
-              {formatPrice(row.original.profit)}
-            </span>
-          ) : (
-            <span className="text-muted-foreground">-</span>
-          ),
+        id: "attributes",
+        accessorKey: "attributeValues",
+        header: "扩展属性",
+        size: 180,
+        enableSorting: false,
+        meta: { label: "扩展属性" },
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.attributeValues.length === 0) {
+            return <span className="text-muted-foreground text-xs">未填</span>;
+          }
+          const extraCount = item.attributeValues.length - 3;
+          return (
+            <div className="flex flex-wrap gap-1">
+              {item.attributeValues.slice(0, 3).map((attr) => (
+                <Badge
+                  key={attr.key}
+                  variant="secondary"
+                  className="h-5 px-1.5 text-[11px] font-normal"
+                >
+                  {attr.label}: {attr.displayValue}
+                </Badge>
+              ))}
+              {extraCount > 0 ? (
+                <Badge
+                  variant="outline"
+                  className="h-5 px-1.5 text-[11px] font-normal"
+                >
+                  +{extraCount}
+                </Badge>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         id: "email",
         accessorKey: "email",
-        header: "绑定邮箱",
-        size: 210,
-        meta: { label: "绑定邮箱" },
-        cell: ({ row }) => (
-          <CellTooltip
-            text={row.original.email}
-            className="text-muted-foreground max-w-48"
-          />
-        ),
-      },
-      {
-        id: "status",
-        accessorKey: "status",
-        header: "销售状态",
-        size: 100,
-        meta: { label: "销售状态" },
-        cell: ({ row }) => (
-          <>
-            <AccountStatusBadge status={row.original.status} />
-            {row.original.status === ACCOUNT_STATUS.sold &&
-              row.original.soldPrice == null && (
-                <button
-                  className="block text-xs underline"
-                  onClick={() => openSellDialog(row.original)}
-                >
-                  待补成交信息
-                </button>
-              )}
-          </>
-        ),
-      },
-      {
-        id: "linked",
-        header: "闲鱼关联",
-        size: 90,
-        meta: { label: "闲鱼关联" },
-        cell: ({ row }) => (row.original.xianyuLinked ? "已关联" : "未关联"),
-      },
-      {
-        id: "shop",
-        header: "发布店铺",
-        size: 110,
-        meta: { label: "发布店铺" },
-        cell: ({ row }) => row.original.publishShopName ?? "仅商城销售",
-      },
-      {
-        id: "sync",
-        header: "同步状态",
-        size: 100,
-        meta: { label: "同步状态" },
-        cell: ({ row }) =>
-          row.original.xianyuSync ? (
-            <Link
-              className={cn(
-                "underline",
-                ["failed", "unknown", "conflict"].includes(
-                  row.original.xianyuSync,
-                ) && "text-destructive",
-              )}
-              href={"/dashboard/xianyu/sync?accountId=" + row.original.id}
-            >
-              {channelLabel(row.original.xianyuSync)}
-            </Link>
-          ) : (
-            "—"
-          ),
+        header: "邮箱",
+        size: 176,
+        enableSorting: false,
+        meta: { label: "邮箱" },
+        cell: ({ row }) => {
+          const email = row.original.email;
+          if (!email) {
+            return <span className="text-muted-foreground text-xs">—</span>;
+          }
+          return (
+            <CellTooltip
+              text={email}
+              className="text-muted-foreground max-w-40 font-mono text-xs"
+            />
+          );
+        },
       },
       {
         id: "updatedAt",
         accessorKey: "updatedAt",
         header: "更新时间",
-        size: 150,
+        size: 132,
+        enableSorting: false,
         meta: { label: "更新时间" },
         cell: ({ row }) => (
-          <span className="text-muted-foreground text-xs tabular-nums">
+          <span className="text-muted-foreground font-mono text-xs tabular-nums">
             {formatDate(row.original.updatedAt)}
           </span>
         ),
@@ -607,112 +817,135 @@ export function AccountsView() {
       {
         id: "actions",
         header: () => <div className="text-right">操作</div>,
-        size: 130,
+        size: 132,
+        enableSorting: false,
         enableHiding: false,
         cell: ({ row }) => {
-          const account = row.original;
-          const isSold = account.status === ACCOUNT_STATUS.sold;
+          const item = row.original;
+          const isSold = item.status === ACCOUNT_STATUS.sold;
+          const isDeleted = item.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
+          const isListed = item.remoteStatus === XIANYU_REMOTE_STATUS.listed;
           return (
-            <div className="flex items-center justify-end gap-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-8 px-2"
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                 onClick={() =>
-                  void setParams(
-                    isSold ? { view: account.id } : { edit: account.id },
-                  )
+                  setDialogState({
+                    open: true,
+                    accountId: item.id,
+                    mode: "edit",
+                  })
                 }
               >
-                {isSold ? (
-                  <Icons.eye className="size-4" />
-                ) : (
-                  <Icons.edit className="size-4" />
-                )}
-                {isSold ? "查看" : "编辑"}
-              </Button>
+                <Icons.edit className="size-3.5" />
+                编辑
+              </button>
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="更多操作"
-                    >
-                      <Icons.moreHorizontal className="size-4" />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end" className="w-36">
-                  <DropdownMenuItem
-                    disabled={isMutating || isSold}
-                    onClick={() => toggleStatusMutation.mutate(account)}
-                  >
-                    {account.status === ACCOUNT_STATUS.listed ? (
-                      <Icons.download className="size-4" />
-                    ) : (
-                      <Icons.upload className="size-4" />
-                    )}
-                    {isSold
-                      ? "已出售"
-                      : account.status === ACCOUNT_STATUS.listed
-                        ? "下架"
-                        : "上架"}
-                  </DropdownMenuItem>
-                  {!isSold ? (
+                  aria-label="更多操作"
+                  className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+                >
+                  <Icons.moreHorizontal className="size-3.5" />
+                  更多
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {!isSold && !isDeleted ? (
                     <DropdownMenuItem
-                      disabled={isMutating}
-                      onClick={() => openSellDialog(account)}
+                      onClick={() =>
+                        statusMutation.mutate({
+                          item,
+                          status: isListed
+                            ? ACCOUNT_STATUS.unlisted
+                            : ACCOUNT_STATUS.listed,
+                        })
+                      }
                     >
-                      <Icons.currencyYen className="size-4" />
-                      标记售出
+                      {isListed ? (
+                        <>
+                          <Icons.eyeOff className="mr-2 size-4" />
+                          下架闲鱼商品
+                        </>
+                      ) : (
+                        <>
+                          <Icons.eye className="mr-2 size-4" />
+                          上架到闲鱼
+                        </>
+                      )}
                     </DropdownMenuItem>
                   ) : null}
+
+                  <DropdownMenuItem
+                    onClick={() => verifyMutation.mutate(item.id)}
+                  >
+                    <Icons.refresh className="mr-2 size-4" />
+                    立即核对闲鱼状态
+                  </DropdownMenuItem>
+
+                  {!isDeleted ? (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setSellTarget(item);
+                        setSellInput(String(item.soldPrice ?? item.price));
+                      }}
+                    >
+                      <Icons.currencyYen className="mr-2 size-4" />
+                      {isSold ? "补录/修改成交价" : "确认售出并下架"}
+                    </DropdownMenuItem>
+                  ) : null}
+
+                  <DropdownMenuItem
+                    onClick={() => templateMutation.mutate(item)}
+                  >
+                    <Icons.store className="mr-2 size-4" />
+                    设为「{item.shopName}」发布模板
+                  </DropdownMenuItem>
+
+                  {item.xianyuUrl ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        window.open(item.xianyuUrl, "_blank", "noopener")
+                      }
+                    >
+                      <Icons.externalLink className="mr-2 size-4" />
+                      查看闲鱼原页面
+                    </DropdownMenuItem>
+                  ) : null}
+
+                  <DropdownMenuSeparator />
+
                   <DropdownMenuItem
                     render={
                       <Link
-                        href={
-                          "/dashboard/xianyu/operations?accountId=" + account.id
-                        }
+                        href={`/dashboard/xianyu/operations?accountId=${item.id}`}
                       />
                     }
                   >
-                    商品历史
+                    <Icons.history className="mr-2 size-4" />
+                    同步与变更历史
                   </DropdownMenuItem>
-                  {account.status === 2 &&
-                    (account.xianyuLinked ||
-                      account.xianyuSync === "failed") && (
-                      <DropdownMenuItem
-                        onClick={async () => {
-                          if (!window.confirm("确认解除关联并忽略原闲鱼商品？"))
-                            return;
-                          try {
-                            await requestJson("/api/xianyu", {
-                              method: "POST",
-                              body: JSON.stringify({
-                                action: "detach",
-                                accountId: account.id,
-                              }),
-                            });
-                            invalidateAccounts();
-                            toast.success("已解除关联");
-                          } catch (e) {
-                            toast.error(errorMessage(e, "解绑失败"));
-                          }
-                        }}
-                      >
-                        解除闲鱼关联
-                      </DropdownMenuItem>
-                    )}
-                  <DropdownMenuSeparator />
+
                   <DropdownMenuItem
-                    disabled={isMutating || account.status !== 2}
-                    variant="destructive"
-                    onClick={() => setDeleteTarget(account)}
+                    onClick={() =>
+                      toggleIgnoreMutation.mutate({
+                        id: item.id,
+                        ignored: !item.ignored,
+                      })
+                    }
                   >
-                    <Icons.trash className="size-4" />
-                    删除账号
+                    <Icons.ban className="mr-2 size-4" />
+                    {item.ignored ? "取消忽略" : "忽略此商品（隐藏）"}
                   </DropdownMenuItem>
+
+                  {item.canDeleteRemote || isDeleted ? (
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => setDeleteTarget(item)}
+                    >
+                      <Icons.trash className="mr-2 size-4" />
+                      {isDeleted ? "清理本地记录" : "删除闲鱼草稿"}
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -720,102 +953,378 @@ export function AccountsView() {
         },
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isMutating],
+    [
+      statusMutation,
+      toggleIgnoreMutation,
+      toggleShopMutation,
+      verifyMutation,
+      templateMutation,
+    ],
   );
 
   const { table } = useDataTable({
-    data: accounts,
+    data: rows,
     columns,
-    pageCount: Math.max(totalPages, 1),
+    pageCount,
     shallow: true,
+    queryKeys: { page: "page", perPage: "limit" },
     initialState: {
-      pagination: { pageIndex: params.page - 1, pageSize: params.perPage },
+      pagination: { pageIndex: params.page - 1, pageSize: params.limit },
       columnPinning: { start: [], end: ["actions"] },
     },
+    getRowId: (row) => String(row.id),
   });
 
+  const dateRange = useMemo<DateRange | undefined>(() => {
+    if (params.range !== "custom") return undefined;
+    const from = parseDateValue(params.from);
+    const to = parseDateValue(params.to);
+    return from || to ? { from, to } : undefined;
+  }, [params.range, params.from, params.to]);
+
+  const moreFilterCount =
+    Number(params.sold !== "all") +
+    Number(params.ignored !== "false") +
+    Number(params.syncState !== "all") +
+    Number(params.range !== "all");
+
+  const mobileFilterCount =
+    Number(params.remoteStatus !== "all") +
+    Number(params.showInShop !== "all") +
+    Number(params.shopId !== "all") +
+    moreFilterCount +
+    Number(params.sort !== ACCOUNT_SORT.latest);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> =
+      [];
+    if (params.remoteStatus !== "all") {
+      const label =
+        REMOTE_STATUS_OPTIONS.find((o) => o.value === params.remoteStatus)
+          ?.label ?? params.remoteStatus;
+      chips.push({
+        key: "remoteStatus",
+        label: `闲鱼: ${label}`,
+        onRemove: () => void setParams({ remoteStatus: "all", page: 1 }),
+      });
+    }
+    if (params.showInShop !== "all") {
+      const label =
+        SHOW_IN_SHOP_OPTIONS.find((o) => o.value === params.showInShop)
+          ?.label ?? params.showInShop;
+      chips.push({
+        key: "showInShop",
+        label,
+        onRemove: () => void setParams({ showInShop: "all", page: 1 }),
+      });
+    }
+    if (params.shopId !== "all") {
+      const label =
+        shopOptions.find((o) => o.value === params.shopId)?.label ??
+        params.shopId;
+      chips.push({
+        key: "shopId",
+        label: `店铺: ${label}`,
+        onRemove: () => void setParams({ shopId: "all", page: 1 }),
+      });
+    }
+    if (params.sold !== "all") {
+      const label =
+        SOLD_OPTIONS.find((o) => o.value === params.sold)?.label ?? params.sold;
+      chips.push({
+        key: "sold",
+        label,
+        onRemove: () => void setParams({ sold: "all", page: 1 }),
+      });
+    }
+    if (params.ignored !== "false") {
+      const label =
+        IGNORED_OPTIONS.find((o) => o.value === params.ignored)?.label ??
+        params.ignored;
+      chips.push({
+        key: "ignored",
+        label,
+        onRemove: () => void setParams({ ignored: "false", page: 1 }),
+      });
+    }
+    if (params.syncState !== "all") {
+      const label =
+        SYNC_STATE_OPTIONS.find((o) => o.value === params.syncState)?.label ??
+        params.syncState;
+      chips.push({
+        key: "syncState",
+        label,
+        onRemove: () => void setParams({ syncState: "all", page: 1 }),
+      });
+    }
+    if (params.range !== "all") {
+      const preset = DATE_PRESET_ITEMS.find((p) => p.value === params.range);
+      const label = preset
+        ? preset.label
+        : params.from || params.to
+          ? `${params.from || "…"} ~ ${params.to || "…"}`
+          : "自定义日期";
+      chips.push({
+        key: "range",
+        label: `日期: ${label}`,
+        onRemove: () =>
+          void setParams({ range: "all", from: "", to: "", page: 1 }),
+      });
+    }
+    if (params.sort !== ACCOUNT_SORT.latest) {
+      const label =
+        SORT_OPTIONS.find((o) => o.value === params.sort)?.label ?? params.sort;
+      chips.push({
+        key: "sort",
+        label,
+        onRemove: () => void setParams({ sort: ACCOUNT_SORT.latest, page: 1 }),
+      });
+    }
+    return chips;
+  }, [
+    params.remoteStatus,
+    params.showInShop,
+    params.shopId,
+    params.sold,
+    params.ignored,
+    params.syncState,
+    params.range,
+    params.from,
+    params.to,
+    params.sort,
+    shopOptions,
+    setParams,
+  ]);
+
   const hasFilters = Boolean(
-    params.q ||
-    params.status !== "all" ||
-    params.sort !== ACCOUNT_SORT.latest ||
-    params.range !== "all",
+    params.remoteStatus !== "all" ||
+    params.showInShop !== "all" ||
+    moreFilterCount > 0 ||
+    params.keyword ||
+    params.shopId !== "all",
   );
 
-  function handleSearchSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    void setParams({ q: keywordInput.trim() || null, page: 1 });
+  function handleResetMoreFilters() {
+    void setParams({
+      sold: "all",
+      ignored: "false",
+      syncState: "all",
+      range: "all",
+      from: "",
+      to: "",
+      page: 1,
+    });
   }
 
   function handleResetFilters() {
     setKeywordInput("");
     void setParams({
-      q: null,
-      status: "all",
-      sort: ACCOUNT_SORT.latest,
+      remoteStatus: "all",
+      showInShop: "all",
+      sold: "all",
+      ignored: "false",
+      keyword: "",
+      shopId: "all",
+      syncState: "all",
       range: "all",
-      from: null,
-      to: null,
+      from: "",
+      to: "",
       page: 1,
     });
   }
 
-  const accountsEmptyState = hasFilters ? (
+  const emptyState = (
     <Empty className="border-0 py-12">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <Icons.search />
+          <Icons.product />
         </EmptyMedia>
-        <EmptyTitle>未找到匹配的账号</EmptyTitle>
+        <EmptyTitle>
+          {hasFilters ? "未找到匹配的商品" : "暂无同步的闲鱼商品"}
+        </EmptyTitle>
         <EmptyDescription>
-          尝试更换搜索关键词或筛选条件，或清空筛选查看全部账号。
+          {hasFilters
+            ? "尝试切换状态分组或清空筛选条件。"
+            : "点击右上角「同步闲鱼」从授权店铺拉取全量商品，或直接新建闲鱼商品。"}
         </EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" onClick={handleResetFilters}>
-          清空筛选
-        </Button>
-      </EmptyContent>
-    </Empty>
-  ) : (
-    <Empty className="border-0 py-12">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Icons.package />
-        </EmptyMedia>
-        <EmptyTitle>暂无账号数据</EmptyTitle>
-        <EmptyDescription>
-          新建第一个账号以开始管理库存与销售记录。
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button
-          size="sm"
-          onClick={() =>
-            void setParams({ create: "1", edit: null, view: null })
-          }
-        >
-          <Icons.add className="size-4" />
-          新建账号
-        </Button>
+      <EmptyContent className="flex gap-2">
+        {hasFilters ? (
+          <Button size="sm" variant="outline" onClick={handleResetFilters}>
+            清空筛选
+          </Button>
+        ) : (
+          <LoadingButton
+            size="sm"
+            variant="outline"
+            loading={syncMutation.isPending}
+            onClick={() => syncMutation.mutate("full")}
+          >
+            <Icons.refresh className="size-4" />
+            立即全量同步闲鱼
+          </LoadingButton>
+        )}
       </EmptyContent>
     </Empty>
   );
 
   return (
     <PageContainer
-      pageTitle="账号管理"
-      pageDescription={`共 ${total} 个账号，支持按状态、日期范围与关键词筛选，并直接弹窗编辑。`}
+      pageTitle="商品管理"
+      pageDescription="以闲鱼商品为主体统一管理多店商品，双向同步改价与上下架，并按需附加前台网站展示字段。"
       pageHeaderAction={
         <>
-          <Button
-            onClick={() =>
-              void setParams({ create: "1", edit: null, view: null })
-            }
-          >
-            <Icons.add className="size-4" />
-            新建账号
-          </Button>
+          {/* Mobile Header Actions: 1 clean row */}
+          <div className="flex w-full items-center gap-2 sm:hidden">
+            <Button
+              className="flex-1"
+              onClick={() =>
+                setDialogState({
+                  open: true,
+                  accountId: undefined,
+                  mode: "edit",
+                })
+              }
+            >
+              <Icons.add className="size-4" />
+              新建闲鱼商品
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <LoadingButton
+                    variant="outline"
+                    className="shrink-0"
+                    loading={syncMutation.isPending}
+                    loadingLabel="同步中…"
+                  />
+                }
+              >
+                <Icons.refresh className="size-4" />
+                同步与批量
+                <Icons.chevronDown className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem
+                  className="items-start py-2"
+                  onClick={() => syncMutation.mutate("incremental")}
+                >
+                  <Icons.refresh className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="font-medium">增量同步</div>
+                    <div className="text-muted-foreground text-xs">
+                      仅拉取最近变动的商品
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="items-start py-2"
+                  onClick={() => syncMutation.mutate("full")}
+                >
+                  <Icons.checks className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="font-medium">全量对账</div>
+                    <div className="text-muted-foreground text-xs">
+                      拉取全店并回查超 6 个月商品
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="items-start py-2"
+                  onClick={() =>
+                    setBatchEnrichState({
+                      open: true,
+                      scope: "pending_shop",
+                      autoShowInShop: true,
+                      selectedItems: [],
+                    })
+                  }
+                >
+                  <Icons.sparkles className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="font-medium">批量 AI 上架</div>
+                    <div className="text-muted-foreground text-xs">
+                      批量提取属性并上架前台网站
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {/* Desktop Header Actions */}
+          <div className="hidden flex-wrap items-center gap-2 sm:flex">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <LoadingButton
+                    variant="outline"
+                    loading={syncMutation.isPending}
+                    loadingLabel="同步中…"
+                  />
+                }
+              >
+                <Icons.refresh className="size-4" />
+                同步闲鱼
+                <Icons.chevronDown className="size-3.5" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem
+                  className="items-start py-2"
+                  onClick={() => syncMutation.mutate("incremental")}
+                >
+                  <Icons.refresh className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="font-medium">增量同步</div>
+                    <div className="text-muted-foreground text-xs">
+                      仅拉取最近变动的商品
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="items-start py-2"
+                  onClick={() => syncMutation.mutate("full")}
+                >
+                  <Icons.checks className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <div className="font-medium">全量对账</div>
+                    <div className="text-muted-foreground text-xs">
+                      拉取全店并回查超 6 个月商品
+                    </div>
+                  </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <Button
+              variant="outline"
+              onClick={() =>
+                setBatchEnrichState({
+                  open: true,
+                  scope: "pending_shop",
+                  autoShowInShop: true,
+                  selectedItems: [],
+                })
+              }
+            >
+              <Icons.sparkles className="size-4" />
+              批量 AI 上架
+            </Button>
+
+            <Button
+              onClick={() =>
+                setDialogState({
+                  open: true,
+                  accountId: undefined,
+                  mode: "edit",
+                })
+              }
+            >
+              <Icons.add className="size-4" />
+              新建闲鱼商品
+            </Button>
+          </div>
         </>
       }
     >
@@ -824,163 +1333,493 @@ export function AccountsView() {
           <Alert variant="destructive">
             <Icons.alertCircle className="size-4" />
             <AlertDescription>
-              {errorMessage(accountsQuery.error, "加载账号列表失败")}
+              {errorMessage(accountsQuery.error, "加载商品列表失败")}
             </AlertDescription>
           </Alert>
         ) : null}
 
-        {/* Filter Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <form
-            onSubmit={handleSearchSubmit}
-            className="flex flex-1 flex-wrap items-center gap-2"
-          >
-            <div className="relative w-full sm:w-64">
+        {/* Mobile Filter Bar: 1 row search + Filter Sheet trigger + active chips */}
+        <div className="space-y-2 sm:hidden">
+          <div className="flex items-center gap-2">
+            <form
+              className="relative flex-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void setParams({ keyword: keywordInput.trim(), page: 1 });
+              }}
+            >
               <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
               <Input
-                placeholder="搜索序列号、标题、邮箱..."
-                className="pl-8"
+                className={cn("pl-8", keywordInput && "pr-8")}
+                placeholder="搜标题 / 序列号 / 管家ID / 邮箱"
                 value={keywordInput}
-                onChange={(event) => setKeywordInput(event.target.value)}
+                onChange={(e) => setKeywordInput(e.target.value)}
               />
+              {keywordInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer transition-colors"
+                  onClick={() => {
+                    setKeywordInput("");
+                    void setParams({ keyword: "", page: 1 });
+                  }}
+                >
+                  <Icons.close className="size-3.5" />
+                </button>
+              ) : null}
+            </form>
+            <Button
+              type="button"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => setMobileFilterOpen(true)}
+            >
+              <Icons.filter className="text-muted-foreground size-4" />
+              筛选
+              {mobileFilterCount > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 rounded-full px-1 text-[11px] tabular-nums"
+                >
+                  {mobileFilterCount}
+                </Badge>
+              ) : null}
+            </Button>
+          </div>
+
+          {activeFilterChips.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeFilterChips.map((chip) => (
+                <Badge
+                  key={chip.key}
+                  variant="secondary"
+                  className="gap-1 pr-1.5 font-normal"
+                >
+                  <span>{chip.label}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除 ${chip.label}`}
+                    className="text-muted-foreground hover:text-foreground cursor-pointer rounded-full p-0.5 transition-colors"
+                    onClick={chip.onRemove}
+                  >
+                    <Icons.close className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground ml-1 cursor-pointer text-xs transition-colors"
+                onClick={handleResetFilters}
+              >
+                清空
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Desktop Filter Toolbar */}
+        <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex lg:flex-nowrap">
+          <form
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void setParams({ keyword: keywordInput.trim(), page: 1 });
+            }}
+          >
+            <div className="relative w-full sm:max-w-80 sm:min-w-68 sm:flex-1">
+              <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+              <Input
+                className={cn("pl-8", keywordInput && "pr-8")}
+                placeholder="搜标题 / 序列号 / 管家ID / 邮箱"
+                value={keywordInput}
+                onChange={(e) => setKeywordInput(e.target.value)}
+              />
+              {keywordInput ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer transition-colors"
+                  onClick={() => {
+                    setKeywordInput("");
+                    void setParams({ keyword: "", page: 1 });
+                  }}
+                >
+                  <Icons.close className="size-3.5" />
+                </button>
+              ) : null}
             </div>
 
             <Select
-              items={STATUS_OPTIONS}
-              value={params.status}
-              onValueChange={(value) => {
-                if (value) void setParams({ status: value, page: 1 });
-              }}
+              items={REMOTE_STATUS_OPTIONS}
+              value={params.remoteStatus}
+              onValueChange={(value) =>
+                void setParams({ remoteStatus: value ?? "all", page: 1 })
+              }
             >
-              <SelectTrigger className="w-32">
-                <SelectValue />
+              <SelectTrigger className="w-32 shrink-0">
+                <SelectValue placeholder="闲鱼状态" />
               </SelectTrigger>
               <SelectContent>
-                {STATUS_OPTIONS.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
+                {REMOTE_STATUS_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
 
             <Select
-              items={SORT_OPTIONS}
-              value={params.sort}
-              onValueChange={(value) => {
-                if (value) void setParams({ sort: value, page: 1 });
-              }}
+              items={SHOW_IN_SHOP_OPTIONS}
+              value={params.showInShop}
+              onValueChange={(value) =>
+                void setParams({ showInShop: value ?? "all", page: 1 })
+              }
             >
-              <SelectTrigger className="w-36">
-                <SelectValue />
+              <SelectTrigger className="w-32 shrink-0">
+                <SelectValue placeholder="前台状态" />
               </SelectTrigger>
               <SelectContent>
-                {SORT_OPTIONS.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
+                {SHOW_IN_SHOP_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
 
-            <DateRangePicker
-              className="w-full sm:w-auto sm:min-w-44"
-              placeholder="全部日期"
-              presets={datePresets}
-              selectedPreset={params.range}
-              value={selectedDateRange}
-              onPresetChange={(presetValue) => {
-                void setParams({
-                  range: presetValue,
-                  from: null,
-                  to: null,
-                  page: 1,
-                });
-              }}
-              onChange={(nextRange) => {
-                if (!nextRange?.from) {
-                  void setParams({
-                    range: "all",
-                    from: null,
-                    to: null,
-                    page: 1,
-                  });
-                  return;
-                }
-                const fromStr = format(nextRange.from, "yyyy-MM-dd");
-                const toStr = nextRange.to
-                  ? format(nextRange.to, "yyyy-MM-dd")
-                  : "";
-                void setParams({
-                  range: "custom",
-                  from: fromStr,
-                  to: toStr || null,
-                  page: 1,
-                });
-              }}
-              onReset={() =>
-                void setParams({ range: "all", from: null, to: null, page: 1 })
+            <Select
+              items={shopOptions}
+              value={params.shopId}
+              onValueChange={(val) =>
+                void setParams({ shopId: val ?? "all", page: 1 })
               }
-            />
+            >
+              <SelectTrigger className="w-32 shrink-0">
+                <SelectValue placeholder="全部店铺" />
+              </SelectTrigger>
+              <SelectContent>
+                {shopOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-            <Button type="submit" variant="secondary">
-              查询
-            </Button>
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0"
+                  />
+                }
+              >
+                <Icons.filter className="text-muted-foreground size-4" />
+                更多筛选
+                {moreFilterCount > 0 ? (
+                  <Badge
+                    variant="secondary"
+                    className="h-4 min-w-4 rounded-full px-1 text-[11px] tabular-nums"
+                  >
+                    {moreFilterCount}
+                  </Badge>
+                ) : null}
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-80 space-y-3 p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">更多筛选</span>
+                  {moreFilterCount > 0 ? (
+                    <button
+                      type="button"
+                      className="text-muted-foreground hover:text-foreground cursor-pointer text-xs transition-colors"
+                      onClick={handleResetMoreFilters}
+                    >
+                      清空
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <span className="text-muted-foreground text-xs">
+                      售出状态
+                    </span>
+                    <Select
+                      items={SOLD_OPTIONS}
+                      value={params.sold}
+                      onValueChange={(value) =>
+                        void setParams({ sold: value ?? "all", page: 1 })
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="售出状态" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SOLD_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-muted-foreground text-xs">
+                      忽略状态
+                    </span>
+                    <Select
+                      items={IGNORED_OPTIONS}
+                      value={params.ignored}
+                      onValueChange={(value) =>
+                        void setParams({ ignored: value ?? "false", page: 1 })
+                      }
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue placeholder="忽略状态" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {IGNORED_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-muted-foreground text-xs">
+                    同步状态
+                  </span>
+                  <Select
+                    items={SYNC_STATE_OPTIONS}
+                    value={params.syncState}
+                    onValueChange={(val) =>
+                      void setParams({ syncState: val ?? "all", page: 1 })
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="同步状态" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SYNC_STATE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-muted-foreground text-xs">
+                    更新时间
+                  </span>
+                  <DateRangePicker
+                    className="w-full"
+                    presets={DATE_PRESET_ITEMS as unknown as DateRangePreset[]}
+                    selectedPreset={params.range}
+                    value={dateRange}
+                    onPresetChange={(preset) =>
+                      void setParams({
+                        range: preset,
+                        from: "",
+                        to: "",
+                        page: 1,
+                      })
+                    }
+                    onChange={(range) =>
+                      void setParams({
+                        range: range?.from || range?.to ? "custom" : "all",
+                        from: range?.from
+                          ? format(range.from, "yyyy-MM-dd")
+                          : "",
+                        to: range?.to ? format(range.to, "yyyy-MM-dd") : "",
+                        page: 1,
+                      })
+                    }
+                    onReset={() =>
+                      void setParams({
+                        range: "all",
+                        from: "",
+                        to: "",
+                        page: 1,
+                      })
+                    }
+                  />
+                </div>
+              </PopoverContent>
+            </Popover>
 
             {hasFilters ? (
               <Button
                 type="button"
                 variant="ghost"
+                className="shrink-0 px-2"
                 onClick={handleResetFilters}
               >
-                <Icons.close className="size-4" />
+                <Icons.close className="size-3.5" />
                 重置
               </Button>
             ) : null}
           </form>
 
-          <div className="hidden items-center gap-2 sm:flex">
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label="刷新列表"
-              disabled={accountsQuery.isFetching}
-              onClick={() => void accountsQuery.refetch()}
+          <div className="flex shrink-0 items-center gap-2">
+            <Select
+              items={SORT_OPTIONS}
+              value={params.sort}
+              onValueChange={(val) =>
+                void setParams({
+                  sort: val ?? ACCOUNT_SORT.latest,
+                  page: 1,
+                })
+              }
             >
-              <Icons.refresh
-                className={cn(
-                  "size-4",
-                  accountsQuery.isFetching && "animate-spin",
-                )}
-              />
-            </Button>
+              <SelectTrigger className="w-32 shrink-0">
+                <SelectValue placeholder="排序" />
+              </SelectTrigger>
+              <SelectContent>
+                {SORT_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <DataTableViewOptions table={table} align="end" />
           </div>
         </div>
 
         {/* Desktop DataTable */}
-        <div className="hidden min-h-[520px] flex-1 flex-col sm:flex">
+        <div className="hidden min-h-[480px] flex-1 flex-col sm:flex">
           {accountsQuery.isLoading ? (
             <DataTableSkeleton
-              columnCount={8}
-              rowCount={10}
+              columnCount={11}
+              rowCount={8}
               withViewOptions={false}
               withPagination
-              cellWidths={[
-                "44px",
-                "104px",
-                "220px",
-                "96px",
-                "104px",
-                "112px",
-                "128px",
-                "88px",
-              ]}
             />
           ) : (
             <DataTable
               table={table}
-              emptyState={accountsEmptyState}
+              emptyState={emptyState}
+              pageSizeOptions={[10, 20, 50]}
+              totalCount={total}
+              actionBar={
+                <table.Subscribe selector={(state) => state.rowSelection}>
+                  {() => {
+                    const selectedRows = table
+                      .getSelectedRowModel()
+                      .rows.map((r) => r.original);
+                    const selectedIds = selectedRows.map((r) => r.id);
+                    const selectedTargets: BatchEnrichTarget[] =
+                      selectedRows.map((r) => ({
+                        id: r.id,
+                        productId: r.productId,
+                        title: r.title,
+                        price: r.price,
+                        showInShop: r.showInShop,
+                        serialNumber: r.serialNumber,
+                        attributeCount: r.attributeValues.length,
+                      }));
+                    return (
+                      <div className="border-border bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs">
+                        <div className="flex items-center gap-2 font-medium">
+                          <span>已选 {selectedRows.length} 件商品</span>
+                          <button
+                            type="button"
+                            className="text-muted-foreground hover:text-foreground cursor-pointer underline underline-offset-2"
+                            onClick={() => table.resetRowSelection()}
+                          >
+                            取消选择
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            disabled={bulkMutation.isPending}
+                            onClick={() =>
+                              setBatchEnrichState({
+                                open: true,
+                                scope: "selected",
+                                autoShowInShop: true,
+                                selectedItems: selectedTargets,
+                              })
+                            }
+                          >
+                            <Icons.sparkles className="size-3.5" />
+                            AI 提取并上架前台
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={bulkMutation.isPending}
+                            onClick={() =>
+                              setBatchEnrichState({
+                                open: true,
+                                scope: "selected",
+                                autoShowInShop: false,
+                                selectedItems: selectedTargets,
+                              })
+                            }
+                          >
+                            <Icons.bolt className="size-3.5" />
+                            仅 AI 提取属性
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={bulkMutation.isPending}
+                            onClick={() =>
+                              bulkMutation.mutate({
+                                accountIds: selectedIds,
+                                operation: "show_in_shop",
+                              })
+                            }
+                          >
+                            <Icons.eye className="size-3.5" />
+                            上架前台
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={bulkMutation.isPending}
+                            onClick={() =>
+                              bulkMutation.mutate({
+                                accountIds: selectedIds,
+                                operation: "hide_from_shop",
+                              })
+                            }
+                          >
+                            <Icons.eyeOff className="size-3.5" />
+                            隐藏前台
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-destructive hover:text-destructive"
+                            disabled={bulkMutation.isPending}
+                            onClick={() =>
+                              bulkMutation.mutate({
+                                accountIds: selectedIds,
+                                operation: "ignore",
+                              })
+                            }
+                          >
+                            <Icons.ban className="size-3.5" />
+                            忽略杂项
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  }}
+                </table.Subscribe>
+              }
               aria-busy={
                 accountsQuery.isPlaceholderData ||
                 accountsQuery.isFetching ||
@@ -995,344 +1834,463 @@ export function AccountsView() {
           )}
         </div>
 
-        {/* Mobile Card View */}
-        <div
-          aria-busy={
-            accountsQuery.isPlaceholderData ||
-            accountsQuery.isFetching ||
-            undefined
-          }
-          className={cn(
-            "space-y-3 transition-opacity sm:hidden",
-            !accountsQuery.isLoading &&
-              (accountsQuery.isPlaceholderData || accountsQuery.isFetching) &&
-              "opacity-60 delay-150",
-          )}
-        >
+        {/* Mobile Cards */}
+        <div className="space-y-3 sm:hidden">
           {accountsQuery.isLoading ? (
-            Array.from({ length: 4 }).map((_, index) => (
-              <Card key={index} className="py-0 shadow-none">
-                <CardContent className="space-y-3 p-3.5">
-                  <div className="flex gap-3">
-                    <Skeleton className="size-16 shrink-0 rounded-lg" />
-                    <div className="flex-1 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <Skeleton className="h-5 w-20 rounded-full" />
-                        <Skeleton className="h-5 w-14 rounded-full" />
+            Array.from({ length: 4 }).map((_, i) => (
+              <Card key={i} className="py-0 shadow-none">
+                <CardContent className="space-y-2 p-4">
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="h-4 w-1/2" />
+                </CardContent>
+              </Card>
+            ))
+          ) : rows.length === 0 ? (
+            <div className="border-border rounded-xl border">{emptyState}</div>
+          ) : (
+            rows.map((item) => (
+              <Card key={item.id} className="py-0 shadow-none">
+                <CardContent className="space-y-2.5 p-4 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="line-clamp-1 text-sm font-medium">
+                        {item.title}
                       </div>
-                      <Skeleton className="h-4 w-4/5" />
-                      <Skeleton className="h-3.5 w-2/5" />
+                      <div className="text-muted-foreground mt-0.5 flex flex-wrap gap-1.5">
+                        <span>{item.shopName}</span>
+                        <span>·</span>
+                        <span>{item.serialNumber ?? `#${item.productId}`}</span>
+                      </div>
                     </div>
+                    <span className="font-mono text-sm font-semibold">
+                      {formatPrice(item.price)}
+                    </span>
                   </div>
-                  <div className="border-border flex items-center justify-between border-t pt-2.5">
-                    <Skeleton className="h-4 w-24" />
-                    <div className="flex gap-2">
-                      <Skeleton className="h-8 w-14 rounded-md" />
-                      <Skeleton className="h-8 w-14 rounded-md" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <XianyuRemoteStatusBadge status={item.remoteStatus} />
+                      {item.showInShop ? (
+                        <StatusBadge tone="success">前台已展</StatusBadge>
+                      ) : (
+                        <StatusBadge tone="neutral">前台隐藏</StatusBadge>
+                      )}
                     </div>
+                    <button
+                      type="button"
+                      className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+                      onClick={() =>
+                        setDialogState({
+                          open: true,
+                          accountId: item.id,
+                          mode: "edit",
+                        })
+                      }
+                    >
+                      <Icons.edit className="size-3.5" />
+                      编辑
+                    </button>
                   </div>
                 </CardContent>
               </Card>
             ))
-          ) : accounts.length === 0 ? (
-            <div className="border-border rounded-xl border">
-              {accountsEmptyState}
-            </div>
-          ) : (
-            accounts.map((account) => {
-              const isSold = account.status === ACCOUNT_STATUS.sold;
-              return (
-                <Card key={account.id} className="py-0 shadow-none">
-                  <CardContent className="space-y-3 p-3.5">
-                    <div className="flex gap-3">
-                      <div className="border-border bg-muted relative size-16 shrink-0 overflow-hidden rounded-lg border">
-                        {account.images[0] ? (
-                          <Image
-                            fill
-                            alt={account.title}
-                            className="object-cover"
-                            sizes="64px"
-                            src={account.images[0]}
-                            unoptimized
-                          />
-                        ) : null}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge
-                            variant="secondary"
-                            className="font-mono text-[11px]"
-                          >
-                            {account.serialNumber}
-                          </Badge>
-                          <AccountStatusBadge status={account.status} />
-                        </div>
-                        <p className="mt-1 line-clamp-2 text-sm font-medium">
-                          {account.title}
-                        </p>
-                        <div className="mt-1.5 flex items-baseline gap-2 text-xs">
-                          <span className="text-destructive font-mono text-sm font-semibold">
-                            {formatPrice(account.price)}
-                          </span>
-                          <span className="text-muted-foreground font-mono">
-                            成本 {formatPrice(account.costPrice)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-muted-foreground flex items-center justify-between text-xs">
-                      <span className="truncate">
-                        {account.email || "未绑定邮箱"}
-                      </span>
-                      <Link
-                        href={`/dashboard/xianyu/operations?accountId=${account.id}`}
-                        className="shrink-0 underline underline-offset-2"
-                      >
-                        {account.xianyuLinked ? "已关联" : "未关联"} ·{" "}
-                        {account.publishShopName ?? "仅商城销售"} ·{" "}
-                        {channelLabel(account.xianyuSync)}
-                      </Link>
-                    </div>
-
-                    <div className="border-border flex items-center justify-between gap-2 border-t pt-2.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1"
-                        onClick={() =>
-                          void setParams(
-                            isSold
-                              ? { view: account.id }
-                              : { edit: account.id },
-                          )
-                        }
-                      >
-                        {isSold ? "查看详情" : "编辑账号"}
-                      </Button>
-                      {isSold && account.soldPrice == null && (
-                        <Button
-                          size="sm"
-                          onClick={() => openSellDialog(account)}
-                        >
-                          补成交价
-                        </Button>
-                      )}
-                      {!isSold ? (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          disabled={isMutating}
-                          onClick={() => toggleStatusMutation.mutate(account)}
-                        >
-                          {account.status === ACCOUNT_STATUS.listed
-                            ? "下架"
-                            : "上架"}
-                        </Button>
-                      ) : null}
-                      {!isSold ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isMutating}
-                          onClick={() => openSellDialog(account)}
-                        >
-                          售出
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        aria-label="删除账号"
-                        disabled={isMutating || account.status !== 2}
-                        onClick={() => setDeleteTarget(account)}
-                      >
-                        <Icons.trash className="text-destructive size-4" />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })
           )}
-
-          {totalPages > 1 ? (
-            <div className="flex items-center justify-between pt-1">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={params.page <= 1}
-                onClick={() =>
-                  void setParams({ page: Math.max(1, params.page - 1) })
-                }
-              >
-                上一页
-              </Button>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                第 {params.page} / {totalPages} 页
+          {pageCount > 1 ? (
+            <div className="flex items-center justify-between pt-2 text-sm">
+              <span className="text-muted-foreground">
+                第 {params.page} / {pageCount} 页 · 共 {total} 条
               </span>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={params.page >= totalPages}
-                onClick={() =>
-                  void setParams({
-                    page: Math.min(totalPages, params.page + 1),
-                  })
-                }
-              >
-                下一页
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={params.page <= 1}
+                  onClick={() => {
+                    void setParams({ page: params.page - 1 });
+                    scrollPageToTop();
+                  }}
+                >
+                  上一页
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={params.page >= pageCount}
+                  onClick={() => {
+                    void setParams({ page: params.page + 1 });
+                    scrollPageToTop();
+                  }}
+                >
+                  下一页
+                </Button>
+              </div>
             </div>
           ) : null}
         </div>
       </div>
 
-      {/* Create / Edit / View Dialog */}
+      {/* Product Editor Dialog */}
       <AccountDialog
-        open={dialogOpen}
-        accountId={dialogAccountId}
-        mode={dialogMode}
-        onClose={closeDialog}
+        open={dialogState.open}
+        accountId={dialogState.accountId}
+        mode={dialogState.mode}
+        onClose={() => setDialogState({ open: false, mode: "edit" })}
       />
 
-      {/* Sell Dialog */}
+      {/* Quick Price Edit Dialog */}
       <Dialog
-        open={Boolean(sellTarget)}
-        onOpenChange={(open) => {
-          if (!open && !sellMutation.isPending) {
-            setSellTarget(null);
-          }
-        }}
+        open={Boolean(priceTarget)}
+        onOpenChange={(open) => (!open ? setPriceTarget(null) : undefined)}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>
-              {sellTarget?.status === 3 ? "补充成交信息" : "标记账号售出"}
-            </DialogTitle>
+            <DialogTitle>快捷修改闲鱼售价</DialogTitle>
             <DialogDescription>
-              {sellTarget?.status === 3
-                ? "请填写实际成交价，保存后计入利润。"
-                : "确认售出后将自动解绑邮箱。"}
-              {sellTarget?.serialNumber} · {sellTarget?.title}
+              {priceTarget?.title}（仅提交改价接口，不影响闲鱼图文内容）
             </DialogDescription>
           </DialogHeader>
-          <form
-            id="sell-account-form"
-            className="py-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void sellForm.handleSubmit();
-            }}
-          >
-            <sellForm.AppField name="soldPrice">
-              {(field) => (
-                <field.TextField
-                  label="成交价（元）"
-                  required
-                  type="number"
-                  min={0}
-                  step="0.01"
-                />
-              )}
-            </sellForm.AppField>
-          </form>
+          <div className="py-2">
+            <Input
+              type="number"
+              step="0.01"
+              min="0.01"
+              value={priceInput}
+              placeholder="请输入新售价（元）"
+              onChange={(e) => setPriceInput(e.target.value)}
+            />
+          </div>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={sellMutation.isPending}
-              onClick={() => setSellTarget(null)}
-            >
-              取消
-            </Button>
-            <sellForm.AppForm>
-              <sellForm.SubmitButton form="sell-account-form">
-                确认售出
-              </sellForm.SubmitButton>
-            </sellForm.AppForm>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open && !deleteMutation.isPending) {
-            setDeleteTarget(null);
-            setRemoveDraft(false);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>删除账号</DialogTitle>
-            <DialogDescription>
-              {deleteTarget?.serialNumber} · {deleteTarget?.title}
-              ，删除后不可恢复。
-            </DialogDescription>
-          </DialogHeader>
-          {removal.isFetching && (
-            <div
-              role="status"
-              className="text-muted-foreground flex items-center gap-2 text-sm"
-            >
-              <Spinner className="size-4" />
-              <span>正在核实销售状态…</span>
-            </div>
-          )}
-          {removal.error && (
-            <p role="alert">
-              {errorMessage(removal.error, "核实失败，请稍后重试")}
-            </p>
-          )}
-          {removal.data?.productId && (
-            <div className="space-y-2 text-sm">
-              <p>
-                {removal.data.shop} · {removal.data.productId}
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  disabled={!removal.data.canDelete || deleteMutation.isPending}
-                  checked={removeDraft}
-                  onChange={(e) => setRemoveDraft(e.target.checked)}
-                />{" "}
-                同时删除闲鱼商品
-              </label>
-              {!removal.data.canDelete && (
-                <p>
-                  仅支持删除闲管家草稿或待发布商品。已下架商品请在闲鱼 App
-                  手动删除。
-                </p>
-              )}
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={deleteMutation.isPending}
-              onClick={() => {
-                setDeleteTarget(null);
-                setRemoveDraft(false);
-              }}
-            >
+            <Button variant="outline" onClick={() => setPriceTarget(null)}>
               取消
             </Button>
             <LoadingButton
-              variant="destructive"
-              loading={deleteMutation.isPending}
-              loadingLabel="删除中…"
-              disabled={!removal.isSuccess || removal.isFetching}
-              onClick={() =>
-                deleteTarget && deleteMutation.mutate(deleteTarget)
-              }
+              loading={quickPriceMutation.isPending}
+              loadingLabel="提交中…"
+              onClick={() => {
+                if (!priceTarget) return;
+                const price = Number(priceInput);
+                if (!Number.isFinite(price) || price <= 0) {
+                  toast.error("请输入大于 0 的有效价格");
+                  return;
+                }
+                quickPriceMutation.mutate({ item: priceTarget, price });
+              }}
             >
-              确认删除
+              确认改价
             </LoadingButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Sell / Fill Sold Price Dialog */}
+      <Dialog
+        open={Boolean(sellTarget)}
+        onOpenChange={(open) => (!open ? setSellTarget(null) : undefined)}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {sellTarget?.status === ACCOUNT_STATUS.sold
+                ? "补录实际成交价"
+                : "确认商品已售出"}
+            </DialogTitle>
+            <DialogDescription>
+              {sellTarget?.status === ACCOUNT_STATUS.sold
+                ? "补齐实际成交金额后将自动计入利润统计。"
+                : "确认后将立即关闭前台展示、释放绑定邮箱，并向闲管家发送下架请求。"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <div className="text-muted-foreground text-xs">
+              挂牌价：{sellTarget ? formatPrice(sellTarget.price) : "—"} ·
+              成本价：{sellTarget ? formatPrice(sellTarget.costPrice) : "—"}
+            </div>
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={sellInput}
+              placeholder="输入实际成交价（元）"
+              onChange={(e) => setSellInput(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSellTarget(null)}>
+              取消
+            </Button>
+            <LoadingButton
+              loading={sellMutation.isPending}
+              loadingLabel="提交中…"
+              onClick={() => {
+                if (!sellTarget) return;
+                const soldPrice = Number(sellInput);
+                if (!Number.isFinite(soldPrice) || soldPrice < 0) {
+                  toast.error("请输入有效的实际成交价");
+                  return;
+                }
+                sellMutation.mutate({ id: sellTarget.id, soldPrice });
+              }}
+            >
+              确认提交
+            </LoadingButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Draft Confirm Modal */}
+      <AlertModal
+        isOpen={Boolean(deleteTarget)}
+        loading={deleteMutation.isPending}
+        title={
+          deleteTarget?.remoteStatus === XIANYU_REMOTE_STATUS.deleted
+            ? "清理已删除商品的本地记录"
+            : "删除闲鱼草稿商品"
+        }
+        description={
+          deleteTarget?.remoteStatus === XIANYU_REMOTE_STATUS.deleted
+            ? "该商品已在闲鱼删除，确认清理本地镜像记录并释放邮箱（操作日志将保留）？"
+            : `将同步调用闲管家删除草稿（编号 ${deleteTarget?.productId}）并删除本地记录，此操作不可恢复。`
+        }
+        confirmLabel="确认删除"
+        variant="destructive"
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+        }}
+      />
+      <Sheet open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+        <SheetContent
+          side="bottom"
+          className="flex max-h-[85vh] flex-col gap-0 rounded-t-2xl p-0"
+        >
+          <SheetHeader className="border-border shrink-0 border-b px-5 py-4">
+            <SheetTitle>筛选与排序</SheetTitle>
+            <SheetDescription>
+              按状态、店铺、同步情况与更新时间组合筛选商品。
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">闲鱼状态</span>
+                <Select
+                  items={REMOTE_STATUS_OPTIONS}
+                  value={params.remoteStatus}
+                  onValueChange={(value) =>
+                    void setParams({ remoteStatus: value ?? "all", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="闲鱼状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REMOTE_STATUS_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">前台状态</span>
+                <Select
+                  items={SHOW_IN_SHOP_OPTIONS}
+                  value={params.showInShop}
+                  onValueChange={(value) =>
+                    void setParams({ showInShop: value ?? "all", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="前台状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SHOW_IN_SHOP_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">售出状态</span>
+                <Select
+                  items={SOLD_OPTIONS}
+                  value={params.sold}
+                  onValueChange={(value) =>
+                    void setParams({ sold: value ?? "all", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="售出状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SOLD_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">忽略状态</span>
+                <Select
+                  items={IGNORED_OPTIONS}
+                  value={params.ignored}
+                  onValueChange={(value) =>
+                    void setParams({ ignored: value ?? "false", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="忽略状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {IGNORED_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">所属店铺</span>
+                <Select
+                  items={shopOptions}
+                  value={params.shopId}
+                  onValueChange={(val) =>
+                    void setParams({ shopId: val ?? "all", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="全部店铺" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {shopOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">同步状态</span>
+                <Select
+                  items={SYNC_STATE_OPTIONS}
+                  value={params.syncState}
+                  onValueChange={(val) =>
+                    void setParams({ syncState: val ?? "all", page: 1 })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="同步状态" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SYNC_STATE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-muted-foreground text-xs">更新时间</span>
+              <DateRangePicker
+                className="w-full"
+                presets={DATE_PRESET_ITEMS as unknown as DateRangePreset[]}
+                selectedPreset={params.range}
+                value={dateRange}
+                onPresetChange={(preset) =>
+                  void setParams({ range: preset, from: "", to: "", page: 1 })
+                }
+                onChange={(range) =>
+                  void setParams({
+                    range: range?.from || range?.to ? "custom" : "all",
+                    from: range?.from ? format(range.from, "yyyy-MM-dd") : "",
+                    to: range?.to ? format(range.to, "yyyy-MM-dd") : "",
+                    page: 1,
+                  })
+                }
+                onReset={() =>
+                  void setParams({ range: "all", from: "", to: "", page: 1 })
+                }
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-muted-foreground text-xs">排序方式</span>
+              <Select
+                items={SORT_OPTIONS}
+                value={params.sort}
+                onValueChange={(val) =>
+                  void setParams({
+                    sort: val ?? ACCOUNT_SORT.latest,
+                    page: 1,
+                  })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="排序" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SORT_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <SheetFooter className="border-border shrink-0 flex-row gap-2 border-t px-5 py-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1"
+              onClick={() => {
+                handleResetFilters();
+                setMobileFilterOpen(false);
+              }}
+            >
+              重置筛选
+            </Button>
+            <Button
+              type="button"
+              className="flex-1"
+              onClick={() => setMobileFilterOpen(false)}
+            >
+              查看结果（{total}）
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      <BatchEnrichDialog
+        open={batchEnrichState.open}
+        initialScope={batchEnrichState.scope}
+        initialAutoShowInShop={batchEnrichState.autoShowInShop}
+        selectedItems={batchEnrichState.selectedItems}
+        onClose={() =>
+          setBatchEnrichState((prev) => ({ ...prev, open: false }))
+        }
+        onCompleted={() => {
+          table.resetRowSelection();
+          refreshAll();
+          void queryClient.invalidateQueries({ queryKey: ["statistics"] });
+        }}
+      />
     </PageContainer>
   );
 }

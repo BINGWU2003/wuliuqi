@@ -4,6 +4,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
+    "clean:cache": "node scripts/clean-cache.mjs",
     "lint": "oxlint --type-aware --deny-warnings",
     "check-types": "turbo run check-types --force",
     "test": "turbo run test",

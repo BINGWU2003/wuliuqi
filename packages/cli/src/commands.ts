@@ -11,7 +11,7 @@ const help = `五六七 CLI · wlq 或 wuliuqi
   login [--configure | --private] [--server <后台根地址>] [--name <设备名>] [--device | --no-browser]
   whoami | logout（兼容 auth login / status / logout）
   shop list
-  product list [--page 1] [--limit 10] [--keyword 词] [--status 1|2|3] [--sort latest|priceAsc|priceDesc]
+  product list [--tab all|listed|shop|pending_shop|offline|sold|ignored] [--shop <授权ID>] [--page 1] [--limit 10] [--keyword 词] [--status 1|2|3] [--sort latest|price_asc|price_desc]
   product get <ID>
   product create --file <商品.json>
   product edit <ID> --version <版本> --file <变更.json>
@@ -30,7 +30,7 @@ const rules: Record<string, string> = {
   "auth status": "",
   "auth logout": "",
   "shop list": "",
-  "product list": "page limit keyword status sort",
+  "product list": "tab shop page limit keyword status sort",
   "product get": "@",
   "product create": "file",
   "product edit": "@ version file",
@@ -74,6 +74,8 @@ function parse(args: string[]) {
         "name",
         "file",
         "version",
+        "tab",
+        "shop",
         "page",
         "limit",
         "keyword",
@@ -166,7 +168,8 @@ export async function execute(args: string[], store = credentials()) {
               val(k)!,
               k === "limit" ? 100 : k === "status" ? 3 : 1e7,
             );
-        for (const k of ["keyword", "sort"]) if (val(k)) q[k] = val(k)!;
+        for (const k of ["keyword", "sort", "tab"]) if (val(k)) q[k] = val(k)!;
+        if (val("shop")) q.shop_id = val("shop")!;
         return sdk.products(q);
       }
       case "product create":

@@ -23,10 +23,62 @@ export const ACCOUNT_WRITABLE_STATUS_VALUES = [
   ACCOUNT_STATUS.unlisted,
 ] as const;
 export const ACCOUNT_STATUS_LABELS: Record<AccountStatus, string> = {
-  [ACCOUNT_STATUS.listed]: "已上架",
-  [ACCOUNT_STATUS.unlisted]: "已下架",
-  [ACCOUNT_STATUS.sold]: "已出售",
+  [ACCOUNT_STATUS.listed]: "在售",
+  [ACCOUNT_STATUS.unlisted]: "下架",
+  [ACCOUNT_STATUS.sold]: "已售",
 };
+
+export const XIANYU_REMOTE_STATUS = {
+  draft: 21,
+  listed: 22,
+  soldOut: 23,
+  unlisted: 31,
+  sold: 33,
+  autoUnlisted: 36,
+  deleted: -1,
+} as const;
+export type XianyuRemoteStatus = ConstValue<typeof XIANYU_REMOTE_STATUS>;
+export const XIANYU_REMOTE_STATUS_LABELS: Record<number, string> = {
+  [XIANYU_REMOTE_STATUS.draft]: "草稿/待发布",
+  [XIANYU_REMOTE_STATUS.listed]: "销售中",
+  [XIANYU_REMOTE_STATUS.soldOut]: "已售罄",
+  [XIANYU_REMOTE_STATUS.unlisted]: "手动下架",
+  [XIANYU_REMOTE_STATUS.sold]: "售出下架",
+  [XIANYU_REMOTE_STATUS.autoUnlisted]: "自动下架",
+  [XIANYU_REMOTE_STATUS.deleted]: "已删除",
+};
+
+export const XIANYU_SYNC_STATE = {
+  synced: "synced",
+  verifying: "verifying",
+  failed: "failed",
+} as const;
+export type XianyuSyncState = ConstValue<typeof XIANYU_SYNC_STATE>;
+export const XIANYU_SYNC_STATE_VALUES = [
+  XIANYU_SYNC_STATE.synced,
+  XIANYU_SYNC_STATE.verifying,
+  XIANYU_SYNC_STATE.failed,
+] as const;
+
+export const PRODUCT_VIEW_TAB = {
+  all: "all",
+  listed: "listed",
+  shop: "shop",
+  pendingShop: "pending_shop",
+  offline: "offline",
+  sold: "sold",
+  ignored: "ignored",
+} as const;
+export type ProductViewTab = ConstValue<typeof PRODUCT_VIEW_TAB>;
+export const PRODUCT_VIEW_TAB_VALUES = [
+  PRODUCT_VIEW_TAB.all,
+  PRODUCT_VIEW_TAB.listed,
+  PRODUCT_VIEW_TAB.shop,
+  PRODUCT_VIEW_TAB.pendingShop,
+  PRODUCT_VIEW_TAB.offline,
+  PRODUCT_VIEW_TAB.sold,
+  PRODUCT_VIEW_TAB.ignored,
+] as const;
 
 export const ACCOUNT_SORT = {
   latest: "latest",
@@ -75,20 +127,43 @@ export interface ShopHomeAccountListResult {
   nextCursor?: string;
 }
 
-export interface AdminAccount extends ShopAccount {
-  publishShopId?: string | null;
-  publishShopName?: string;
-  xianyuLinked?: boolean;
-  xianyuSync?: string;
+export interface AdminAccount extends Omit<ShopAccount, "serialNumber"> {
+  productId: string;
+  itemId: string | null;
+  shopId: string;
+  shopName: string;
+  remoteStatus: number;
+  publishStatus: number | null;
+  stock: number;
+  remoteUpdateTime: number;
+  syncState: XianyuSyncState;
+  syncMessage: string | null;
+  lastSyncedAt: string;
+  showInShop: boolean;
+  ignored: boolean;
+  serialNumber: string | null;
   costPrice: number;
   soldPrice?: number;
   soldAt?: string;
   profit?: number;
+  needsSoldPrice: boolean;
+  canDeleteRemote: boolean;
+}
+
+export interface AdminAccountTabCounts {
+  all: number;
+  listed: number;
+  shop: number;
+  pendingShop: number;
+  offline: number;
+  sold: number;
+  ignored: number;
 }
 
 export interface AdminAccountListResult {
   list: AdminAccount[];
   pagination: Pagination;
+  tabCounts: AdminAccountTabCounts;
   gameKey: GameKey;
   keyword?: string;
   priceRange?: {
@@ -112,6 +187,8 @@ export interface AdminAccountStatistics {
     listedCount: number;
     unlistedCount: number;
     soldCount: number;
+    shopVisibleCount: number;
+    pendingSoldPriceCount: number;
     totalValue: number;
     totalCost: number;
     listedValue: number;
@@ -127,7 +204,4 @@ export interface AdminAccountStatistics {
     availableEstimatedProfit: number;
   };
   statusBreakdown: AdminAccountStatisticsStatus[];
-  recentSold: AdminAccount[];
-  highValueAvailable: AdminAccount[];
-  staleListed: AdminAccount[];
 }

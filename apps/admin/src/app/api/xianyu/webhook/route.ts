@@ -1,10 +1,7 @@
 import { after, type NextRequest } from "next/server";
-import {
-  enqueueNotification,
-  runSync,
-  systemSyncFailure,
-} from "@wuliuqi/domain";
+import { enqueueNotification, systemSyncFailure } from "@wuliuqi/domain";
 import { verifyNotification } from "@wuliuqi/xianyu";
+import { runXianyuSyncWithAi } from "@/lib/xianyu-sync-runner";
 export const maxDuration = 120;
 export async function POST(request: NextRequest) {
   let event;
@@ -22,7 +19,7 @@ export async function POST(request: NextRequest) {
   try {
     if (await enqueueNotification(event))
       after(async () => {
-        await runSync({ pushOnly: true });
+        await runXianyuSyncWithAi({ pushOnly: true });
       });
     return Response.json({ result: "success", msg: "接收成功" });
   } catch {

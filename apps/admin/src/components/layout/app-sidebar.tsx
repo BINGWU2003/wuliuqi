@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
@@ -183,7 +184,17 @@ function NavMainItem({
   const { state, isMobile, setOpenMobile } = useSidebar();
   const Icon = item.icon ? Icons[item.icon] : Icons.logo;
   const children = item.items ?? [];
+  const hasActiveChild = children.some((child) => child.url === activeUrl);
+  const [open, setOpen] = useState(Boolean(item.isActive || hasActiveChild));
+  const [prevHasActiveChild, setPrevHasActiveChild] = useState(hasActiveChild);
   const closeMobile = () => setOpenMobile(false);
+
+  if (hasActiveChild !== prevHasActiveChild) {
+    setPrevHasActiveChild(hasActiveChild);
+    if (hasActiveChild) {
+      setOpen(true);
+    }
+  }
 
   if (children.length === 0) {
     const active = item.url === activeUrl;
@@ -209,7 +220,6 @@ function NavMainItem({
     );
   }
 
-  const hasActiveChild = children.some((child) => child.url === activeUrl);
   const showGroupAlert = item.title === "闲鱼运营" && xianyuAlertCount > 0;
 
   if (state === "collapsed" && !isMobile) {
@@ -299,7 +309,8 @@ function NavMainItem({
 
   return (
     <Collapsible
-      defaultOpen={item.isActive || hasActiveChild}
+      open={open}
+      onOpenChange={setOpen}
       render={<SidebarMenuItem />}
     >
       <CollapsibleTrigger

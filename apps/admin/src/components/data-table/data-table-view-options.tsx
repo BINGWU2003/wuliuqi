@@ -39,16 +39,14 @@ export function DataTableViewOptions<TData extends RowData>({
   ...props
 }: DataTableViewOptionsProps<TData>) {
   const dir = useDirection();
-  const columns = React.useMemo(
-    () =>
-      table
-        .getAllColumns()
-        .filter(
-          (column) =>
-            typeof column.accessorFn !== "undefined" && column.getCanHide(),
-        ),
-    [table],
-  );
+  const columns = table
+    .getAllColumns()
+    .filter(
+      (column) =>
+        (typeof column.accessorFn !== "undefined" ||
+          Boolean(column.columnDef.meta?.label)) &&
+        column.getCanHide(),
+    );
 
   return (
     <Subscribe source={table.atoms.columnVisibility}>

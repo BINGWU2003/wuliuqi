@@ -15,6 +15,7 @@ import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
+import { EnabledStatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -323,9 +324,7 @@ export function AttributeDefinitionsView() {
                           {def.attrKey}
                         </div>
                       </div>
-                      <Badge variant={def.enabled ? "default" : "secondary"}>
-                        {def.enabled ? "启用" : "停用"}
-                      </Badge>
+                      <EnabledStatusBadge enabled={def.enabled} />
                     </div>
                     <div className="text-muted-foreground flex flex-wrap gap-3 text-xs">
                       <span>
@@ -337,35 +336,39 @@ export function AttributeDefinitionsView() {
                     <p className="bg-muted/50 rounded-md px-2.5 py-1.5 text-xs">
                       {getOptionSummary(def)}
                     </p>
-                    <div className="border-border flex gap-2 border-t pt-2.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1"
+                    <div className="border-border flex items-center justify-end gap-4 border-t pt-2.5">
+                      <button
+                        type="button"
+                        className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                         onClick={() => openEdit(def)}
                       >
+                        <Icons.edit className="size-3.5" />
                         编辑
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={usageCount === 0 || confirmMutation.isPending}
-                        onClick={() =>
-                          setConfirmTarget({ type: "clear", definition: def })
-                        }
-                      >
-                        清空值
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
+                      </button>
+                      {usageCount > 0 ? (
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
+                          disabled={confirmMutation.isPending}
+                          onClick={() =>
+                            setConfirmTarget({ type: "clear", definition: def })
+                          }
+                        >
+                          <Icons.xCircle className="size-3.5" />
+                          清空值
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="text-destructive hover:text-destructive/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                         disabled={usageCount > 0 || confirmMutation.isPending}
                         onClick={() =>
                           setConfirmTarget({ type: "delete", definition: def })
                         }
                       >
-                        <Icons.trash className="text-destructive size-4" />
-                      </Button>
+                        <Icons.trash className="size-3.5" />
+                        删除
+                      </button>
                     </div>
                   </CardContent>
                 </Card>
@@ -477,11 +480,7 @@ export function AttributeDefinitionsView() {
                             )}
                           </TableCell>
                           <TableCell>
-                            <Badge
-                              variant={def.enabled ? "default" : "secondary"}
-                            >
-                              {def.enabled ? "启用" : "停用"}
-                            </Badge>
+                            <EnabledStatusBadge enabled={def.enabled} />
                           </TableCell>
                           <TableCell className="tabular-nums">
                             {usageCount}
@@ -490,19 +489,19 @@ export function AttributeDefinitionsView() {
                             {def.sortOrder}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button
-                                size="sm"
-                                variant="ghost"
+                            <div className="flex items-center justify-end gap-3">
+                              <button
+                                type="button"
+                                className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                                 onClick={() => openEdit(def)}
                               >
-                                <Icons.edit className="size-4" />
+                                <Icons.edit className="size-3.5" />
                                 编辑
-                              </Button>
+                              </button>
                               {usageCount > 0 ? (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
+                                <button
+                                  type="button"
+                                  className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                                   disabled={confirmMutation.isPending}
                                   onClick={() =>
                                     setConfirmTarget({
@@ -511,12 +510,13 @@ export function AttributeDefinitionsView() {
                                     })
                                   }
                                 >
+                                  <Icons.xCircle className="size-3.5" />
                                   清空值
-                                </Button>
+                                </button>
                               ) : null}
-                              <Button
-                                size="icon-sm"
-                                variant="ghost"
+                              <button
+                                type="button"
+                                className="text-destructive hover:text-destructive/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                                 aria-label={`删除 ${def.label}`}
                                 title={
                                   usageCount > 0
@@ -533,8 +533,9 @@ export function AttributeDefinitionsView() {
                                   })
                                 }
                               >
-                                <Icons.trash className="text-destructive size-4" />
-                              </Button>
+                                <Icons.trash className="size-3.5" />
+                                删除
+                              </button>
                             </div>
                           </TableCell>
                         </TableRow>

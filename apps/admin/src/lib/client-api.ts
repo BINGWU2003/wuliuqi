@@ -1,5 +1,9 @@
 import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import type {
+  AccountAttributes,
+  AccountSort,
+  AccountStatus,
+  AccountWritableStatus,
   AdminAccount,
   AdminAccountListResult,
   AdminAccountStatistics,
@@ -8,36 +12,71 @@ import type {
   AdminEmailPostfix,
   AdminUser,
   ApiResponse,
-  AccountAttributes,
-  AccountSort,
-  AccountStatus,
-  AccountWritableStatus,
   Carousel,
   CarouselItem,
+  EmailBindStatus,
   GameAttributeDefinition,
   GameAttributeOption,
   GameAttributeType,
   GameKey,
-  EmailBindStatus,
+  ProductViewTab,
   UploadCredential,
   UploadResult,
+  XianyuSyncState,
 } from "@wuliuqi/types";
 import { compressImageFile } from "@wuliuqi/utils/browser/image-compress";
 import COS from "cos-js-sdk-v5";
 
-export type AccountPayload = {
-  publishShopId?: string | null;
+export type CreateProductPayload = {
+  shopId: string;
   gameKey?: GameKey;
-  serialNumber?: string;
-  images: string[];
-  attributes?: AccountAttributes;
-  price: number;
-  costPrice: number;
   title: string;
   description: string;
-  xianyuUrl?: string;
-  email?: string;
-  status: AccountWritableStatus;
+  images: string[];
+  price: number;
+  publishNow?: boolean;
+  showInShop?: boolean;
+  attributes?: AccountAttributes;
+  costPrice?: number;
+  email?: string | null;
+};
+
+export type UpdateProductPayload = {
+  gameKey?: GameKey;
+  title?: string;
+  description?: string;
+  images?: string[];
+  price?: number;
+  status?: AccountWritableStatus;
+  expectedRemoteUpdateTime?: number;
+  showInShop?: boolean;
+  ignored?: boolean;
+  attributes?: AccountAttributes;
+  costPrice?: number;
+  soldPrice?: number | null;
+  email?: string | null;
+};
+
+export type LocalShopItem = {
+  id: string;
+  username: string;
+  name: string;
+  valid: boolean;
+  updatedAt: string;
+  templateProductId: string | null;
+  productCount: number;
+};
+
+export type PublishOptionsResponse = {
+  writeEnabled: boolean;
+  shops: Array<{
+    id: string;
+    name: string;
+    username: string;
+    valid: boolean;
+    hasTemplate: boolean;
+    templateProductId: string | null;
+  }>;
 };
 
 export type EmailPayload = {
@@ -116,6 +155,13 @@ export async function logout() {
 
 export async function fetchAccounts(values: {
   game_key?: GameKey;
+  tab?: ProductViewTab;
+  remote_status?: number;
+  show_in_shop?: "true" | "false";
+  sold?: "true" | "false";
+  ignored?: "all" | "true" | "false";
+  shop_id?: string;
+  sync_state?: XianyuSyncState;
   page?: number;
   limit?: number;
   keyword?: string;
@@ -145,14 +191,14 @@ export async function fetchAccount(
   return requestJson<AdminAccount>(`/api/accounts/${id}?${params}`);
 }
 
-export async function createAccount(payload: AccountPayload) {
+export async function createAccount(payload: CreateProductPayload) {
   return requestJson<AdminAccount>("/api/accounts", {
     method: "POST",
     body: JSON.stringify(payload),
   });
 }
 
-export async function updateAccount(id: number, payload: AccountPayload) {
+export async function updateAccount(id: number, payload: UpdateProductPayload) {
   const params = paramsFrom({ game_key: payload.gameKey });
 
   return requestJson<AdminAccount>(`/api/accounts/${id}?${params}`, {
@@ -164,37 +210,145 @@ export async function updateAccount(id: number, payload: AccountPayload) {
 export async function updateAccountStatus(
   id: number,
   status: AccountWritableStatus,
-  gameKey: GameKey = DEFAULT_GAME_KEY,
+  expectedRemoteUpdateTime?: number,
 ) {
-  const params = paramsFrom({ game_key: gameKey });
-
-  return requestJson<AdminAccount>(`/api/accounts/${id}/status?${params}`, {
+  return requestJson<AdminAccount>(`/api/accounts/${id}/status`, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, expectedRemoteUpdateTime }),
   });
 }
 
-export async function sellAccount(
-  id: number,
-  soldPrice: number,
-  gameKey: GameKey = DEFAULT_GAME_KEY,
-) {
-  const params = paramsFrom({ game_key: gameKey });
-
-  return requestJson<AdminAccount>(`/api/accounts/${id}/sell?${params}`, {
+export async function sellAccount(id: number, soldPrice: number) {
+  return requestJson<AdminAccount>(`/api/accounts/${id}/sell`, {
     method: "POST",
     body: JSON.stringify({ soldPrice }),
   });
 }
 
-export async function deleteAccount(
-  id: number,
-  gameKey: GameKey = DEFAULT_GAME_KEY,
-  removeDraft?: string,
+export async function deleteAccount(id: number) {
+  return requestJson<{ deleted: boolean; remoteDeleted: boolean }>(
+    `/api/accounts/${id}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function verifyProduct(accountId: number) {
+  return requestJson<AdminAccount>("/api/xianyu", {
+    method: "POST",
+    body: JSON.stringify({ action: "verify", accountId }),
+  });
+}
+
+export async function suggestProductAttributes(
+  title: string,
+  description: string,
+  useAi = true,
 ) {
-  const params = paramsFrom({ game_key: gameKey, removeDraft });
-  return requestJson<{ deleted: boolean }>(`/api/accounts/${id}?${params}`, {
-    method: "DELETE",
+  return requestJson<{
+    rules: AccountAttributes;
+    ai: AccountAttributes;
+    merged: AccountAttributes;
+  }>("/api/xianyu", {
+    method: "POST",
+    body: JSON.stringify({ action: "suggest", title, description, useAi }),
+  });
+}
+
+export type BatchEnrichScope = "pending_shop" | "missing_attrs" | "all_listed";
+
+export type BatchEnrichTarget = {
+  id: number;
+  productId: string;
+  title: string;
+  price: number;
+  showInShop: boolean;
+  serialNumber: string | null;
+  attributeCount: number;
+};
+
+export type ProductEnrichResult = {
+  id: number;
+  productId: string;
+  title: string;
+  showInShop: boolean;
+  turnedOnShop: boolean;
+  serialNumber: string | null;
+  extractedCount: number;
+  extractedLabels: string[];
+  totalAttributeCount: number;
+  status: "updated" | "skipped";
+  skippedReason?: string;
+};
+
+export type BulkLocalOperation =
+  | "show_in_shop"
+  | "hide_from_shop"
+  | "ignore"
+  | "unignore";
+
+export async function fetchBatchEnrichTargets(scope: BatchEnrichScope) {
+  const params = paramsFrom({ scope });
+  return requestJson<{ total: number; items: BatchEnrichTarget[] }>(
+    `/api/accounts/batch-enrich?${params}`,
+  );
+}
+
+export async function enrichSingleProduct(payload: {
+  accountId: number;
+  useAi: boolean;
+  autoShowInShop: boolean;
+  requireAttributes: boolean;
+  overwriteAttributes: boolean;
+}) {
+  return requestJson<ProductEnrichResult>("/api/accounts/batch-enrich", {
+    method: "POST",
+    body: JSON.stringify({ action: "enrichOne", ...payload }),
+  });
+}
+
+export async function bulkUpdateAccounts(
+  accountIds: number[],
+  operation: BulkLocalOperation,
+) {
+  return requestJson<{ updatedCount: number; skippedCount: number }>(
+    "/api/accounts/batch-enrich",
+    {
+      method: "POST",
+      body: JSON.stringify({ action: "bulkUpdate", accountIds, operation }),
+    },
+  );
+}
+
+export async function fetchPublishOptions() {
+  return requestJson<PublishOptionsResponse>("/api/xianyu?view=options");
+}
+
+export async function fetchLocalShops() {
+  return requestJson<{ shops: LocalShopItem[] }>("/api/xianyu?view=shops");
+}
+
+export async function refreshShops() {
+  return requestJson<{ shops: LocalShopItem[] }>("/api/xianyu", {
+    method: "POST",
+    body: JSON.stringify({ action: "syncShops" }),
+  });
+}
+
+export async function saveShopTemplate(
+  productId: string,
+  shopId: string,
+  updated?: number,
+) {
+  return requestJson<{ saved: boolean }>("/api/xianyu", {
+    method: "POST",
+    body: JSON.stringify({ action: "template", productId, shopId, updated }),
+  });
+}
+
+export async function triggerManualSync(manual: "incremental" | "full") {
+  return requestJson<unknown>("/api/xianyu/sync", {
+    method: "POST",
+    body: JSON.stringify({ action: "scan", manual }),
   });
 }
 

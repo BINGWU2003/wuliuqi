@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const EMAIL_BOUND_STATUS = 1;
 const EMAIL_UNBOUND_STATUS = 2;
-const ACCOUNT_SOLD_STATUS = 3;
+const XIANYU_SOLD_STATUS = 33;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -70,9 +70,10 @@ function pushMapValue(map, key, value) {
 function serializeAccount(account) {
   return {
     id: account.id.toString(),
+    productId: account.productId,
     serialNumber: account.serialNumber,
     title: account.title,
-    status: account.status,
+    remoteStatus: account.remoteStatus,
     email: account.email,
   };
 }
@@ -97,17 +98,19 @@ async function main() {
         bindStatus: true,
       },
     }),
-    prisma.codmAccount.findMany({
+    prisma.xianyuProduct.findMany({
       where: {
         email: { not: null },
-        status: { not: ACCOUNT_SOLD_STATUS },
+        soldAt: null,
+        remoteStatus: { not: XIANYU_SOLD_STATUS },
       },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,
+        productId: true,
         serialNumber: true,
         title: true,
-        status: true,
+        remoteStatus: true,
         email: true,
       },
     }),

@@ -30,11 +30,13 @@ interface DataTablePaginationProps<
 > extends React.ComponentProps<"div"> {
   table: ReactTable<DataTableFeatures, TData, unknown>;
   pageSizeOptions?: number[];
+  totalCount?: number;
 }
 
 export function DataTablePagination<TData extends RowData>({
   table,
   pageSizeOptions = [10, 20, 30, 40, 50],
+  totalCount,
   className,
   ...props
 }: DataTablePaginationProps<TData>) {
@@ -55,6 +57,7 @@ export function DataTablePagination<TData extends RowData>({
           selectedRowCount={selectedRowCount}
           visibleSelectedRowCount={visibleSelectedRowCount}
           pageSizeOptions={pageSizeOptions}
+          totalCount={totalCount}
           className={className}
           {...props}
         />
@@ -72,6 +75,7 @@ interface DataTablePaginationContentProps<
   selectedRowCount: number;
   visibleSelectedRowCount: number;
   pageSizeOptions: number[];
+  totalCount?: number;
 }
 
 function DataTablePaginationContent<TData extends RowData>({
@@ -81,6 +85,7 @@ function DataTablePaginationContent<TData extends RowData>({
   selectedRowCount,
   visibleSelectedRowCount,
   pageSizeOptions,
+  totalCount,
   className,
   ...props
 }: DataTablePaginationContentProps<TData>) {
@@ -101,7 +106,7 @@ function DataTablePaginationContent<TData extends RowData>({
     >
       <div
         role="status"
-        className="text-sm whitespace-nowrap text-muted-foreground"
+        className="text-sm whitespace-nowrap tabular-nums text-muted-foreground"
       >
         {selectedRowCount > 0 ? (
           <>
@@ -111,7 +116,7 @@ function DataTablePaginationContent<TData extends RowData>({
               : ""}
           </>
         ) : (
-          <>共 {Math.max(pageCount, 1)} 页</>
+          <>共 {totalCount ?? table.getRowCount()} 条</>
         )}
       </div>
       <div className="flex items-center gap-2 sm:gap-6 lg:gap-8">

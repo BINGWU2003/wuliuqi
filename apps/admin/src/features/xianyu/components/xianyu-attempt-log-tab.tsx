@@ -12,6 +12,7 @@ import { DataTable } from "@/components/data-table/data-table";
 import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
 import { Icons } from "@/components/icons";
+import { SyncDirectionBadge, SyncResultBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,11 @@ import {
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -45,16 +51,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  XIANYU_DIRECTION_LABELS,
-  XIANYU_ENDPOINT,
-} from "@/features/xianyu/constants";
+import { XIANYU_ENDPOINT } from "@/features/xianyu/constants";
 import { useDataTable } from "@/hooks/use-data-table";
-import { channelLabel } from "@/lib/channel-label";
-import { requestJson } from "@/lib/client-api";
+import { fetchLocalShops, requestJson } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
-import { cn } from "@/lib/utils";
+import { cn, scrollPageToTop } from "@/lib/utils";
 
 type SyncLogsData = Awaited<ReturnType<typeof syncLogs>>;
 type SyncLogRow = SyncLogsData["list"][number];
@@ -71,10 +73,8 @@ const DIRECTION_OPTIONS = [
 const RESULT_OPTIONS = [
   { value: "__all", label: "全部结果" },
   { value: "done", label: "成功" },
+  { value: "verifying", label: "确认中" },
   { value: "failed", label: "失败" },
-  { value: "pending", label: "待确认" },
-  { value: "unknown", label: "未知" },
-  { value: "conflict", label: "冲突" },
 ];
 
 const DATE_PRESETS: DateRangePreset[] = [
@@ -91,9 +91,11 @@ function parseDateValue(value: string): Date | undefined {
 }
 
 export function XianyuAttemptLogTab({
+  viewSelector,
   onSwitchTab,
 }: {
-  onSwitchTab: (tab: "publications" | "queue") => void;
+  viewSelector?: React.ReactNode;
+  onSwitchTab: (tab: "alerts" | "queue") => void;
 }) {
   const [params, setParams] = useQueryStates(
     {
@@ -111,12 +113,38 @@ export function XianyuAttemptLogTab({
 
   const effectiveAccount = params.account || params.accountId;
   const [accountInput, setAccountInput] = useState(effectiveAccount);
-  const [shopIdInput, setShopIdInput] = useState(params.shopId);
   const [selectedLog, setSelectedLog] = useState<SyncLogRow | null>(null);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+
+  const shopsQuery = useQuery({
+    queryKey: ["xianyu", "shops"],
+    queryFn: fetchLocalShops,
+    staleTime: 60_000,
+  });
+
+  const shopOptions = useMemo(
+    () => [
+      { value: "__all", label: "全部店铺" },
+      ...(shopsQuery.data?.shops ?? []).map((s) => ({
+        value: s.id,
+        label: s.name,
+      })),
+    ],
+    [shopsQuery.data?.shops],
+  );
 
   useEffect(() => {
     setAccountInput(effectiveAccount);
   }, [effectiveAccount]);
+
+  useEffect(() => {
+    const trimmed = accountInput.trim();
+    if (trimmed === effectiveAccount) return;
+    const timer = window.setTimeout(() => {
+      void setParams({ account: trimmed, accountId: "", logPage: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [accountInput, effectiveAccount, setParams]);
 
   const queryParams = useMemo(() => {
     const search = new URLSearchParams({
@@ -165,28 +193,82 @@ export function XianyuAttemptLogTab({
     return { from, to };
   }, [params.from, params.to]);
 
-  const hasFilters = Boolean(
-    effectiveAccount ||
-    params.shopId ||
-    params.direction ||
-    params.result ||
-    params.from ||
+  const moreFilterCount =
+    Number(Boolean(params.shopId)) + Number(Boolean(params.from || params.to));
+
+  const mobileFilterCount =
+    Number(Boolean(params.direction)) +
+    Number(Boolean(params.result)) +
+    moreFilterCount;
+
+  const hasFilters = Boolean(effectiveAccount || mobileFilterCount > 0);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> =
+      [];
+    if (params.direction) {
+      const label =
+        DIRECTION_OPTIONS.find((o) => o.value === params.direction)?.label ??
+        params.direction;
+      chips.push({
+        key: "direction",
+        label: `方向: ${label}`,
+        onRemove: () => void setParams({ direction: "", logPage: 1 }),
+      });
+    }
+    if (params.result) {
+      const label =
+        RESULT_OPTIONS.find((o) => o.value === params.result)?.label ??
+        params.result;
+      chips.push({
+        key: "result",
+        label: `结果: ${label}`,
+        onRemove: () => void setParams({ result: "", logPage: 1 }),
+      });
+    }
+    if (params.shopId) {
+      const label =
+        shopOptions.find((o) => o.value === params.shopId)?.label ??
+        params.shopId;
+      chips.push({
+        key: "shopId",
+        label: `店铺: ${label}`,
+        onRemove: () => void setParams({ shopId: "", logPage: 1 }),
+      });
+    }
+    if (params.from || params.to) {
+      chips.push({
+        key: "date",
+        label: `时间: ${params.from || "…"} ~ ${params.to || "…"}`,
+        onRemove: () => void setParams({ from: "", to: "", logPage: 1 }),
+      });
+    }
+    return chips;
+  }, [
+    params.direction,
+    params.result,
+    params.shopId,
+    params.from,
     params.to,
-  );
+    shopOptions,
+    setParams,
+  ]);
+
+  function handleResetMoreFilters() {
+    void setParams({ shopId: "", from: "", to: "", logPage: 1 });
+  }
 
   function handleSubmitSearch(event: React.FormEvent) {
     event.preventDefault();
     void setParams({
       account: accountInput.trim(),
       accountId: "",
-      shopId: shopIdInput.trim(),
       logPage: 1,
     });
   }
 
   function handleResetFilters() {
     setAccountInput("");
-    setShopIdInput("");
     void setParams({
       account: "",
       accountId: "",
@@ -249,14 +331,11 @@ export function XianyuAttemptLogTab({
         id: "direction",
         accessorKey: "direction",
         header: "方向",
-        size: 108,
+        size: 112,
         enableSorting: false,
         meta: { label: "方向" },
         cell: ({ row }) => (
-          <Badge variant="outline">
-            {XIANYU_DIRECTION_LABELS[row.original.direction] ??
-              row.original.direction}
-          </Badge>
+          <SyncDirectionBadge direction={row.original.direction} />
         ),
       },
       {
@@ -277,15 +356,7 @@ export function XianyuAttemptLogTab({
         size: 96,
         enableSorting: false,
         meta: { label: "结果" },
-        cell: ({ row }) => (
-          <Badge
-            variant={
-              row.original.result === "done" ? "secondary" : "destructive"
-            }
-          >
-            {channelLabel(row.original.result)}
-          </Badge>
-        ),
+        cell: ({ row }) => <SyncResultBadge result={row.original.result} />,
       },
       {
         id: "message",
@@ -303,33 +374,31 @@ export function XianyuAttemptLogTab({
       },
       {
         id: "actions",
-        header: "操作",
-        size: 136,
+        header: () => <div className="text-right">操作</div>,
+        size: 132,
         enableSorting: false,
         enableHiding: false,
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="flex items-center justify-end gap-1.5">
-              <Button
-                size="sm"
-                variant="outline"
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                 onClick={() => setSelectedLog(item)}
               >
+                <Icons.eye className="size-3.5" />
                 详情
-              </Button>
-              {item.result !== "done" ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    onSwitchTab(
-                      item.direction === "out" ? "publications" : "queue",
-                    )
-                  }
+              </button>
+              {item.result === "failed" ? (
+                <button
+                  type="button"
+                  className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+                  onClick={() => onSwitchTab("queue")}
                 >
+                  <Icons.bolt className="size-3.5" />
                   处理
-                </Button>
+                </button>
               ) : null}
             </div>
           );
@@ -394,42 +463,110 @@ export function XianyuAttemptLogTab({
         </Alert>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <form
-          onSubmit={handleSubmitSearch}
-          className="flex flex-1 flex-wrap items-center gap-2"
-        >
-          <div className="relative w-full sm:w-52">
+      {/* Mobile Filter Bar: view switcher + 1 row search + Filter Sheet trigger + active chips */}
+      <div className="space-y-2 sm:hidden">
+        {viewSelector}
+        <div className="flex items-center gap-2">
+          <form onSubmit={handleSubmitSearch} className="relative flex-1">
             <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
             <Input
-              className="pl-8"
-              placeholder="账号编号 / ID / 管家编号"
+              className={cn("pl-8", accountInput && "pr-8")}
+              placeholder="搜序列号 / ID / 管家编号"
               value={accountInput}
               onChange={(event) => setAccountInput(event.target.value)}
             />
+            {accountInput ? (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer transition-colors"
+                onClick={() => {
+                  setAccountInput("");
+                  void setParams({ account: "", accountId: "", logPage: 1 });
+                }}
+              >
+                <Icons.close className="size-3.5" />
+              </button>
+            ) : null}
+          </form>
+          <Button
+            type="button"
+            variant="outline"
+            className="shrink-0"
+            onClick={() => setMobileFilterOpen(true)}
+          >
+            <Icons.filter className="text-muted-foreground size-4" />
+            筛选
+            {mobileFilterCount > 0 ? (
+              <Badge
+                variant="secondary"
+                className="h-4 min-w-4 rounded-full px-1 text-[11px] tabular-nums"
+              >
+                {mobileFilterCount}
+              </Badge>
+            ) : null}
+          </Button>
+        </div>
+
+        {activeFilterChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeFilterChips.map((chip) => (
+              <Badge
+                key={chip.key}
+                variant="secondary"
+                className="gap-1 pr-1.5 font-normal"
+              >
+                <span>{chip.label}</span>
+                <button
+                  type="button"
+                  aria-label={`移除 ${chip.label}`}
+                  className="text-muted-foreground hover:text-foreground cursor-pointer rounded-full p-0.5 transition-colors"
+                  onClick={chip.onRemove}
+                >
+                  <Icons.close className="size-3" />
+                </button>
+              </Badge>
+            ))}
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground ml-1 cursor-pointer text-xs transition-colors"
+              onClick={handleResetFilters}
+            >
+              清空
+            </button>
           </div>
+        ) : null}
+      </div>
 
-          <Input
-            className="w-full sm:w-36"
-            placeholder="店铺授权编号"
-            value={shopIdInput}
-            onChange={(event) => setShopIdInput(event.target.value)}
-          />
-
-          <DateRangePicker
-            presets={DATE_PRESETS}
-            selectedPreset={!params.from && !params.to ? "all" : "custom"}
-            value={dateRange}
-            onPresetChange={handlePresetChange}
-            onChange={(range) =>
-              void setParams({
-                from: range?.from ? format(range.from, "yyyy-MM-dd") : "",
-                to: range?.to ? format(range.to, "yyyy-MM-dd") : "",
-                logPage: 1,
-              })
-            }
-            onReset={() => void setParams({ from: "", to: "", logPage: 1 })}
-          />
+      {/* Desktop Filter Toolbar: single row + More Filters Popover */}
+      <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex lg:flex-nowrap">
+        <form
+          onSubmit={handleSubmitSearch}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap"
+        >
+          {viewSelector}
+          <div className="relative sm:max-w-72 sm:min-w-60 sm:flex-1">
+            <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+            <Input
+              className={cn("pl-8", accountInput && "pr-8")}
+              placeholder="搜序列号 / ID / 管家编号"
+              value={accountInput}
+              onChange={(event) => setAccountInput(event.target.value)}
+            />
+            {accountInput ? (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer transition-colors"
+                onClick={() => {
+                  setAccountInput("");
+                  void setParams({ account: "", accountId: "", logPage: 1 });
+                }}
+              >
+                <Icons.close className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
 
           <Select
             items={DIRECTION_OPTIONS}
@@ -441,7 +578,7 @@ export function XianyuAttemptLogTab({
               })
             }
           >
-            <SelectTrigger className="w-32">
+            <SelectTrigger className="w-32 shrink-0">
               <SelectValue placeholder="全部方向" />
             </SelectTrigger>
             <SelectContent>
@@ -463,7 +600,7 @@ export function XianyuAttemptLogTab({
               })
             }
           >
-            <SelectTrigger className="w-28">
+            <SelectTrigger className="w-28 shrink-0">
               <SelectValue placeholder="全部结果" />
             </SelectTrigger>
             <SelectContent>
@@ -475,19 +612,99 @@ export function XianyuAttemptLogTab({
             </SelectContent>
           </Select>
 
-          <Button type="submit" variant="secondary">
-            查询
-          </Button>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button type="button" variant="outline" className="shrink-0" />
+              }
+            >
+              <Icons.filter className="text-muted-foreground size-4" />
+              更多筛选
+              {moreFilterCount > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 rounded-full px-1 text-[11px] tabular-nums"
+                >
+                  {moreFilterCount}
+                </Badge>
+              ) : null}
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-76 space-y-3 p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">更多筛选</span>
+                {moreFilterCount > 0 ? (
+                  <button
+                    type="button"
+                    className="text-muted-foreground hover:text-foreground cursor-pointer text-xs transition-colors"
+                    onClick={handleResetMoreFilters}
+                  >
+                    清空
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">所属店铺</span>
+                <Select
+                  items={shopOptions}
+                  value={params.shopId || "__all"}
+                  onValueChange={(value) =>
+                    void setParams({
+                      shopId: !value || value === "__all" ? "" : value,
+                      logPage: 1,
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="全部店铺" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {shopOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">时间范围</span>
+                <DateRangePicker
+                  className="w-full"
+                  presets={DATE_PRESETS}
+                  selectedPreset={!params.from && !params.to ? "all" : "custom"}
+                  value={dateRange}
+                  onPresetChange={handlePresetChange}
+                  onChange={(range) =>
+                    void setParams({
+                      from: range?.from ? format(range.from, "yyyy-MM-dd") : "",
+                      to: range?.to ? format(range.to, "yyyy-MM-dd") : "",
+                      logPage: 1,
+                    })
+                  }
+                  onReset={() =>
+                    void setParams({ from: "", to: "", logPage: 1 })
+                  }
+                />
+              </div>
+            </PopoverContent>
+          </Popover>
 
           {hasFilters ? (
-            <Button type="button" variant="ghost" onClick={handleResetFilters}>
-              <Icons.close className="size-4" />
+            <Button
+              type="button"
+              variant="ghost"
+              className="shrink-0 px-2"
+              onClick={handleResetFilters}
+            >
+              <Icons.close className="size-3.5" />
               重置
             </Button>
           ) : null}
         </form>
 
-        <div className="hidden items-center gap-2 sm:flex">
+        <div className="flex shrink-0 items-center gap-2">
           <DataTableViewOptions table={table} align="end" />
         </div>
       </div>
@@ -515,6 +732,7 @@ export function XianyuAttemptLogTab({
             table={table}
             emptyState={emptyState}
             pageSizeOptions={[PAGE_SIZE]}
+            totalCount={total}
             aria-busy={
               logsQuery.isPlaceholderData || logsQuery.isFetching || undefined
             }
@@ -563,32 +781,33 @@ export function XianyuAttemptLogTab({
                     {item.serialNumber ?? item.productId ?? "系统"}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <Badge variant="outline">
-                      {XIANYU_DIRECTION_LABELS[item.direction] ??
-                        item.direction}
-                    </Badge>
-                    <Badge
-                      variant={
-                        item.result === "done" ? "secondary" : "destructive"
-                      }
-                    >
-                      {channelLabel(item.result)}
-                    </Badge>
+                    <SyncDirectionBadge direction={item.direction} />
+                    <SyncResultBadge result={item.result} />
                   </div>
                 </div>
                 <p className="text-muted-foreground">
                   {new Date(item.createdAt).toLocaleString()} · {item.action}
                 </p>
                 {item.message ? <p>{item.message}</p> : null}
-                <div className="flex gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="flex-1"
+                <div className="border-border flex items-center justify-end gap-4 border-t pt-2.5">
+                  <button
+                    type="button"
+                    className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                     onClick={() => setSelectedLog(item)}
                   >
+                    <Icons.eye className="size-3.5" />
                     查看详情
-                  </Button>
+                  </button>
+                  {item.result === "failed" ? (
+                    <button
+                      type="button"
+                      className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+                      onClick={() => onSwitchTab("queue")}
+                    >
+                      <Icons.bolt className="size-3.5" />
+                      处理
+                    </button>
+                  ) : null}
                 </div>
               </CardContent>
             </Card>
@@ -605,7 +824,10 @@ export function XianyuAttemptLogTab({
                 size="sm"
                 variant="outline"
                 disabled={params.logPage <= 1 || logsQuery.isFetching}
-                onClick={() => void setParams({ logPage: params.logPage - 1 })}
+                onClick={() => {
+                  void setParams({ logPage: params.logPage - 1 });
+                  scrollPageToTop();
+                }}
               >
                 上一页
               </Button>
@@ -613,7 +835,10 @@ export function XianyuAttemptLogTab({
                 size="sm"
                 variant="outline"
                 disabled={params.logPage >= pageCount || logsQuery.isFetching}
-                onClick={() => void setParams({ logPage: params.logPage + 1 })}
+                onClick={() => {
+                  void setParams({ logPage: params.logPage + 1 });
+                  scrollPageToTop();
+                }}
               >
                 下一页
               </Button>
@@ -621,6 +846,140 @@ export function XianyuAttemptLogTab({
           </div>
         ) : null}
       </div>
+
+      {/* Mobile Filter Sheet */}
+      <Sheet open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+        <SheetContent
+          side="bottom"
+          className="flex max-h-[85vh] flex-col gap-0 rounded-t-2xl p-0"
+        >
+          <SheetHeader className="border-border shrink-0 border-b px-5 py-4">
+            <SheetTitle>筛选同步日志</SheetTitle>
+            <SheetDescription>
+              按同步方向、结果、店铺授权编号与时间范围组合筛选。
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">同步方向</span>
+                <Select
+                  items={DIRECTION_OPTIONS}
+                  value={params.direction || "__all"}
+                  onValueChange={(value) =>
+                    void setParams({
+                      direction: !value || value === "__all" ? "" : value,
+                      logPage: 1,
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="全部方向" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DIRECTION_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-muted-foreground text-xs">执行结果</span>
+                <Select
+                  items={RESULT_OPTIONS}
+                  value={params.result || "__all"}
+                  onValueChange={(value) =>
+                    void setParams({
+                      result: !value || value === "__all" ? "" : value,
+                      logPage: 1,
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="全部结果" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RESULT_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-muted-foreground text-xs">所属店铺</span>
+              <Select
+                items={shopOptions}
+                value={params.shopId || "__all"}
+                onValueChange={(value) =>
+                  void setParams({
+                    shopId: !value || value === "__all" ? "" : value,
+                    logPage: 1,
+                  })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="全部店铺" />
+                </SelectTrigger>
+                <SelectContent>
+                  {shopOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-muted-foreground text-xs">时间范围</span>
+              <DateRangePicker
+                className="w-full"
+                presets={DATE_PRESETS}
+                selectedPreset={!params.from && !params.to ? "all" : "custom"}
+                value={dateRange}
+                onPresetChange={handlePresetChange}
+                onChange={(range) =>
+                  void setParams({
+                    from: range?.from ? format(range.from, "yyyy-MM-dd") : "",
+                    to: range?.to ? format(range.to, "yyyy-MM-dd") : "",
+                    logPage: 1,
+                  })
+                }
+                onReset={() => void setParams({ from: "", to: "", logPage: 1 })}
+              />
+            </div>
+          </div>
+
+          <SheetFooter className="border-border shrink-0 flex-row gap-2 border-t px-5 py-3.5">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1"
+              onClick={() => {
+                handleResetFilters();
+                setMobileFilterOpen(false);
+              }}
+            >
+              重置筛选
+            </Button>
+            <Button
+              type="button"
+              className="flex-1"
+              onClick={() => setMobileFilterOpen(false)}
+            >
+              查看结果（{total}）
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {/* Log Detail Sheet */}
       <Sheet
@@ -634,19 +993,8 @@ export function XianyuAttemptLogTab({
             <>
               <SheetHeader className="border-border border-b px-6 py-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">
-                    {XIANYU_DIRECTION_LABELS[selectedLog.direction] ??
-                      selectedLog.direction}
-                  </Badge>
-                  <Badge
-                    variant={
-                      selectedLog.result === "done"
-                        ? "secondary"
-                        : "destructive"
-                    }
-                  >
-                    {channelLabel(selectedLog.result)}
-                  </Badge>
+                  <SyncDirectionBadge direction={selectedLog.direction} />
+                  <SyncResultBadge result={selectedLog.result} />
                   <span className="text-muted-foreground font-mono text-xs">
                     {selectedLog.action}
                   </span>
@@ -707,18 +1055,14 @@ export function XianyuAttemptLogTab({
                 <Button variant="outline" onClick={() => setSelectedLog(null)}>
                   关闭
                 </Button>
-                {selectedLog.result !== "done" ? (
+                {selectedLog.result === "failed" ? (
                   <Button
                     onClick={() => {
-                      const target =
-                        selectedLog.direction === "out"
-                          ? "publications"
-                          : "queue";
                       setSelectedLog(null);
-                      onSwitchTab(target);
+                      onSwitchTab("queue");
                     }}
                   >
-                    前往核对与重试
+                    前往任务队列重试
                   </Button>
                 ) : null}
               </SheetFooter>

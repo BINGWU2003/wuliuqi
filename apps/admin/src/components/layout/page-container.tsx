@@ -58,7 +58,9 @@ export default function PageContainer({
             description={pageDescription ?? ""}
           />
           {pageHeaderAction && (
-            <div className="flex flex-wrap gap-2">{pageHeaderAction}</div>
+            <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+              {pageHeaderAction}
+            </div>
           )}
         </div>
       )}

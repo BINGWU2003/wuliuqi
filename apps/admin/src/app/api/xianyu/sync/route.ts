@@ -1,16 +1,18 @@
 import {
-  syncDashboard,
-  saveSyncOptions,
-  retrySync,
-  runSync,
   acknowledge,
+  retrySync,
+  saveSyncOptions,
+  syncDashboard,
 } from "@wuliuqi/domain";
 import { z } from "zod";
 import { after, type NextRequest } from "next/server";
-import { requireAdminSession } from "@/lib/session";
+import { fail, handleError, ok } from "@/lib/api-response";
 import { platformOrigin } from "@/lib/platform-origin";
-import { handleError, ok, fail } from "@/lib/api-response";
+import { requireAdminSession } from "@/lib/session";
+import { runXianyuSyncWithAi } from "@/lib/xianyu-sync-runner";
+
 export const maxDuration = 120;
+
 const input = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("ack"),
@@ -25,6 +27,7 @@ const input = z.discriminatedUnion("action", [
       incremental: z.boolean(),
       full: z.boolean(),
       ai: z.boolean(),
+      autoShowInShop: z.boolean().optional().default(false),
       minutes: z.int().min(1).max(1440),
       retries: z.int().min(0).max(3),
     }),
@@ -34,15 +37,8 @@ const input = z.discriminatedUnion("action", [
     action: z.literal("scan"),
     manual: z.enum(["full", "incremental"]),
   }),
-  z.object({
-    action: z.literal("resolve"),
-    resolution: z.object({
-      productId: z.string().regex(/^[1-9]\d{0,18}$/),
-      version: z.string().length(64),
-      choices: z.record(z.string(), z.enum(["local", "remote"])),
-    }),
-  }),
 ]);
+
 export async function GET() {
   try {
     await requireAdminSession();
@@ -51,6 +47,7 @@ export async function GET() {
     return handleError(e, "读取同步记录失败");
   }
 }
+
 export async function POST(request: NextRequest) {
   try {
     const { id: actor } = await requireAdminSession();
@@ -66,16 +63,16 @@ export async function POST(request: NextRequest) {
       await saveSyncOptions(data.options, actor);
       if (data.options.enabled)
         after(async () => {
-          await runSync();
+          await runXianyuSyncWithAi();
         });
     } else if (data.action === "retry") {
       await retrySync(data.id, actor);
       after(async () => {
-        await runSync();
+        await runXianyuSyncWithAi();
       });
-    } else if (data.action === "scan")
-      await runSync({ manual: data.manual, actor });
-    else await runSync({ resolution: data.resolution, actor });
+    } else if (data.action === "scan") {
+      await runXianyuSyncWithAi({ manual: data.manual, actor });
+    }
     return ok(await syncDashboard());
   } catch (e) {
     return handleError(e, "同步操作失败");

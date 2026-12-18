@@ -1,10 +1,10 @@
-import { adminWrite } from "@wuliuqi/domain";
-import { finishAdminWrite } from "@/lib/xianyu";
-import { sellAdminAccount } from "@wuliuqi/domain";
+import { sellXianyuProduct } from "@wuliuqi/domain";
 import { adminAccountSellSchema } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
 import { fail, handleError, ok, parseId } from "@/lib/api-response";
 import { requireAdminSession } from "@/lib/session";
+
+export const maxDuration = 60;
 
 type Params = Promise<{ id: string }>;
 
@@ -18,21 +18,14 @@ export async function POST(
     const id = parseId(rawId);
 
     if (!id) {
-      return fail("BAD_REQUEST", "无效的账号ID", 400);
+      return fail("BAD_REQUEST", "无效的商品ID", 400);
     }
 
     const input = adminAccountSellSchema.parse(await request.json());
-    const account = await adminWrite(actor, "确认售出", id, (tx) =>
-      sellAdminAccount(
-        id,
-        input,
-        request.nextUrl.searchParams.get("game_key") ?? undefined,
-        tx,
-      ),
-    );
+    const product = await sellXianyuProduct(id, input, actor);
 
-    return ok(await finishAdminWrite(account));
+    return ok(product);
   } catch (error) {
-    return handleError(error, "出售账号失败");
+    return handleError(error, "确认售出失败");
   }
 }

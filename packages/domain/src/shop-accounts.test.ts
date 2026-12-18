@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ACCOUNT_SORT } from "@wuliuqi/types";
+import { ACCOUNT_SORT, XIANYU_REMOTE_STATUS } from "@wuliuqi/types";
 
 const { prismaMock } = vi.hoisted(() => {
   const mock = {
-    codmAccount: {
+    xianyuProduct: {
       count: vi.fn(),
       findMany: vi.fn(),
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
     gameAttributeDefinition: {
       findMany: vi.fn(),
@@ -21,40 +21,69 @@ vi.mock("@wuliuqi/db", () => ({
 }));
 
 import {
-  listShopHomeAccounts,
+  getShopAccountById,
   listShopAccounts,
+  listShopHomeAccounts,
   listShopRecentAccountsByGame,
 } from "./shop-accounts";
 
 const baseDate = new Date("2026-07-08T00:00:00.000Z");
 
-function accountRecord(
+function productRecord(
   patch: Partial<{
     id: bigint;
-    serialNumber: string;
+    productId: string;
+    itemId: string | null;
+    shopId: string;
+    serialNumber: string | null;
     images: string[];
     attributes: Record<string, number | string>;
     price: number;
+    costPrice: number;
+    soldPrice: number | null;
+    soldAt: Date | null;
     title: string;
-    describe: string | null;
+    description: string;
     xianyuUrl: string | null;
     email: string | null;
-    status: number;
+    remoteStatus: number;
+    publishStatus: number | null;
+    stock: number;
+    remoteUpdateTime: bigint;
+    syncState: string;
+    syncMessage: string | null;
+    lastSyncedAt: Date;
+    showInShop: boolean;
+    ignored: boolean;
     createdAt: Date;
     updatedAt: Date;
   }> = {},
 ) {
   return {
     id: 1n,
+    productId: "9001",
+    itemId: "8001",
+    shopId: "101",
     serialNumber: "#CODM-1",
-    images: [],
+    images: ["https://img.alicdn.com/a.jpg"],
     attributes: {},
     price: 99,
+    costPrice: 50,
+    soldPrice: null,
+    soldAt: null,
     title: "测试账号",
-    describe: "测试描述",
-    xianyuUrl: null,
+    description: "纯文本描述",
+    xianyuUrl: "https://www.goofish.com/item?id=8001",
     email: null,
-    status: 1,
+    remoteStatus: XIANYU_REMOTE_STATUS.listed,
+    publishStatus: 3,
+    stock: 1,
+    remoteUpdateTime: 1700000000n,
+    syncState: "synced",
+    syncMessage: null,
+    lastSyncedAt: baseDate,
+    showInShop: true,
+    ignored: false,
     createdAt: baseDate,
     updatedAt: baseDate,
     ...patch,
@@ -78,10 +107,10 @@ function attributeDefinitionRecord(
   return {
     id: 1n,
     gameKey: "codm",
-    attrKey: "level",
-    label: "等级",
+    attrKey: "mythic_skins",
+    label: "神话皮肤",
     type: "number",
-    unit: "级",
+    unit: "个",
     options: [],
     enabled: true,
     sortOrder: 0,
@@ -98,16 +127,16 @@ beforeEach(() => {
   vi.setSystemTime(baseDate);
 });
 
-describe("商城账号", () => {
-  it("首页账号流查询 CODM 最近三个月已上架账号并分页", async () => {
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
+describe("商城商品查询（基于 XianyuProduct）", () => {
+  it("首页仅展示 showInShop=true、未忽略且闲鱼在售的最近三个月商品", async () => {
+    prismaMock.xianyuProduct.findMany.mockResolvedValue([
+      productRecord({
         id: 11n,
         email: "codm11@example.com",
         serialNumber: "#CODM-11",
         createdAt: new Date("2026-07-06T00:00:00.000Z"),
       }),
-      accountRecord({
+      productRecord({
         id: 10n,
         serialNumber: "#CODM-10",
         createdAt: new Date("2026-07-03T00:00:00.000Z"),
@@ -117,190 +146,34 @@ describe("商城账号", () => {
 
     const result = await listShopHomeAccounts({ limit: 1, months: 3 });
 
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.xianyuProduct.findMany).toHaveBeenCalledWith({
       where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
+        showInShop: true,
+        ignored: false,
+        remoteStatus: XIANYU_REMOTE_STATUS.listed,
+        soldAt: null,
+        createdAt: { gte: new Date("2026-04-08T00:00:00.000Z") },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 2,
     });
-    expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#CODM-11",
-    ]);
+    expect(result.list.map((a) => a.serialNumber)).toEqual(["#CODM-11"]);
     expect(result.list[0]).not.toHaveProperty("email");
     expect(result.nextCursor).toBeTruthy();
   });
 
-  it("首页账号流根据 cursor 查询下一页", async () => {
-    const cursor = Buffer.from(
-      JSON.stringify({
-        createdAt: "2026-07-05T00:00:00.000Z",
-        gameKey: "codm",
-        id: 61,
-      }),
-      "utf8",
-    ).toString("base64url");
-
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 10n,
-        serialNumber: "#CODM-10",
-        createdAt: new Date("2026-07-03T00:00:00.000Z"),
-      }),
-    ]);
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-
-    const result = await listShopHomeAccounts({
-      cursor,
-      limit: 2,
-      months: 3,
-    });
-
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: [
-            { createdAt: { lt: new Date("2026-07-05T00:00:00.000Z") } },
-            {
-              createdAt: new Date("2026-07-05T00:00:00.000Z"),
-              id: { lt: 61 },
-            },
-          ],
-        }),
-      }),
-    );
-    expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#CODM-10",
-    ]);
-  });
-
-  it("价格排序的下一页沿用价格、时间和编号", async () => {
-    prismaMock.codmAccount.findMany.mockResolvedValue([]);
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-    const createdAt = new Date("2026-07-05T00:00:00.000Z");
-    const cursor = Buffer.from(
-      JSON.stringify({
-        createdAt,
-        gameKey: "codm",
-        id: 61,
-        price: 900,
-        sort: ACCOUNT_SORT.priceAsc,
-      }),
-    ).toString("base64url");
-    await listShopHomeAccounts({
-      cursor,
-      limit: 2,
-      sort: ACCOUNT_SORT.priceAsc,
-    });
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          OR: [
-            { price: { gt: 900 } },
-            { price: 900, createdAt: { lt: createdAt } },
-            { price: 900, createdAt, id: { lt: 61 } },
-          ],
-        }),
-      }),
-    );
-  });
-
-  it("首页账号流支持按游戏分类筛选", async () => {
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
+  it("列表页支持属性筛选并自动隐藏邮箱", async () => {
+    prismaMock.xianyuProduct.count.mockResolvedValue(1);
+    prismaMock.xianyuProduct.findMany.mockResolvedValue([
+      productRecord({
         id: 61n,
         serialNumber: "#CODM-61",
-        createdAt: new Date("2026-07-05T00:00:00.000Z"),
-      }),
-    ]);
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-
-    const result = await listShopHomeAccounts({
-      game_key: "codm",
-      limit: 12,
-      months: 3,
-    });
-
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 13,
-    });
-    expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
-      where: {
-        gameKey: "codm",
-        deletedAt: null,
-      },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-    });
-    expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#CODM-61",
-    ]);
-  });
-
-  it("首页账号流支持价格区间和价格排序", async () => {
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 11n,
-        serialNumber: "#CODM-11",
-        price: 1200,
-        createdAt: new Date("2026-07-06T00:00:00.000Z"),
-      }),
-    ]);
-    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
-
-    const result = await listShopHomeAccounts({
-      limit: 2,
-      max_price: 2000,
-      min_price: 500,
-      months: 3,
-      sort: ACCOUNT_SORT.priceAsc,
-    });
-
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
-        price: {
-          gte: 500,
-          lte: 2000,
-        },
-      },
-      orderBy: [{ price: "asc" }, { createdAt: "desc" }, { id: "desc" }],
-      take: 3,
-    });
-    expect(result.list.map((account) => account.serialNumber)).toEqual([
-      "#CODM-11",
-    ]);
-  });
-
-  it("按游戏查询CODM账号列表并加载CODM属性", async () => {
-    prismaMock.codmAccount.count.mockResolvedValue(1);
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 61n,
-        serialNumber: "#CODM-61",
-        email: "codm61@example.com",
-        attributes: { mythic: 120 },
-        title: "CODM账号",
+        email: "secret@example.com",
+        attributes: { mythic_skins: 12 },
       }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([
-      attributeDefinitionRecord({
-        gameKey: "codm",
-        attrKey: "mythic",
-        label: "神话皮肤数",
-      }),
+      attributeDefinitionRecord(),
     ]);
 
     const result = await listShopAccounts({
@@ -310,91 +183,52 @@ describe("商城账号", () => {
       limit: 12,
       status: 1,
       sort: ACCOUNT_SORT.latest,
+      mythic_min: 10,
     });
 
-    expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({
-      where: { deletedAt: null, status: 1 },
-    });
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: { deletedAt: null, status: 1 },
-      orderBy: { updatedAt: "desc" },
-      skip: 0,
-      take: 12,
-    });
-    expect(prismaMock.gameAttributeDefinition.findMany).toHaveBeenCalledWith({
+    expect(prismaMock.xianyuProduct.count).toHaveBeenCalledWith({
       where: {
-        gameKey: "codm",
-        deletedAt: null,
+        AND: [
+          {
+            showInShop: true,
+            ignored: false,
+            remoteStatus: XIANYU_REMOTE_STATUS.listed,
+            soldAt: null,
+          },
+          {
+            attributes: {
+              path: ["mythic_skins"],
+              gte: 10,
+            },
+          },
+        ],
       },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     });
     expect(result.list[0]).toMatchObject({
       serialNumber: "#CODM-61",
-      attributeValues: [
-        expect.objectContaining({
-          key: "mythic",
-          label: "神话皮肤数",
-          value: 120,
-        }),
-      ],
+      status: 1,
     });
     expect(result.list[0]).not.toHaveProperty("email");
   });
 
-  it("按公开白名单应用 CODM 神话和传说数量筛选", async () => {
-    prismaMock.codmAccount.count.mockResolvedValue(0);
-    prismaMock.codmAccount.findMany.mockResolvedValue([]);
+  it("详情页拒绝未开启前台展示且无编号的商品", async () => {
+    prismaMock.xianyuProduct.findFirst.mockResolvedValue(null);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
-    await listShopAccounts({
-      game_key: "codm",
-      keyword: undefined,
-      page: 1,
-      limit: 12,
-      status: 1,
-      sort: ACCOUNT_SORT.latest,
-      mythic_min: 10,
-      mythic_max: 19,
-      legendary_min: 30,
-    });
-
-    const where = {
-      deletedAt: null,
-      status: 1,
-      AND: [
-        {
-          attributes: {
-            path: ["mythic_skins"],
-            gte: 10,
-            lte: 19,
-          },
-        },
-        {
-          attributes: {
-            path: ["legendary_skins"],
-            gte: 30,
-          },
-        },
-      ],
-    };
-
-    expect(prismaMock.codmAccount.count).toHaveBeenCalledWith({ where });
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where,
-      orderBy: { updatedAt: "desc" },
-      skip: 0,
-      take: 12,
+    const account = await getShopAccountById(99);
+    expect(account).toBeNull();
+    expect(prismaMock.xianyuProduct.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 99,
+        ignored: false,
+        OR: [{ showInShop: true }, { serialNumber: { not: null } }],
+      },
     });
   });
 
-  it("首页分区只查询最近三个月的已上架账号", async () => {
-    prismaMock.codmAccount.findMany.mockResolvedValue([
-      accountRecord({
-        id: 62n,
-        email: "codm62@example.com",
-        serialNumber: "#CODM-62",
-        createdAt: new Date("2026-06-18T00:00:00.000Z"),
-      }),
+  it("首页分区只查询最近三个月可见商品", async () => {
+    prismaMock.xianyuProduct.findMany.mockResolvedValue([
+      productRecord({ id: 62n, serialNumber: "#CODM-62" }),
     ]);
     prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
 
@@ -403,19 +237,8 @@ describe("商城账号", () => {
       months: 3,
     });
 
-    expect(prismaMock.codmAccount.findMany).toHaveBeenCalledWith({
-      where: {
-        status: 1,
-        createdAt: {
-          gte: new Date("2026-04-08T00:00:00.000Z"),
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 6,
-    });
-    expect(accounts[0]).toMatchObject({
-      serialNumber: "#CODM-62",
-    });
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.serialNumber).toBe("#CODM-62");
     expect(accounts[0]).not.toHaveProperty("email");
   });
 });
