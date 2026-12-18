@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
+
 import { z } from "zod";
 import { Icons } from "@/components/icons";
 import { ThemeModeToggle } from "@/components/themes/theme-mode-toggle";
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/card";
 import { FieldGroup } from "@/components/ui/field";
 import { login } from "@/lib/client-api";
-import { errorMessage } from "@/lib/feedback";
+
+import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -34,24 +35,17 @@ export function SignInView() {
       email: "",
       password: "",
     },
-    validators: {
-      onSubmit: signInSchema,
-    },
+    validators: { onChange: signInSchema },
     onSubmit: async ({ value }) => {
-      try {
-        await login(value.email, value.password);
-        const rawRedirect =
-          searchParams.get("redirect") || "/dashboard/accounts";
-        const target = new URL(rawRedirect, location.origin);
-        const nextUrl =
-          target.origin === location.origin && !target.pathname.startsWith("//")
-            ? target.pathname + target.search
-            : "/dashboard/accounts";
-        router.replace(nextUrl);
-        router.refresh();
-      } catch (submitError) {
-        toast.error(errorMessage(submitError, "登录失败，请检查账号和密码"));
-      }
+      await login(value.email, value.password);
+      const rawRedirect = searchParams.get("redirect") || "/dashboard/accounts";
+      const target = new URL(rawRedirect, location.origin);
+      const nextUrl =
+        target.origin === location.origin && !target.pathname.startsWith("//")
+          ? target.pathname + target.search
+          : "/dashboard/accounts";
+      router.replace(nextUrl);
+      router.refresh();
     },
   });
 
@@ -128,12 +122,7 @@ export function SignInView() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void form.handleSubmit();
-                }}
-              >
+              <ValidatedForm form={form}>
                 <FieldGroup>
                   <form.AppField name="email">
                     {(field) => (
@@ -164,7 +153,7 @@ export function SignInView() {
                     </form.SubmitButton>
                   </form.AppForm>
                 </FieldGroup>
-              </form>
+              </ValidatedForm>
             </CardContent>
           </Card>
         </div>

@@ -1,9 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldError,
+  FieldDescription,
+  RequiredMark,
+  FieldLabel,
+} from "@/components/ui/field";
 import { ToggleGroup } from "@/components/ui/toggle-group";
-import { useFieldContext, type BaseFieldProps } from "@/lib/form-context";
+import {
+  useFieldFeedback,
+  useFieldContext,
+  type BaseFieldProps,
+} from "@/lib/form-context";
 
 /**
  * Multi-select toggle group over a `string[]` value. Pass `ToggleGroupItem`s
@@ -12,15 +22,25 @@ import { useFieldContext, type BaseFieldProps } from "@/lib/form-context";
 export function ToggleGroupField({
   label,
   description,
+  required,
   children,
-}: Omit<BaseFieldProps, "required"> & { children: React.ReactNode }) {
+}: BaseFieldProps & { children: React.ReactNode }) {
   const field = useFieldContext<string[]>();
   const labelId = `${field.name}-label`;
 
+  const { isInvalid, errors } = useFieldFeedback();
   return (
-    <Field>
-      <FieldLabel id={labelId}>{label}</FieldLabel>
+    <Field data-invalid={isInvalid}>
+      <FieldLabel id={labelId}>
+        {label}
+        {required && <RequiredMark />}
+      </FieldLabel>
       <ToggleGroup
+        aria-required={required || undefined}
+        onBlur={field.handleBlur}
+        aria-invalid={isInvalid}
+        className="rounded-md aria-invalid:ring-1 aria-invalid:ring-destructive"
+        aria-describedby={isInvalid ? field.name + "-error" : undefined}
         multiple
         variant="outline"
         aria-labelledby={labelId}
@@ -30,6 +50,7 @@ export function ToggleGroupField({
         {children}
       </ToggleGroup>
       {description && <FieldDescription>{description}</FieldDescription>}
+      {isInvalid && <FieldError id={field.name + "-error"} errors={errors} />}
     </Field>
   );
 }

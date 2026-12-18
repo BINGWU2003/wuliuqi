@@ -5,6 +5,7 @@ import type { syncDashboard } from "@wuliuqi/domain";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import { EnabledStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { XIANYU_SYNC_ENDPOINT } from "@/features/xianyu/constants";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 
 type SyncData = Awaited<ReturnType<typeof syncDashboard>>;
@@ -78,7 +80,10 @@ export function XianyuSyncSettingsSheet({
           : "已触发扫描任务，请核对同步日志",
       );
     },
-    onError: (err) => toast.error(errorMessage(err, "同步操作失败")),
+    onError: (err, body) => {
+      if ("action" in body && body.action === "scan")
+        toast.error(errorMessage(err, "同步操作失败"));
+    },
   });
 
   const form = useAppForm({
@@ -92,9 +97,7 @@ export function XianyuSyncSettingsSheet({
       minutes: 5 as number | undefined,
       retries: 3 as number | undefined,
     },
-    validators: {
-      onSubmit: syncSettingsSchema,
-    },
+    validators: { onChange: syncSettingsSchema },
     onSubmit: async ({ value }) => {
       await actionMutation.mutateAsync({
         action: "settings",
@@ -138,7 +141,7 @@ export function XianyuSyncSettingsSheet({
       <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
         <SheetHeader className="border-border border-b px-6 py-4">
           <div className="flex items-center gap-2">
-            <SheetTitle>闲鱼同步策略与调度</SheetTitle>
+            <SheetTitle>闲鱼同步设置</SheetTitle>
             {data ? (
               <EnabledStatusBadge
                 enabled={data.options.enabled}
@@ -147,18 +150,15 @@ export function XianyuSyncSettingsSheet({
               />
             ) : null}
           </div>
-          <SheetDescription>
+          <SheetDescription className="sr-only">
             配置自动推送、定时增量/全量扫描、AI 属性识别与手动触发调度。
           </SheetDescription>
         </SheetHeader>
 
-        <form
+        <ValidatedForm
+          form={form}
           id="xianyu-sync-settings-form"
           className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void form.handleSubmit();
-          }}
         >
           {syncQuery.isLoading && !data ? (
             <div
@@ -207,7 +207,7 @@ export function XianyuSyncSettingsSheet({
                       </div>
                     </div>
                   </div>
-                  <div className="border-border flex flex-wrap gap-2 border-t pt-3">
+                  <div className="border-border flex flex-wrap items-center gap-2 border-t pt-3">
                     <LoadingButton
                       type="button"
                       size="sm"
@@ -242,6 +242,9 @@ export function XianyuSyncSettingsSheet({
                       <Icons.checks className="size-3.5" />
                       立即全量核对
                     </LoadingButton>
+                    <HelpTooltip label="手动扫描">
+                      扫描分批执行，剩余任务由定时调度继续处理。若有同类扫描任务失败，请先在同步日志中重试。
+                    </HelpTooltip>
                   </div>
                 </CardContent>
               </Card>
@@ -251,34 +254,47 @@ export function XianyuSyncSettingsSheet({
                   {(field) => (
                     <field.SwitchField
                       label="同步总开关"
-                      description="关闭后暂停定时扫描与自动执行，推送消息仍会记录入库"
+                      help="关闭后暂停定时扫描和自动执行，收到的推送消息仍会记录入库。"
                       disabled={busy}
                     />
                   )}
                 </form.AppField>
 
                 <div className="border-border space-y-3 rounded-lg border p-3.5">
-                  <div className="text-xs font-medium">通道与功能开关</div>
+                  <div className="text-xs font-medium">同步功能</div>
                   <div className="grid grid-cols-2 gap-3">
                     <form.AppField name="push">
                       {(field) => (
-                        <field.CheckboxField label="消息推送" disabled={busy} />
+                        <field.CheckboxField
+                          label="消息推送"
+                          help="收到闲鱼推送后，自动同步对应商品。关闭后仍会记录消息，但暂停处理推送任务。"
+                          disabled={busy}
+                        />
                       )}
                     </form.AppField>
                     <form.AppField name="incremental">
                       {(field) => (
-                        <field.CheckboxField label="增量扫描" disabled={busy} />
+                        <field.CheckboxField
+                          label="增量扫描"
+                          help="按设定间隔扫描上次增量扫描以来有更新的商品。首次扫描覆盖最近一个间隔。"
+                          disabled={busy}
+                        />
                       )}
                     </form.AppField>
                     <form.AppField name="full">
                       {(field) => (
-                        <field.CheckboxField label="全量核对" disabled={busy} />
+                        <field.CheckboxField
+                          label="全量核对"
+                          help="按北京时间每天自动核对一次店铺和全部商品，不受增量间隔限制。"
+                          disabled={busy}
+                        />
                       )}
                     </form.AppField>
                     <form.AppField name="ai">
                       {(field) => (
                         <field.CheckboxField
-                          label="同步新商品自动 AI 提取属性"
+                          label="新商品 AI 属性提取"
+                          help="首次同步未被忽略的在售商品时，AI 会根据标题和描述提取游戏属性。"
                           disabled={busy}
                         />
                       )}
@@ -290,8 +306,8 @@ export function XianyuSyncSettingsSheet({
                         <form.AppField name="autoShowInShop">
                           {(field) => (
                             <field.SwitchField
-                              label="提取后自动上架前台"
-                              description="同步到新在售商品且提取出至少 1 项游戏属性时，自动开启前台展示并分配序列号；无属性杂项自动跳过"
+                              label="提取后自动上架"
+                              help="需先开启新商品 AI 属性提取。新在售商品提取出至少 1 项游戏属性后，会自动在前台展示并分配序列号。未提取到属性的商品会跳过。"
                               disabled={busy || !aiEnabled}
                             />
                           )}
@@ -317,7 +333,8 @@ export function XianyuSyncSettingsSheet({
                   <form.AppField name="retries">
                     {(field) => (
                       <field.TextField
-                        label="最多重试次数"
+                        label="最大重试次数"
+                        help="同步任务失败后最多自动重试 3 次。设为 0 时不自动重试，仍可在同步日志中手动重试。"
                         required
                         type="number"
                         min={0}
@@ -328,13 +345,9 @@ export function XianyuSyncSettingsSheet({
                   </form.AppField>
                 </div>
               </FieldGroup>
-
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                扫描按批执行，剩余任务由定时调度继续处理。失败的扫描任务需先在同步日志中重试。
-              </p>
             </>
           ) : null}
-        </form>
+        </ValidatedForm>
 
         <SheetFooter className="border-border flex-row justify-end gap-2 border-t px-6 py-4">
           <Button

@@ -9,7 +9,7 @@ import {
 } from "@wuliuqi/types";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
+import { attributeFormSchema } from "../attribute-form-schema";
 import { CellTooltip } from "@/components/cell-tooltip";
 import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { Icons } from "@/components/icons";
@@ -35,8 +35,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { FieldGroup } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { FieldGroup, RequiredMark, FieldError } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -54,18 +53,9 @@ import {
   updateAttributeDefinition,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 import { cn } from "@/lib/utils";
-
-const attributeFormSchema = z.object({
-  label: z.string().trim().min(1, "请输入属性名称"),
-  attrKey: z.string().trim().min(1, "请输入属性键名"),
-  type: z.enum(["number", "select"]),
-  unit: z.string(),
-  enabled: z.enum(["true", "false"]),
-  sortOrder: z.number({ error: "请输入排序值" }).min(0, "排序值不能小于 0"),
-  options: z.array(z.object({ label: z.string(), value: z.string() })),
-});
 
 type AttributeFormValues = {
   label: string;
@@ -73,7 +63,7 @@ type AttributeFormValues = {
   type: GameAttributeType;
   unit: string;
   enabled: "true" | "false";
-  sortOrder: number | undefined;
+  sortOrder?: number;
   options: GameAttributeOption[];
 };
 
@@ -138,12 +128,10 @@ export function AttributeDefinitionsView() {
     mutationFn: async (values: AttributeFormValues) => {
       const options =
         values.type === "select"
-          ? values.options
-              .map((opt) => ({
-                label: opt.label.trim(),
-                value: opt.value.trim(),
-              }))
-              .filter((opt) => opt.label && opt.value)
+          ? values.options.map((opt) => ({
+              label: opt.label.trim(),
+              value: opt.value.trim(),
+            }))
           : [];
       const payload = {
         gameKey,
@@ -168,14 +156,11 @@ export function AttributeDefinitionsView() {
       setEditingId(undefined);
       invalidate();
     },
-    onError: (err) => toast.error(errorMessage(err, "保存属性配置失败")),
   });
 
   const form = useAppForm({
     defaultValues: EMPTY_VALUES,
-    validators: {
-      onSubmit: attributeFormSchema,
-    },
+    validators: { onChange: attributeFormSchema },
     onSubmit: async ({ value }) => {
       await saveMutation.mutateAsync(value);
     },
@@ -564,19 +549,12 @@ export function AttributeDefinitionsView() {
             <DialogTitle>
               {editingId ? "编辑属性定义" : "新建属性定义"}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="sr-only">
               配置属性键名、展示名称、字段类型、候选选项与排序权重。
             </DialogDescription>
           </DialogHeader>
 
-          <form
-            id="attr-def-form"
-            className="py-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void form.handleSubmit();
-            }}
-          >
+          <ValidatedForm form={form} id="attr-def-form" className="py-2">
             <FieldGroup className="gap-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <form.AppField name="label">
@@ -591,7 +569,8 @@ export function AttributeDefinitionsView() {
                 <form.AppField name="attrKey">
                   {(field) => (
                     <field.TextField
-                      label="属性键名（attrKey）"
+                      label="属性键名"
+                      help="系统用键名（attrKey）保存和读取属性值。账号使用该属性后，键名将锁定。"
                       required
                       disabled={identityLocked}
                       placeholder="例如 legendary_weapons"
@@ -605,6 +584,8 @@ export function AttributeDefinitionsView() {
                   {(field) => (
                     <field.SelectField
                       label="字段类型"
+                      required
+                      help="数字类型可填写数值并设置单位，下拉类型只能从预设选项中选择。"
                       disabled={identityLocked}
                       options={[
                         { value: "number", label: "数字" },
@@ -617,6 +598,8 @@ export function AttributeDefinitionsView() {
                   {(field) => (
                     <field.SelectField
                       label="启用状态"
+                      required
+                      help="停用后，新商品不再显示此属性。已有属性值的商品仍可查看和编辑该值。"
                       options={[
                         { value: "true", label: "启用" },
                         { value: "false", label: "停用" },
@@ -626,7 +609,13 @@ export function AttributeDefinitionsView() {
                 </form.AppField>
                 <form.AppField name="sortOrder">
                   {(field) => (
-                    <field.TextField label="排序值" type="number" min={0} />
+                    <field.TextField
+                      label="排序值"
+                      required
+                      help="数值越小，属性越靠前。"
+                      type="number"
+                      min={0}
+                    />
                   )}
                 </form.AppField>
               </div>
@@ -648,12 +637,22 @@ export function AttributeDefinitionsView() {
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between">
                             <span className="text-sm font-medium">
-                              下拉选项
+                              下拉选项 <RequiredMark />
                             </span>
                             <Button
                               size="sm"
                               type="button"
                               variant="outline"
+                              aria-invalid={
+                                field.state.meta.isTouched &&
+                                !field.state.value.length &&
+                                !field.state.meta.isValid
+                              }
+                              aria-describedby={
+                                !field.state.value.length
+                                  ? "options-error"
+                                  : undefined
+                              }
                               onClick={() =>
                                 field.pushValue({ label: "", value: "" })
                               }
@@ -663,44 +662,47 @@ export function AttributeDefinitionsView() {
                             </Button>
                           </div>
                           {field.state.value.length === 0 ? (
-                            <p className="text-muted-foreground text-xs">
-                              请至少添加一个选项。
-                            </p>
+                            field.state.meta.isTouched &&
+                            !field.state.meta.isValid ? (
+                              <FieldError id="options-error">
+                                请至少添加一个选项
+                              </FieldError>
+                            ) : (
+                              <p
+                                id="options-error"
+                                className="text-muted-foreground text-xs"
+                              >
+                                请至少添加一个选项。
+                              </p>
+                            )
                           ) : (
                             <div className="space-y-2">
                               {field.state.value.map((_, idx) => (
                                 <div
                                   key={idx}
-                                  className="flex items-center gap-2"
+                                  className="flex items-start gap-2"
                                 >
-                                  <form.Field name={`options[${idx}].label`}>
+                                  <form.AppField name={`options[${idx}].label`}>
                                     {(subField) => (
-                                      <Input
-                                        placeholder="显示名称"
-                                        value={subField.state.value}
-                                        onBlur={subField.handleBlur}
-                                        onChange={(e) =>
-                                          subField.handleChange(e.target.value)
-                                        }
+                                      <subField.TextField
+                                        label="显示名称"
+                                        required
                                       />
                                     )}
-                                  </form.Field>
-                                  <form.Field name={`options[${idx}].value`}>
+                                  </form.AppField>
+                                  <form.AppField name={`options[${idx}].value`}>
                                     {(subField) => (
-                                      <Input
-                                        placeholder="存储值"
-                                        value={subField.state.value}
-                                        onBlur={subField.handleBlur}
-                                        onChange={(e) =>
-                                          subField.handleChange(e.target.value)
-                                        }
+                                      <subField.TextField
+                                        label="存储值"
+                                        required
                                       />
                                     )}
-                                  </form.Field>
+                                  </form.AppField>
                                   <Button
                                     size="icon-sm"
                                     type="button"
                                     variant="ghost"
+                                    className="mt-6"
                                     aria-label="移除选项"
                                     onClick={() => field.removeValue(idx)}
                                   >
@@ -724,7 +726,7 @@ export function AttributeDefinitionsView() {
                 </p>
               ) : null}
             </FieldGroup>
-          </form>
+          </ValidatedForm>
 
           <DialogFooter>
             <Button

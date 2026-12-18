@@ -68,7 +68,7 @@ export function ImageUploader({
   }
 
   return (
-    <div className="space-y-3">
+    <div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {images.map((image, index) => (
           <div

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
@@ -41,6 +42,7 @@ import {
   updateEmailPostfix,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 import { cn } from "@/lib/utils";
 
@@ -49,8 +51,12 @@ const createPostfixSchema = z.object({
     .string()
     .trim()
     .min(2, "请输入有效的邮箱后缀")
+    .max(255, "后缀不能超过 255 个字符")
     .refine((v) => v.startsWith("@"), "后缀需以 @ 开头"),
-  sortOrder: z.number({ error: "请输入排序值" }).min(0, "排序值不能小于 0"),
+  sortOrder: z
+    .number({ error: "请输入排序值" })
+    .int("排序值必须为整数")
+    .min(0, "排序值不能小于 0"),
 });
 
 export function EmailPostfixesView() {
@@ -74,7 +80,6 @@ export function EmailPostfixesView() {
       toast.success("邮箱后缀已创建");
       invalidate();
     },
-    onError: (err) => toast.error(errorMessage(err, "创建邮箱后缀失败")),
   });
 
   const toggleMutation = useMutation({
@@ -102,9 +107,7 @@ export function EmailPostfixesView() {
       postfix: "",
       sortOrder: 0 as number | undefined,
     },
-    validators: {
-      onSubmit: createPostfixSchema,
-    },
+    validators: { onChange: createPostfixSchema },
     onSubmit: async ({ value }) => {
       await createMutation.mutateAsync({
         postfix: value.postfix.trim(),
@@ -123,7 +126,7 @@ export function EmailPostfixesView() {
   return (
     <PageContainer
       pageTitle="邮箱后缀管理"
-      pageDescription={`全局共用 ${postfixes.length} 个邮箱后缀，停用后不会影响已有邮箱。`}
+      pageDescription={`全局共用 ${postfixes.length} 个邮箱后缀。`}
       pageHeaderAction={
         <Link
           href="/dashboard/emails"
@@ -138,17 +141,12 @@ export function EmailPostfixesView() {
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle className="text-base">新增后缀</CardTitle>
-            <CardDescription>
-              输入以 @ 开头的域名后缀及展示排序值。
-            </CardDescription>
+            <CardDescription>域名后缀须以 @ 开头。</CardDescription>
           </CardHeader>
           <CardContent>
-            <form
+            <ValidatedForm
+              form={form}
               className="grid items-start gap-3 sm:grid-cols-[minmax(180px,1fr)_140px_auto]"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void form.handleSubmit();
-              }}
             >
               <form.AppField name="postfix">
                 {(field) => (
@@ -161,7 +159,13 @@ export function EmailPostfixesView() {
               </form.AppField>
               <form.AppField name="sortOrder">
                 {(field) => (
-                  <field.TextField label="排序值" type="number" min={0} />
+                  <field.TextField
+                    label="排序值"
+                    required
+                    help="数值越小，后缀越靠前。"
+                    type="number"
+                    min={0}
+                  />
                 )}
               </form.AppField>
               <div className="sm:pt-6">
@@ -175,7 +179,7 @@ export function EmailPostfixesView() {
                   </form.SubmitButton>
                 </form.AppForm>
               </div>
-            </form>
+            </ValidatedForm>
           </CardContent>
         </Card>
 
@@ -199,7 +203,14 @@ export function EmailPostfixesView() {
               <TableHeader>
                 <TableRow>
                   <TableHead>后缀</TableHead>
-                  <TableHead>状态</TableHead>
+                  <TableHead>
+                    <span className="inline-flex items-center gap-1">
+                      状态
+                      <HelpTooltip label="后缀状态">
+                        停用后，新增邮箱时无法选择该后缀，已有邮箱不受影响。
+                      </HelpTooltip>
+                    </span>
+                  </TableHead>
                   <TableHead>使用中邮箱</TableHead>
                   <TableHead>排序</TableHead>
                   <TableHead className="text-right">操作</TableHead>

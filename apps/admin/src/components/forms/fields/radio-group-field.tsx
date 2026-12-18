@@ -4,6 +4,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  RequiredMark,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -11,7 +12,7 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   useFieldContext,
-  useFieldInvalid,
+  useFieldFeedback,
   type BaseFieldProps,
 } from "@/lib/form-context";
 
@@ -24,13 +25,13 @@ export function RadioGroupField({
   options: { value: string; label: string; disabled?: boolean }[];
 }) {
   const field = useFieldContext<string>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
 
   return (
     <FieldSet>
       <FieldLegend variant="label">
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLegend>
       {description && <FieldDescription>{description}</FieldDescription>}
       <RadioGroup
@@ -51,6 +52,7 @@ export function RadioGroupField({
               value={opt.value}
               id={`${field.name}-${opt.value}`}
               disabled={opt.disabled}
+              aria-required={required || undefined}
               aria-invalid={isInvalid}
               aria-describedby={isInvalid ? `${field.name}-error` : undefined}
             />
@@ -63,12 +65,7 @@ export function RadioGroupField({
           </Field>
         ))}
       </RadioGroup>
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </FieldSet>
   );
 }

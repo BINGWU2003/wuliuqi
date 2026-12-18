@@ -12,8 +12,10 @@ import {
   type AdminEmail,
   type GameAttributeDefinition,
 } from "@wuliuqi/types";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { HelpTooltip } from "@/components/help-tooltip";
+import { FormFieldLabel } from "@/components/forms/form-field-label";
 import { Icons } from "@/components/icons";
 import { ImageUploader } from "@/components/image-uploader";
 import {
@@ -34,7 +36,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { useManualValidation } from "@/components/forms/validation";
+import { productErrors, xianyuByteLength } from "@/lib/validation";
+import { Field, FieldLabel, RequiredMark } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { LoadingButton } from "@/components/ui/loading-button";
 import {
@@ -61,13 +65,6 @@ import { errorMessage } from "@/lib/feedback";
 import { formatDate, formatPrice } from "@/lib/format";
 
 const EMPTY_SELECT_VALUE = "__empty";
-
-function xianyuByteLength(text: string) {
-  return Array.from(text).reduce(
-    (sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 2 : 1),
-    0,
-  );
-}
 
 type FormState = {
   shopId: string;
@@ -116,6 +113,7 @@ export function AccountDialog({
   const isEdit = Boolean(accountId);
   const isView = mode === "view";
 
+  const fieldId = useId();
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
   const [imageUploading, setImageUploading] = useState(false);
   const [emailKeyword, setEmailKeyword] = useState("");
@@ -155,7 +153,6 @@ export function AccountDialog({
     if (!isEdit) {
       const defaultShop =
         optionsQuery.data?.shops.find((s) => s.valid && s.hasTemplate)?.id ??
-        optionsQuery.data?.shops.find((s) => s.valid)?.id ??
         "";
       setForm({ ...INITIAL_STATE, shopId: defaultShop });
       return;
@@ -191,11 +188,11 @@ export function AccountDialog({
         ? ACCOUNT_STATUS.listed
         : ACCOUNT_STATUS.unlisted;
     return (
-      form.title.trim() !== product.title ||
-      form.description.trim() !== product.description ||
+      form.title.trim() !== product.title.trim() ||
+      form.description.trim() !== product.description.trim() ||
       JSON.stringify(form.images) !== JSON.stringify(product.images) ||
-      (!Number.isNaN(priceNum) &&
-        Math.round(priceNum * 100) !== Math.round(product.price * 100)) ||
+      !form.price.trim() ||
+      priceNum !== Number(product.price) ||
       form.status !== currentStatus
     );
   })();
@@ -209,6 +206,8 @@ export function AccountDialog({
         toast.info("未从标题和描述中识别出可填充的游戏属性");
         return;
       }
+      for (const key of Object.keys(res.merged))
+        validation.clear("attributes." + key);
       setForm((prev) => ({
         ...prev,
         attributes: { ...prev.attributes, ...res.merged },
@@ -223,20 +222,7 @@ export function AccountDialog({
       const priceNum = Number(form.price);
       const costNum = Number(form.costPrice || "0");
 
-      if (!Number.isFinite(costNum) || costNum < 0) {
-        throw new Error("成本价不能为负数");
-      }
-
       if (!isEdit) {
-        if (!form.shopId) throw new Error("请选择目标授权店铺");
-        if (!form.title.trim()) throw new Error("请输入商品标题");
-        if (form.description.trim().length < 5)
-          throw new Error("闲鱼商品描述至少 5 个字符");
-        if (form.images.length === 0)
-          throw new Error("请至少上传 1 张商品图片");
-        if (!Number.isFinite(priceNum) || priceNum <= 0)
-          throw new Error("请输入有效的闲鱼售价（大于 0）");
-
         return createAccount({
           shopId: form.shopId,
           title: form.title.trim(),
@@ -262,22 +248,10 @@ export function AccountDialog({
       };
 
       if (isSold && form.soldPrice.trim() !== "") {
-        const soldNum = Number(form.soldPrice);
-        if (!Number.isFinite(soldNum) || soldNum < 0) {
-          throw new Error("实际成交价不能为负数");
-        }
-        payload.soldPrice = soldNum;
+        payload.soldPrice = Number(form.soldPrice);
       }
 
       if (xianyuDirty && remoteEditable) {
-        if (!form.title.trim()) throw new Error("请输入商品标题");
-        if (form.description.trim().length < 5)
-          throw new Error("闲鱼商品描述至少 5 个字符");
-        if (form.images.length === 0)
-          throw new Error("请至少上传 1 张商品图片");
-        if (!Number.isFinite(priceNum) || priceNum <= 0)
-          throw new Error("请输入有效的闲鱼售价（大于 0）");
-
         payload.title = form.title.trim();
         payload.description = form.description.trim();
         payload.images = form.images;
@@ -305,7 +279,7 @@ export function AccountDialog({
       void queryClient.invalidateQueries({ queryKey: ["emails"] });
       onClose();
     },
-    onError: (err) => toast.error(errorMessage(err, "保存失败")),
+    onError: (err) => validation.report(err),
   });
 
   async function handleSearchEmails() {
@@ -327,6 +301,7 @@ export function AccountDialog({
   }
 
   function updateAttribute(key: string, value: AccountAttributePrimitive) {
+    validation.clear("attributes." + key);
     setForm((prev) => {
       const next = { ...prev.attributes };
       if (value === "" || value === undefined) {
@@ -347,6 +322,31 @@ export function AccountDialog({
         form.attributes[def.attrKey] !== ""),
   );
 
+  const shopOptions = (optionsQuery.data?.shops ?? []).map((shop) => {
+    const reason = !shop.valid
+      ? "（授权失效）"
+      : !shop.hasTemplate
+        ? "（缺少发布模板）"
+        : "";
+    return {
+      value: shop.id,
+      label: shop.name + reason,
+      disabled: !shop.valid || !shop.hasTemplate,
+    };
+  });
+
+  const remoteRequired = remoteEditable && xianyuDirty;
+  const validation = useManualValidation(
+    productErrors(form, {
+      create: !isEdit,
+      remote: remoteRequired,
+      sold: isSold,
+      numericKeys: visibleDefinitions
+        .filter((def) => def.type === "number")
+        .map((def) => def.attrKey),
+    }),
+    open,
+  );
   const canEnableShop =
     !form.ignored &&
     !isSold &&
@@ -388,7 +388,11 @@ export function AccountDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <div
+          ref={validation.root}
+          className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+        >
+          {validation.alert}
           {isEdit && accountQuery.isLoading ? (
             <div className="space-y-4">
               <Skeleton className="h-32 w-full rounded-lg" />
@@ -456,36 +460,40 @@ export function AccountDialog({
                   {!isEdit ? (
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field>
-                        <FieldLabel>目标授权店铺 *</FieldLabel>
+                        <FieldLabel>
+                          目标授权店铺
+                          <RequiredMark />
+                        </FieldLabel>
                         <Select
+                          items={shopOptions}
                           value={form.shopId}
-                          onValueChange={(value) =>
+                          onValueChange={(value) => {
+                            validation.clear("shopId");
                             setForm((prev) => ({
                               ...prev,
                               shopId: value ?? "",
-                            }))
-                          }
+                            }));
+                          }}
                         >
-                          <SelectTrigger>
+                          <SelectTrigger
+                            aria-label="目标授权店铺"
+                            {...validation.control("shopId", true)}
+                          >
                             <SelectValue placeholder="请选择授权闲鱼店铺" />
                           </SelectTrigger>
                           <SelectContent>
-                            {(optionsQuery.data?.shops ?? []).map((shop) => (
+                            {shopOptions.map((shop) => (
                               <SelectItem
-                                key={shop.id}
-                                value={shop.id}
-                                disabled={!shop.valid || !shop.hasTemplate}
+                                key={shop.value}
+                                value={shop.value}
+                                disabled={shop.disabled}
                               >
-                                {shop.name}
-                                {!shop.valid
-                                  ? "（授权失效）"
-                                  : !shop.hasTemplate
-                                    ? "（缺少发布模板）"
-                                    : ""}
+                                {shop.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
+                        {validation.hint("shopId")}
                       </Field>
 
                       <Field>
@@ -514,7 +522,9 @@ export function AccountDialog({
                   <div className="grid gap-4 sm:grid-cols-3">
                     <Field className="sm:col-span-2">
                       <div className="flex items-center justify-between">
-                        <FieldLabel>商品标题 *</FieldLabel>
+                        <FieldLabel>
+                          商品标题{remoteRequired && <RequiredMark />}
+                        </FieldLabel>
                         <span
                           className={`text-xs tabular-nums ${titleBytes > 60 ? "text-destructive font-medium" : "text-muted-foreground"}`}
                         >
@@ -522,6 +532,8 @@ export function AccountDialog({
                         </span>
                       </div>
                       <Input
+                        aria-label="商品标题"
+                        {...validation.control("title", remoteRequired)}
                         value={form.title}
                         disabled={!remoteEditable}
                         placeholder="输入闲鱼商品标题（中文按 2 字节计，最多 60 字节）"
@@ -532,14 +544,19 @@ export function AccountDialog({
                           }))
                         }
                       />
+                      {validation.hint("title")}
                     </Field>
 
                     <Field>
-                      <FieldLabel>闲鱼售价（元）*</FieldLabel>
+                      <FieldLabel>
+                        闲鱼售价（元）{remoteRequired && <RequiredMark />}
+                      </FieldLabel>
                       <Input
                         type="number"
                         step="0.01"
                         min="0.01"
+                        aria-label="闲鱼售价"
+                        {...validation.control("price", remoteRequired)}
                         value={form.price}
                         disabled={!remoteEditable}
                         placeholder="0.00"
@@ -550,6 +567,7 @@ export function AccountDialog({
                           }))
                         }
                       />
+                      {validation.hint("price")}
                     </Field>
                   </div>
 
@@ -586,7 +604,10 @@ export function AccountDialog({
 
                   <Field>
                     <div className="flex items-center justify-between">
-                      <FieldLabel>商品描述（纯文本，与闲鱼一致）*</FieldLabel>
+                      <FieldLabel>
+                        商品描述（纯文本，与闲鱼一致）
+                        {remoteRequired && <RequiredMark />}
+                      </FieldLabel>
                       <span
                         className={`text-xs tabular-nums ${descBytes > 5000 ? "text-destructive font-medium" : "text-muted-foreground"}`}
                       >
@@ -595,9 +616,11 @@ export function AccountDialog({
                     </div>
                     <Textarea
                       rows={5}
+                      aria-label="商品描述"
+                      {...validation.control("description", remoteRequired)}
                       value={form.description}
                       disabled={!remoteEditable}
-                      placeholder="输入纯文本商品描述（5~5000 字节，前后台与闲鱼保持一致）"
+                      placeholder="输入纯文本商品描述（至少 5 个字符，最多 5000 字节，前后台与闲鱼保持一致）"
                       onChange={(e) =>
                         setForm((prev) => ({
                           ...prev,
@@ -605,23 +628,39 @@ export function AccountDialog({
                         }))
                       }
                     />
+                    {validation.hint("description")}
                   </Field>
 
                   <Field>
-                    <FieldLabel>
-                      商品图片（{form.images.length} / 9 张，新上传自动传腾讯云
-                      COS）*
-                    </FieldLabel>
-                    <ImageUploader
-                      images={form.images}
-                      disabled={!remoteEditable}
-                      folder="accounts"
-                      maxCount={9}
-                      onUploadingChange={setImageUploading}
-                      onChange={(images) =>
-                        setForm((prev) => ({ ...prev, images }))
-                      }
-                    />
+                    <div className="flex items-center gap-1">
+                      <FieldLabel>
+                        商品图片（{form.images.length} / 9 张）
+                        {remoteRequired && <RequiredMark />}
+                      </FieldLabel>
+                      <HelpTooltip label="商品图片">
+                        新添加的图片会自动上传到腾讯云 COS。
+                      </HelpTooltip>
+                    </div>
+                    <div
+                      tabIndex={-1}
+                      role="group"
+                      aria-label="商品图片"
+                      {...validation.control("images", remoteRequired)}
+                      className="rounded-lg aria-invalid:ring-1 aria-invalid:ring-destructive focus-visible:outline-destructive"
+                    >
+                      <ImageUploader
+                        images={form.images}
+                        disabled={!remoteEditable}
+                        folder="accounts"
+                        maxCount={9}
+                        onUploadingChange={setImageUploading}
+                        onChange={(images) => {
+                          validation.clear("images");
+                          setForm((prev) => ({ ...prev, images }));
+                        }}
+                      />
+                    </div>
+                    {validation.hint("images")}
                   </Field>
 
                   {product?.xianyuUrl ? (
@@ -734,6 +773,7 @@ export function AccountDialog({
                       <div className="grid gap-3 sm:grid-cols-2">
                         {visibleDefinitions.map((def) => {
                           const currentVal = form.attributes[def.attrKey];
+                          const name = "attributes." + def.attrKey;
                           return (
                             <Field key={def.attrKey}>
                               <FieldLabel>
@@ -758,7 +798,10 @@ export function AccountDialog({
                                     )
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger
+                                    aria-label={def.label}
+                                    {...validation.control(name)}
+                                  >
                                     <SelectValue
                                       placeholder={`选择${def.label}`}
                                     />
@@ -782,6 +825,8 @@ export function AccountDialog({
                                   type="number"
                                   min="0"
                                   step="1"
+                                  aria-label={def.label}
+                                  {...validation.control(name)}
                                   disabled={isView}
                                   value={
                                     currentVal !== undefined
@@ -798,6 +843,7 @@ export function AccountDialog({
                                   }}
                                 />
                               )}
+                              {validation.hint(name)}
                             </Field>
                           );
                         })}
@@ -808,12 +854,18 @@ export function AccountDialog({
                   {/* Cost, Sold Price & Optional Email */}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field>
-                      <FieldLabel>成本价（元，仅后台利润核算）</FieldLabel>
+                      <FormFieldLabel
+                        htmlFor={fieldId + "-cost"}
+                        label="成本价（元）"
+                        help="仅用于后台核算利润。"
+                      />
                       <Input
+                        id={fieldId + "-cost"}
                         type="number"
                         step="0.01"
                         min="0"
                         disabled={isView}
+                        {...validation.control("costPrice")}
                         value={form.costPrice}
                         onChange={(e) =>
                           setForm((prev) => ({
@@ -822,6 +874,7 @@ export function AccountDialog({
                           }))
                         }
                       />
+                      {validation.hint("costPrice")}
                     </Field>
 
                     {isSold ? (
@@ -839,6 +892,8 @@ export function AccountDialog({
                           step="0.01"
                           min="0"
                           disabled={isView}
+                          aria-label="实际成交价"
+                          {...validation.control("soldPrice")}
                           value={form.soldPrice}
                           placeholder="输入实际成交金额"
                           onChange={(e) =>
@@ -848,22 +903,28 @@ export function AccountDialog({
                             }))
                           }
                         />
+                        {validation.hint("soldPrice")}
                       </Field>
                     ) : null}
                   </div>
 
                   <Field>
                     <div className="flex items-center justify-between">
-                      <FieldLabel>绑定邮箱（可选，售出时自动释放）</FieldLabel>
+                      <FormFieldLabel
+                        htmlFor={fieldId + "-email"}
+                        label="绑定邮箱（选填）"
+                        help="商品售出后自动解除邮箱绑定。"
+                      />
                       {form.email && !isView && !isSold ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
                           className="h-6 px-2 text-xs"
-                          onClick={() =>
-                            setForm((prev) => ({ ...prev, email: "" }))
-                          }
+                          onClick={() => {
+                            validation.clear("email");
+                            setForm((prev) => ({ ...prev, email: "" }));
+                          }}
                         >
                           解除绑定
                         </Button>
@@ -871,6 +932,8 @@ export function AccountDialog({
                     </div>
                     <div className="flex gap-2">
                       <Input
+                        id={fieldId + "-email"}
+                        {...validation.control("email")}
                         value={form.email}
                         disabled={isView || isSold}
                         placeholder="留空不绑定，或输入/下方搜索邮箱池"
@@ -882,6 +945,7 @@ export function AccountDialog({
                         }
                       />
                     </div>
+                    {validation.hint("email")}
                     {!isView && !isSold ? (
                       <div className="mt-2 space-y-2">
                         <div className="flex gap-2">
@@ -909,12 +973,13 @@ export function AccountDialog({
                                 key={item.id}
                                 type="button"
                                 className="hover:bg-muted flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs"
-                                onClick={() =>
+                                onClick={() => {
+                                  validation.clear("email");
                                   setForm((prev) => ({
                                     ...prev,
                                     email: item.email,
-                                  }))
-                                }
+                                  }));
+                                }}
                               >
                                 <span className="font-mono">{item.email}</span>
                                 <EmailStatusBadge status={item.bindStatus} />
@@ -961,8 +1026,12 @@ export function AccountDialog({
               type="button"
               loading={saveMutation.isPending}
               loadingLabel={xianyuDirty ? "正在同步闲鱼…" : "保存中…"}
-              disabled={imageUploading || (isEdit && accountQuery.isLoading)}
-              onClick={() => saveMutation.mutate()}
+              disabled={
+                imageUploading || (isEdit && (!product || accountQuery.isError))
+              }
+              onClick={() => {
+                if (validation.validate()) saveMutation.mutate();
+              }}
             >
               {!isEdit
                 ? form.publishNow

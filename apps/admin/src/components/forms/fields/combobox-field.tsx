@@ -14,6 +14,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  RequiredMark,
   FieldLabel,
 } from "@/components/ui/field";
 import {
@@ -25,7 +26,7 @@ import { Icons } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import {
   useFieldContext,
-  useFieldInvalid,
+  useFieldFeedback,
   type BaseFieldProps,
 } from "@/lib/form-context";
 
@@ -45,7 +46,7 @@ export function ComboboxField({
   emptyMessage?: string;
 }) {
   const field = useFieldContext<string>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
   const [open, setOpen] = React.useState(false);
   const selected = options.find((o) => o.value === field.state.value);
   const listboxId = `${field.name}-listbox`;
@@ -54,7 +55,7 @@ export function ComboboxField({
     <Field data-invalid={isInvalid}>
       <FieldLabel htmlFor={field.name}>
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLabel>
       <Popover
         open={open}
@@ -71,6 +72,8 @@ export function ComboboxField({
               role="combobox"
               aria-controls={listboxId}
               aria-expanded={open}
+              aria-required={required || undefined}
+              onBlur={field.handleBlur}
               aria-invalid={isInvalid}
               aria-describedby={isInvalid ? `${field.name}-error` : undefined}
               className={cn(
@@ -119,12 +122,7 @@ export function ComboboxField({
         </PopoverContent>
       </Popover>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }

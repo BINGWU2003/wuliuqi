@@ -1,19 +1,15 @@
 "use client";
 
-import * as React from "react";
 import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
+  FormFieldLabel,
+  type HelpFieldProps,
+} from "@/components/forms/form-field-label";
+
+import * as React from "react";
+import { Field, FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  useFieldContext,
-  useFieldInvalid,
-  type BaseFieldProps,
-} from "@/lib/form-context";
+import { useFieldContext, useFieldFeedback } from "@/lib/form-context";
 
 /**
  * Text-style input (text, email, password, tel, url, time, number).
@@ -24,20 +20,23 @@ import {
 export function TextField({
   label,
   description,
+  help,
   required,
   ...inputProps
-}: BaseFieldProps &
+}: HelpFieldProps &
   Omit<React.ComponentProps<typeof Input>, "value" | "onChange" | "onBlur">) {
   const field = useFieldContext<string | number | undefined>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
   const isValidating = field.state.meta.isValidating;
 
   return (
     <Field data-invalid={isInvalid}>
-      <FieldLabel htmlFor={field.name}>
-        {label}
-        {required && " *"}
-      </FieldLabel>
+      <FormFieldLabel
+        htmlFor={field.name}
+        label={label}
+        required={required}
+        help={help}
+      />
       <div className="relative">
         <Input
           id={field.name}
@@ -53,6 +52,7 @@ export function TextField({
                 : e.target.value,
             )
           }
+          aria-required={required || undefined}
           aria-invalid={isInvalid}
           aria-describedby={isInvalid ? `${field.name}-error` : undefined}
           {...inputProps}
@@ -62,12 +62,7 @@ export function TextField({
         )}
       </div>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }

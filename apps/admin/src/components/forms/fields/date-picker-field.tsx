@@ -6,6 +6,7 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  RequiredMark,
   FieldLabel,
 } from "@/components/ui/field";
 import {
@@ -20,7 +21,7 @@ import { zhCN } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
 import {
   useFieldContext,
-  useFieldInvalid,
+  useFieldFeedback,
   type BaseFieldProps,
 } from "@/lib/form-context";
 
@@ -36,13 +37,13 @@ export function DatePickerField({
   disabledDates?: (date: Date) => boolean;
 }) {
   const field = useFieldContext<Date | undefined>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
 
   return (
     <Field data-invalid={isInvalid}>
       <FieldLabel htmlFor={field.name}>
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLabel>
       <Popover>
         <PopoverTrigger
@@ -50,6 +51,8 @@ export function DatePickerField({
             <Button
               id={field.name}
               variant="outline"
+              aria-required={required || undefined}
+              onBlur={field.handleBlur}
               aria-invalid={isInvalid}
               aria-describedby={isInvalid ? `${field.name}-error` : undefined}
               className={cn(
@@ -81,12 +84,7 @@ export function DatePickerField({
         </PopoverContent>
       </Popover>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }
@@ -99,14 +97,14 @@ export function DateRangeField({
   placeholder = "选择日期范围",
 }: BaseFieldProps & { placeholder?: string }) {
   const field = useFieldContext<DateRange | undefined>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
   const range = field.state.value;
 
   return (
     <Field data-invalid={isInvalid}>
       <FieldLabel htmlFor={field.name}>
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLabel>
       <Popover>
         <PopoverTrigger
@@ -114,6 +112,8 @@ export function DateRangeField({
             <Button
               id={field.name}
               variant="outline"
+              aria-required={required || undefined}
+              onBlur={field.handleBlur}
               aria-invalid={isInvalid}
               aria-describedby={isInvalid ? `${field.name}-error` : undefined}
               className={cn(
@@ -151,12 +151,7 @@ export function DateRangeField({
         </PopoverContent>
       </Popover>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }

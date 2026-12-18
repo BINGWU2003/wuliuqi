@@ -16,7 +16,7 @@ import {
 } from "@wuliuqi/domain";
 import { requireAdminSession } from "@/lib/session";
 import { platformOrigin } from "@/lib/platform-origin";
-import { ok, fail } from "@/lib/api-response";
+import { ok, fail, handleError } from "@/lib/api-response";
 export const maxDuration = 120;
 const consent = { allow: z.boolean(), permissions: permissionList };
 const input = z.discriminatedUnion("action", [
@@ -61,11 +61,15 @@ const input = z.discriminatedUnion("action", [
 ]);
 function error(e: unknown) {
   if (e instanceof DomainError) return fail(e.code, e.message, e.status);
-  if (e instanceof z.ZodError || e instanceof SyntaxError)
+  if (e instanceof z.ZodError) return handleError(e, "请核对请求参数");
+  if (e instanceof SyntaxError)
     return fail("BAD_REQUEST", "请核对请求参数", 400);
   const code = (e as { code?: string })?.code;
   if (code === "UNAUTHORIZED") return fail(code, "请重新登录", 401);
-  if (code === "P2002") return fail("CONFLICT", "该邮箱已被使用", 409);
+  if (code === "P2002")
+    return fail("CONFLICT", "该邮箱已被使用", 409, [
+      { path: ["email"], message: "该邮箱已被使用" },
+    ]);
   if (code === "P2034") return fail("STALE", "商品或设备已变化，请刷新", 409);
   return fail("ERROR", "操作失败，请刷新核对", 500);
 }

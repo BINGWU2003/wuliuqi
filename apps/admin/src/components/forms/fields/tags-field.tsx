@@ -7,13 +7,14 @@ import {
   Field,
   FieldDescription,
   FieldError,
+  RequiredMark,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Icons } from "@/components/icons";
 import {
   useFieldContext,
-  useFieldInvalid,
+  useFieldFeedback,
   type BaseFieldProps,
 } from "@/lib/form-context";
 
@@ -28,7 +29,7 @@ export function TagsField({
   placeholder = "Type and press Enter...",
 }: BaseFieldProps & { placeholder?: string }) {
   const field = useFieldContext<string[]>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
   const [tagInput, setTagInput] = React.useState("");
   const values = field.state.value || [];
 
@@ -44,7 +45,7 @@ export function TagsField({
     <Field data-invalid={isInvalid}>
       <FieldLabel>
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLabel>
       <div className="flex gap-2">
         <Input
@@ -58,6 +59,8 @@ export function TagsField({
           }}
           placeholder={placeholder}
           aria-label={`Add a ${label.toLowerCase().replace(/ \*$/, "")}`}
+          aria-required={required || undefined}
+          onBlur={field.handleBlur}
           aria-invalid={isInvalid}
           aria-describedby={isInvalid ? `${field.name}-error` : undefined}
         />
@@ -83,12 +86,7 @@ export function TagsField({
         </div>
       )}
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }

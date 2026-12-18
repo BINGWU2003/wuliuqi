@@ -245,7 +245,11 @@ export const accountStatusSchema = z.object({
 });
 
 export const adminAccountSellSchema = z.object({
-  soldPrice: z.coerce.number().min(0, "成交价不能为负数"),
+  soldPrice: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() !== "" ? Number(value) : value,
+    z.number({ error: "请输入有效的实际成交价" }).min(0, "成交价不能为负数"),
+  ),
 });
 
 export type AdminAccountListQuery = z.infer<typeof adminAccountListQuerySchema>;
