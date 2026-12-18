@@ -2,27 +2,36 @@
   "$schema": "./node_modules/knip/schema.json",
   "workspaces": {
     ".": {
-      "entry": [
-        "maintenance/retire/run.mjs"
-      ]
+      "entry": ["maintenance/retire/run.mjs"]
+    },
+    "apps/admin": {
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports"],
+        "src/components/ui/{accordion,alert-dialog,aspect-ratio,button-group,combobox,context-menu,drawer,frame,hover-card,item,marker,menubar,native-select,navigation-menu,notification-card,pagination,toast}.tsx": [
+          "files"
+        ],
+        "src/components/data-table/data-table-{column-header,date-filter,faceted-filter,slider-filter,toolbar}.tsx": [
+          "files"
+        ],
+        "src/hooks/use-{callback-ref,controllable-state,debounce,stepper}.tsx": [
+          "files"
+        ],
+        "src/lib/{compose-refs,events}.ts": ["files"],
+        "src/lib/data-table-{filters,parsers,utils}.ts": ["exports"],
+        "src/lib/form.ts": ["exports"],
+        "src/lib/data-table-types.ts": ["types"],
+        "src/hooks/use-data-table.ts": ["types"]
+      }
     },
     "packages/cli": {
-      "entry": [
-        "src/main.ts"
-      ]
+      "entry": ["src/main.ts"]
     },
     "packages/xianyu": {
-      "entry": [
-        "src/**/*.test.ts"
-      ]
+      "entry": ["src/**/*.test.ts"]
     },
     "packages/db": {
-      "entry": [
-        "scripts/*.mjs"
-      ],
-      "ignoreDependencies": [
-        "postgres"
-      ]
+      "entry": ["scripts/*.mjs"],
+      "ignoreDependencies": ["postgres"]
     }
   }
 }
