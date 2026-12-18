@@ -75,7 +75,6 @@ pnpm --filter docs lint
 - `/accounts`：账号管理。
 - `/emails`：邮箱管理。
 - `/carousels/home_ads`：首页轮播管理。
-- `/sequence-counters`：序号计数器。
 
 ### `apps/docs`
 

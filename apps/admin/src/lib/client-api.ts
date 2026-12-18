@@ -19,7 +19,6 @@ import type {
   GameAttributeType,
   GameKey,
   EmailBindStatus,
-  SequenceCounter,
   UploadCredential,
   UploadResult,
 } from "@wuliuqi/types";
@@ -335,40 +334,6 @@ export async function updateCarousel(name: string, items: CarouselItem[]) {
     method: "PATCH",
     body: JSON.stringify({ items }),
   });
-}
-
-export async function fetchSequenceCounters() {
-  return requestJson<SequenceCounter[]>("/api/sequence-counters");
-}
-
-export async function createSequenceCounter(
-  counterName: string,
-  currentValue: number,
-) {
-  return requestJson<SequenceCounter>("/api/sequence-counters", {
-    method: "POST",
-    body: JSON.stringify({ counterName, currentValue }),
-  });
-}
-
-export async function nextSequenceCounterValue(counterName: string) {
-  return requestJson<{ counterName: string; nextValue: number }>(
-    `/api/sequence-counters/${counterName}/next`,
-    { method: "POST" },
-  );
-}
-
-export async function resetSequenceCounterValue(
-  counterName: string,
-  value: number,
-) {
-  return requestJson<SequenceCounter>(
-    `/api/sequence-counters/${counterName}/reset`,
-    {
-      method: "POST",
-      body: JSON.stringify({ value }),
-    },
-  );
 }
 
 export async function uploadImage(file: File, folder: string) {

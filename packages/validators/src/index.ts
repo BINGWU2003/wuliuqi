@@ -6,4 +6,3 @@ export * from "./attribute";
 export * from "./auth";
 export * from "./carousel";
 export * from "./email";
-export * from "./sequence-counter";

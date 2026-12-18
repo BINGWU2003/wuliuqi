@@ -7,9 +7,8 @@
 - `/login`：管理员登录。
 - `/accounts`：账号管理。
 - `/emails`：邮箱管理。
-- `/system`：系统菜单，包含首页轮播、序号计数器和业务统计。
+- `/system`：系统菜单，包含首页轮播和业务统计。
 - `/carousels/home_ads`：首页轮播管理。
-- `/sequence-counters`：序号计数器。
 - `/statistics`：账号库存、销售金额和运营列表等业务统计。
 
 ## 环境变量
