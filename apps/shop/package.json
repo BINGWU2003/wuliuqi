@@ -21,7 +21,7 @@
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "yet-another-react-lightbox": "^3.33.1",
+    "yet-another-react-lightbox": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

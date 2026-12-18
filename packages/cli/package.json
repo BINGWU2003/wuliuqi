@@ -16,13 +16,13 @@
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "build": "rolldown src/main.ts --platform node --format esm --file dist/wlq.js",
+    "build": "tsdown",
     "prepack": "pnpm run build"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@wuliuqi/api-client": "workspace:*",
-    "rolldown": "1.1.4",
+    "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

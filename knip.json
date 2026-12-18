@@ -23,9 +23,6 @@
         "src/hooks/use-data-table.ts": ["types"]
       }
     },
-    "packages/cli": {
-      "entry": ["src/main.ts"]
-    },
     "packages/xianyu": {
       "entry": ["src/**/*.test.ts"]
     },

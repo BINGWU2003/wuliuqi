@@ -29,6 +29,12 @@ npx skills add BINGWU2003/wuliuqi --skill wuliuqi
 - `@wuliuqi/types`：共享 API 和业务类型。
 - `@wuliuqi/ui`：共享 shadcn 风格 React UI 组件。
 
+## 依赖与构建
+
+第三方依赖版本统一维护在 `pnpm-workspace.yaml` 的默认 catalog 中。各项目使用 `catalog:` 引用第三方依赖，仓库内部包使用 `workspace:*`。更新版本后运行 `pnpm install` 并同步提交锁文件。
+
+运行 `pnpm --filter @wuliuqi/cli build` 时，tsdown 将 API 客户端打入 `dist/wlq.js`。发布包中的 `wlq` 和 `wuliuqi` 共用这个入口。
+
 ## 常用命令
 
 ```sh
