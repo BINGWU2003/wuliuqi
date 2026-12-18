@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { StatusBadge } from "@/components/status-badge";
@@ -32,7 +33,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
+import { SingleFieldForm } from "@/components/forms/single-field-form";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -53,7 +54,6 @@ export function XianyuShopsView() {
   const [templateTarget, setTemplateTarget] = useState<LocalShopItem | null>(
     null,
   );
-  const [templateProductId, setTemplateProductId] = useState("");
 
   const shopsQuery = useQuery({
     queryKey: ["xianyu", "shops"],
@@ -91,10 +91,8 @@ export function XianyuShopsView() {
     onSuccess: () => {
       toast.success("店铺发布模板已保存，新建商品可直接复用");
       setTemplateTarget(null);
-      setTemplateProductId("");
       void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
     },
-    onError: (err) => toast.error(errorMessage(err, "保存发布模板失败")),
   });
 
   const shops = shopsQuery.data?.shops ?? [];
@@ -102,7 +100,7 @@ export function XianyuShopsView() {
   return (
     <PageContainer
       pageTitle="店铺管理"
-      pageDescription="管理已授权的闲鱼店铺与各店建品发布模板。发布模板可从任意同类商品提取类目、属性、运费、成色与发货地区。"
+      pageDescription="管理已授权的闲鱼店铺及其商品发布模板。"
       pageHeaderAction={
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setSettingsOpen(true)}>
@@ -236,7 +234,6 @@ export function XianyuShopsView() {
                       disabled={!shop.valid}
                       onClick={() => {
                         setTemplateTarget(shop);
-                        setTemplateProductId(shop.templateProductId ?? "");
                       }}
                     >
                       配置模板
@@ -255,18 +252,31 @@ export function XianyuShopsView() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>配置「{templateTarget?.name}」发布模板</DialogTitle>
+            <div className="flex items-center gap-1">
+              <DialogTitle>配置「{templateTarget?.name}」发布模板</DialogTitle>
+              <HelpTooltip label="发布模板">
+                系统会提取商品的类目、属性、运费、成色和发货地区，用于新建商品。也可在商品列表的更多操作中直接设为模板。
+              </HelpTooltip>
+            </div>
             <DialogDescription>
-              输入该店铺内任意一个核对过的闲管家商品编号（product_id），系统将提取其类目、属性、运费、成色和发货地区作为新建商品模板。你也可以直接在商品列表的更多操作中一键设为模板。
+              请输入该店铺内已核对的闲管家商品编号（product_id）。
             </DialogDescription>
           </DialogHeader>
-          <div className="py-2">
-            <Input
-              value={templateProductId}
-              placeholder="例如：1234567890"
-              onChange={(e) => setTemplateProductId(e.target.value)}
+          {templateTarget && (
+            <SingleFieldForm
+              key={templateTarget.id}
+              id="template-product"
+              name="productId"
+              label="闲管家商品编号"
+              initialValue={templateTarget.templateProductId ?? ""}
+              onSave={(productId) =>
+                templateMutation.mutateAsync({
+                  productId,
+                  shopId: templateTarget.id,
+                })
+              }
             />
-          </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setTemplateTarget(null)}>
               取消
@@ -274,18 +284,8 @@ export function XianyuShopsView() {
             <LoadingButton
               loading={templateMutation.isPending}
               loadingLabel="提取中…"
-              onClick={() => {
-                if (!templateTarget) return;
-                const pid = templateProductId.trim();
-                if (!/^[1-9]\d{0,18}$/.test(pid)) {
-                  toast.error("请输入有效的数字管家商品编号");
-                  return;
-                }
-                templateMutation.mutate({
-                  productId: pid,
-                  shopId: templateTarget.id,
-                });
-              }}
+              type="submit"
+              form="template-product"
             >
               提取并保存模板
             </LoadingButton>

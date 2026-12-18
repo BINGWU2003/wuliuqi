@@ -31,10 +31,16 @@ import {
   updateEmail,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 
 const emailFormSchema = z.object({
-  prefix: z.string().trim().min(1, "请输入邮箱前缀"),
+  prefix: z
+    .string()
+    .trim()
+    .min(1, "请输入邮箱前缀")
+    .max(64, "邮箱前缀不能超过 64 个字符")
+    .refine((v) => !v.includes("@"), "邮箱前缀不能包含 @"),
   postfix: z.string().min(1, "请选择邮箱后缀"),
   bindStatus: z.string().min(1, "请选择绑定状态"),
 });
@@ -88,7 +94,6 @@ export function EmailSheet({
       void queryClient.invalidateQueries({ queryKey: ["email-postfixes"] });
       onClose();
     },
-    onError: (err) => toast.error(errorMessage(err, "保存失败")),
   });
 
   const form = useAppForm({
@@ -97,9 +102,7 @@ export function EmailSheet({
       postfix: "@163.com",
       bindStatus: String(EMAIL_BIND_STATUS.unbound),
     },
-    validators: {
-      onSubmit: emailFormSchema,
-    },
+    validators: { onChange: emailFormSchema },
     onSubmit: async ({ value }) => {
       if (isLinkedToAccount || (!emailId && !hasEnabledPostfix)) return;
       const bindStatus: EmailBindStatus =
@@ -168,12 +171,10 @@ export function EmailSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <form
+        <ValidatedForm
+          form={form}
           id="email-sheet-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void form.handleSubmit();
-          }}
+
           className="flex-1 space-y-4 overflow-y-auto px-6 py-5"
         >
           {loading ? (
@@ -262,6 +263,7 @@ export function EmailSheet({
                 {(field) => (
                   <field.SelectField
                     label="绑定状态"
+                    required
                     disabled={isLinkedToAccount}
                     options={bindStatusOptions}
                   />
@@ -293,7 +295,7 @@ export function EmailSheet({
               </form.Subscribe>
             </FieldGroup>
           )}
-        </form>
+        </ValidatedForm>
 
         <SheetFooter className="bg-muted/50 shrink-0 flex-col-reverse border-t px-6 py-4 sm:flex-row sm:justify-end">
           <Button

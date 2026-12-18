@@ -1,3 +1,4 @@
+import { ApiError } from "./validation";
 import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import type {
   AccountAttributes,
@@ -107,7 +108,7 @@ async function readApi<T>(response: Response): Promise<T> {
   const payload = (await response.json()) as ApiResponse<T>;
 
   if (!payload.success) {
-    throw new Error(payload.error.message);
+    throw new ApiError(payload.error, response.status);
   }
 
   return payload.data;

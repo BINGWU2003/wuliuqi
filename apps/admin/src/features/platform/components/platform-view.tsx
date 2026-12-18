@@ -3,7 +3,7 @@
 import type { platformOverview } from "@wuliuqi/domain";
 import type { Authorization, ProductChange } from "@wuliuqi/validators";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Icons } from "@/components/icons";
@@ -39,6 +39,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import {
+  ValidatedForm,
+  type FormErrorHandle,
+} from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
 import { cn } from "@/lib/utils";
 
@@ -64,9 +68,19 @@ const deviceLookupSchema = z.object({
 });
 
 const addMemberSchema = z.object({
-  name: z.string().trim().min(1, "请输入姓名"),
-  email: z.email("请输入有效的邮箱地址"),
-  password: z.string().min(12, "密码长度至少 12 位"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "请输入姓名")
+    .max(100, "姓名不能超过 100 个字符"),
+  email: z.email("请输入有效的邮箱地址").max(100, "邮箱不能超过 100 个字符"),
+  password: z
+    .string()
+    .min(12, "密码长度至少 12 位")
+    .refine(
+      (v) => new TextEncoder().encode(v).length <= 72,
+      "密码不能超过 72 字节",
+    ),
 });
 
 function showChangeValue(k: string, v: unknown) {
@@ -183,15 +197,24 @@ export function PlatformView({
       }
       setData(await requestJson<Data>(url));
     } catch (e) {
-      setError(errorMessage(e, "操作失败"));
+      if (body && "action" in body && body.action === "lookup") throw e;
+      if (
+        body &&
+        "action" in body &&
+        body.action === "add" &&
+        memberErrors.current
+      )
+        memberErrors.current.report(e);
+      else setError(errorMessage(e, "操作失败"));
     } finally {
       setBusy(false);
     }
   }
 
+  const memberErrors = useRef<FormErrorHandle>(null);
   const deviceForm = useAppForm({
     defaultValues: { code: "" },
-    validators: { onSubmit: deviceLookupSchema },
+    validators: { onChange: deviceLookupSchema },
     onSubmit: async ({ value }) => {
       const trimmed = value.code.trim();
       setVerifiedCode(trimmed);
@@ -201,7 +224,7 @@ export function PlatformView({
 
   const memberForm = useAppForm({
     defaultValues: { name: "", email: "", password: "" },
-    validators: { onSubmit: addMemberSchema },
+    validators: { onChange: addMemberSchema },
     onSubmit: ({ value }) => {
       setConfirmState({
         title: "创建超级管理员",
@@ -446,12 +469,9 @@ export function PlatformView({
                           </CardDescription>
                         </CardHeader>
                         <CardContent>
-                          <form
+                          <ValidatedForm
+                            form={deviceForm}
                             className="flex flex-wrap items-start gap-3"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void deviceForm.handleSubmit();
-                            }}
                           >
                             <div className="w-64">
                               <deviceForm.AppField name="code">
@@ -474,7 +494,7 @@ export function PlatformView({
                                 </deviceForm.SubmitButton>
                               </deviceForm.AppForm>
                             </div>
-                          </form>
+                          </ValidatedForm>
                         </CardContent>
                       </Card>
                     ) : null}
@@ -669,12 +689,10 @@ export function PlatformView({
                         </CardDescription>
                       </CardHeader>
                       <CardContent>
-                        <form
+                        <ValidatedForm
+                          form={memberForm}
+                          errorsRef={memberErrors}
                           className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void memberForm.handleSubmit();
-                          }}
                         >
                           <memberForm.AppField name="name">
                             {(field) => (
@@ -716,7 +734,7 @@ export function PlatformView({
                               </memberForm.SubmitButton>
                             </memberForm.AppForm>
                           </div>
-                        </form>
+                        </ValidatedForm>
                       </CardContent>
                     </Card>
 

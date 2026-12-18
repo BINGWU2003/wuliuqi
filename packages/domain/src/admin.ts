@@ -89,6 +89,7 @@ export class DomainError extends Error {
     public readonly code: string,
     message: string,
     public readonly status = 400,
+    public readonly fieldPath?: (string | number)[],
   ) {
     super(message);
     this.name = "DomainError";
@@ -279,6 +280,8 @@ export function normalizeAccountAttributesForWrite(
         throw new DomainError(
           "BAD_ACCOUNT_ATTRIBUTE",
           `${definition.label}必须是非负整数`,
+          400,
+          ["attributes", definition.attrKey],
         );
       }
 
@@ -298,6 +301,8 @@ export function normalizeAccountAttributesForWrite(
       throw new DomainError(
         "BAD_ACCOUNT_ATTRIBUTE",
         `${definition.label}选项无效`,
+        400,
+        ["attributes", definition.attrKey],
       );
     }
 

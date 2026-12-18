@@ -6,6 +6,7 @@ import {
   FieldDescription,
   FieldError,
   FieldGroup,
+  RequiredMark,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -13,7 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   useFieldContext,
-  useFieldInvalid,
+  useFieldFeedback,
   type BaseFieldProps,
 } from "@/lib/form-context";
 
@@ -38,13 +39,13 @@ export function CheckboxGroupField({
   className?: string;
 }) {
   const field = useFieldContext<string[]>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
 
   return (
     <FieldSet>
       <FieldLegend variant="label">
         {label}
-        {required && " *"}
+        {required && <RequiredMark />}
       </FieldLegend>
       {description && <FieldDescription>{description}</FieldDescription>}
       <FieldGroup data-slot="checkbox-group" className={cn("gap-3", className)}>
@@ -58,6 +59,8 @@ export function CheckboxGroupField({
               id={`${field.name}-${opt.value}`}
               name={field.name}
               disabled={opt.disabled}
+              aria-required={required || undefined}
+              onBlur={field.handleBlur}
               aria-invalid={isInvalid}
               aria-describedby={isInvalid ? `${field.name}-error` : undefined}
               checked={field.state.value.includes(opt.value)}
@@ -81,12 +84,7 @@ export function CheckboxGroupField({
           </Field>
         ))}
       </FieldGroup>
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </FieldSet>
   );
 }

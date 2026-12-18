@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FieldError, RequiredMark } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -48,6 +50,31 @@ type ItemRunState =
   | { state: "error"; target: BatchEnrichTarget; error: string };
 
 const CONCURRENCY = 3;
+function EnrichOption({
+  label,
+  help,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  help: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 p-3.5">
+      <div className="flex items-center gap-1 text-sm font-medium">
+        {label}
+        <HelpTooltip label={label}>{help}</HelpTooltip>
+      </div>
+      <Switch
+        aria-label={label}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
+  );
+}
 
 export interface BatchEnrichDialogProps {
   open: boolean;
@@ -66,6 +93,7 @@ export function BatchEnrichDialog({
   onClose,
   onCompleted,
 }: BatchEnrichDialogProps) {
+  const [scopeTouched, setScopeTouched] = useState(false);
   const [scope, setScope] = useState<ScopeOption>(initialScope);
   const [useAi, setUseAi] = useState(true);
   const [autoShowInShop, setAutoShowInShop] = useState(initialAutoShowInShop);
@@ -80,6 +108,7 @@ export function BatchEnrichDialog({
 
   useEffect(() => {
     if (!open) return;
+    setScopeTouched(false);
     setScope(
       initialScope === "selected" && selectedItems.length === 0
         ? "pending_shop"
@@ -107,6 +136,10 @@ export function BatchEnrichDialog({
     return targetsQuery.data?.items ?? [];
   }, [scope, selectedItems, targetsQuery.data?.items]);
 
+  const emptyScope =
+    scopeTouched &&
+    activeTargets.length === 0 &&
+    (scope === "selected" || targetsQuery.isSuccess);
   const scopeItems = useMemo(() => {
     const list: Array<{ value: ScopeOption; label: string }> = [];
     if (selectedItems.length > 0) {
@@ -267,8 +300,7 @@ export function BatchEnrichDialog({
             批量 AI 属性提取与前台展示
           </DialogTitle>
           <DialogDescription>
-            优先使用正则规则提取，缺失项由 AI
-            辅助补齐；所有修改仅落本地库，不影响闲鱼端商品。
+            所有修改仅保存在本地，不影响闲鱼端商品。
           </DialogDescription>
         </DialogHeader>
 
@@ -276,7 +308,11 @@ export function BatchEnrichDialog({
           {phase === "config" ? (
             <>
               <div className="space-y-1.5">
-                <span className="text-sm font-medium">处理范围</span>
+                <div className="flex items-center gap-1 text-sm font-medium">
+                  处理范围
+                  <RequiredMark />
+                  <HelpTooltip label="处理范围">{`最多同时处理 ${CONCURRENCY} 件商品，可随时中止。`}</HelpTooltip>
+                </div>
                 <Select
                   items={scopeItems}
                   value={scope}
@@ -284,7 +320,14 @@ export function BatchEnrichDialog({
                     setScope((value ?? "pending_shop") as ScopeOption)
                   }
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger
+                    aria-required
+                    aria-invalid={emptyScope}
+                    aria-describedby={emptyScope ? "scope-error" : undefined}
+                    onBlur={() => setScopeTouched(true)}
+                    aria-label="处理范围"
+                    className="w-full"
+                  >
                     <SelectValue placeholder="选择处理范围" />
                   </SelectTrigger>
                   <SelectContent>
@@ -295,6 +338,14 @@ export function BatchEnrichDialog({
                     ))}
                   </SelectContent>
                 </Select>
+                {emptyScope && (
+                  <FieldError id="scope-error">
+                    该范围内没有可处理的商品，请选择其他范围
+                  </FieldError>
+                )}
+                {scope !== "selected" && targetsQuery.isError && (
+                  <FieldError>加载处理范围失败，请重试</FieldError>
+                )}
                 <div className="text-muted-foreground text-xs">
                   {scope !== "selected" && targetsQuery.isLoading ? (
                     <Skeleton className="mt-1 h-4 w-40" />
@@ -304,68 +355,39 @@ export function BatchEnrichDialog({
                       <span className="text-foreground font-mono font-medium">
                         {activeTargets.length}
                       </span>{" "}
-                      件商品（按 3 并发实时逐条处理，可随时中止）
+                      件商品
                     </>
                   )}
                 </div>
               </div>
 
               <div className="border-border divide-border divide-y rounded-lg border">
-                <div className="flex items-center justify-between gap-4 p-3.5">
-                  <div className="space-y-0.5">
-                    <div className="text-sm font-medium">启用 AI 辅助提取</div>
-                    <p className="text-muted-foreground text-xs">
-                      先跑内置规则，规则未命中的字段再调用 AI 读取标题与描述补全
-                    </p>
-                  </div>
-                  <Switch checked={useAi} onCheckedChange={setUseAi} />
-                </div>
-
-                <div className="flex items-center justify-between gap-4 p-3.5">
-                  <div className="space-y-0.5">
-                    <div className="text-sm font-medium">
-                      自动开启前台网站展示
-                    </div>
-                    <p className="text-muted-foreground text-xs">
-                      符合条件的在售商品将自动开启前台展示并分配唯一序列号
-                    </p>
-                  </div>
-                  <Switch
-                    checked={autoShowInShop}
-                    onCheckedChange={setAutoShowInShop}
+                <EnrichOption
+                  label="AI 辅助提取"
+                  help="先用内置规则提取属性，再由 AI 根据商品标题和描述补齐缺失项。"
+                  checked={useAi}
+                  onCheckedChange={setUseAi}
+                />
+                <EnrichOption
+                  label="自动开启前台展示"
+                  help="符合条件的在售商品会在前台展示，并自动分配序列号。"
+                  checked={autoShowInShop}
+                  onCheckedChange={setAutoShowInShop}
+                />
+                {autoShowInShop && (
+                  <EnrichOption
+                    label="防止杂项上架"
+                    help="处理后至少有 1 项游戏属性才会自动上架，已有属性也计入。"
+                    checked={requireAttributes}
+                    onCheckedChange={setRequireAttributes}
                   />
-                </div>
-
-                {autoShowInShop ? (
-                  <div className="flex items-center justify-between gap-4 p-3.5">
-                    <div className="space-y-0.5">
-                      <div className="text-sm font-medium">
-                        杂项防误上架保护
-                      </div>
-                      <p className="text-muted-foreground text-xs">
-                        仅当提取出至少 1
-                        项游戏属性时才上架前台，无属性杂项自动跳过
-                      </p>
-                    </div>
-                    <Switch
-                      checked={requireAttributes}
-                      onCheckedChange={setRequireAttributes}
-                    />
-                  </div>
-                ) : null}
-
-                <div className="flex items-center justify-between gap-4 p-3.5">
-                  <div className="space-y-0.5">
-                    <div className="text-sm font-medium">不覆盖已有属性</div>
-                    <p className="text-muted-foreground text-xs">
-                      仅补齐空白字段，保护你手动编辑过的属性值
-                    </p>
-                  </div>
-                  <Switch
-                    checked={preserveExisting}
-                    onCheckedChange={setPreserveExisting}
-                  />
-                </div>
+                )}
+                <EnrichOption
+                  label="不覆盖已有属性"
+                  help="仅补齐缺失的属性，保留已有值，包括手动填写的内容。"
+                  checked={preserveExisting}
+                  onCheckedChange={setPreserveExisting}
+                />
               </div>
             </>
           ) : (

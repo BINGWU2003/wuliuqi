@@ -1,4 +1,4 @@
-import type { ApiResponse } from "@wuliuqi/types";
+import type { ApiIssue, ApiResponse } from "@wuliuqi/types";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
@@ -13,11 +13,12 @@ export function fail(
   code: string,
   message: string,
   status: number,
+  issues?: ApiIssue[],
 ): NextResponse<ApiResponse<never>> {
   return NextResponse.json(
     {
       success: false,
-      error: { code, message },
+      error: { code, message, issues },
     },
     { status },
   );
@@ -31,14 +32,36 @@ export function parseId(rawId: string): number | null {
 
 export function handleError(error: unknown, fallbackMessage: string) {
   if (error instanceof ZodError) {
-    return fail("BAD_REQUEST", error.issues[0]?.message ?? "请求参数无效", 400);
+    const issues = error.issues.map(({ path, message }) => ({
+      path: path.map((p) => (typeof p === "number" ? p : String(p))),
+      message: /[\u4e00-\u9fff]/.test(message)
+        ? message
+        : "请检查此项的格式或长度",
+    }));
+    return fail(
+      "BAD_REQUEST",
+      issues[0]?.message ?? "请求参数无效",
+      400,
+      issues,
+    );
   }
 
   if (error instanceof Error) {
-    const known = error as Error & { code?: string; status?: number };
+    const known = error as Error & {
+      code?: string;
+      status?: number;
+      fieldPath?: ApiIssue["path"];
+    };
 
     if (known.code && known.status) {
-      return fail(known.code, known.message, known.status);
+      return fail(
+        known.code,
+        known.message,
+        known.status,
+        known.fieldPath
+          ? [{ path: known.fieldPath, message: known.message }]
+          : undefined,
+      );
     }
   }
 

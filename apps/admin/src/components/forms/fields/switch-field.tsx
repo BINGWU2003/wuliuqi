@@ -1,42 +1,40 @@
 "use client";
 
 import {
+  FormFieldLabel,
+  type HelpFieldProps,
+} from "@/components/forms/form-field-label";
+
+import {
   Field,
   FieldContent,
   FieldDescription,
   FieldError,
-  FieldLabel,
 } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
-import {
-  useFieldContext,
-  useFieldInvalid,
-  type BaseFieldProps,
-} from "@/lib/form-context";
+import { useFieldContext, useFieldFeedback } from "@/lib/form-context";
 
 export function SwitchField({
   label,
   description,
+  help,
   required,
   disabled,
-}: BaseFieldProps & { disabled?: boolean }) {
+}: HelpFieldProps & { disabled?: boolean }) {
   const field = useFieldContext<boolean>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
 
   return (
     <Field orientation="horizontal" data-invalid={isInvalid}>
       <FieldContent>
-        <FieldLabel htmlFor={field.name}>
-          {label}
-          {required && " *"}
-        </FieldLabel>
+        <FormFieldLabel
+          htmlFor={field.name}
+          label={label}
+          required={required}
+          help={help}
+        />
         {description && <FieldDescription>{description}</FieldDescription>}
-        {isInvalid && (
-          <FieldError
-            id={`${field.name}-error`}
-            errors={field.state.meta.errors}
-          />
-        )}
+        {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
       </FieldContent>
       <Switch
         id={field.name}
@@ -44,6 +42,8 @@ export function SwitchField({
         disabled={disabled}
         checked={field.state.value}
         onCheckedChange={field.handleChange}
+        aria-required={required || undefined}
+        onBlur={field.handleBlur}
         aria-invalid={isInvalid}
         aria-describedby={isInvalid ? `${field.name}-error` : undefined}
       />

@@ -6,17 +6,14 @@ import { downloadImageWithWatermark } from "@wuliuqi/utils/browser/image-downloa
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useManualValidation } from "@/components/forms/validation";
+import { RequiredMark } from "@/components/ui/field";
+import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import { ImageLightbox } from "@/components/image-lightbox";
 import PageContainer from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Empty,
   EmptyContent,
@@ -63,6 +60,9 @@ export function CarouselView({ name }: { name: string }) {
     }
   }, [carouselQuery.data]);
 
+  const validation = useManualValidation(
+    items.length ? {} : { items: "请至少添加一张轮播图" },
+  );
   const saveMutation = useMutation({
     mutationFn: () => {
       const normalized = items.map((item, index) => ({
@@ -76,7 +76,7 @@ export function CarouselView({ name }: { name: string }) {
       void queryClient.invalidateQueries({ queryKey: ["carousels", name] });
       toast.success("轮播图已保存");
     },
-    onError: (err) => toast.error(errorMessage(err, "保存失败")),
+    onError: (err) => validation.report(err),
   });
 
   async function handleFiles(files: FileList | null) {
@@ -95,6 +95,7 @@ export function CarouselView({ name }: { name: string }) {
       for (const result of results) {
         nextItems.push({ sortOrder: nextItems.length, url: result.url });
       }
+      validation.clear("items");
       setItems(nextItems);
       toast.success("图片已上传，请点击保存生效");
     } catch (uploadError) {
@@ -110,7 +111,7 @@ export function CarouselView({ name }: { name: string }) {
   return (
     <PageContainer
       pageTitle="首页轮播"
-      pageDescription={`配置标识：${name}，支持拖拽卡片或点击箭头调整展示顺序，最多 ${MAX_IMAGES} 张。`}
+      pageDescription={`配置标识：${name}，最多 ${MAX_IMAGES} 张。`}
       pageHeaderAction={
         <>
           <LoadingButton
@@ -126,8 +127,10 @@ export function CarouselView({ name }: { name: string }) {
           <LoadingButton
             loading={saveMutation.isPending}
             loadingLabel="保存轮播图中…"
-            disabled={isBusy || items.length === 0}
-            onClick={() => saveMutation.mutate()}
+            disabled={isBusy || carouselQuery.isLoading}
+            onClick={() => {
+              if (validation.validate()) saveMutation.mutate();
+            }}
           >
             保存轮播图
           </LoadingButton>
@@ -143,153 +146,167 @@ export function CarouselView({ name }: { name: string }) {
         onChange={(event) => void handleFiles(event.target.files)}
       />
 
-      <Card className="shadow-none">
-        <CardHeader>
-          <CardTitle className="text-base">
-            轮播图片列表（{items.length} / {MAX_IMAGES}）
-          </CardTitle>
-          <CardDescription>点击图片可放大预览并带水印下载。</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {carouselQuery.isLoading ? (
-            <CarouselGridSkeleton />
-          ) : items.length === 0 ? (
-            <Empty className="border">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Icons.media />
-                </EmptyMedia>
-                <EmptyTitle>暂无轮播图</EmptyTitle>
-                <EmptyDescription>
-                  上传商城首页轮播素材，支持拖拽卡片调整展示顺序。
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <LoadingButton
-                  size="sm"
-                  loading={uploading}
-                  loadingLabel="上传图片中…"
-                  disabled={isBusy}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Icons.photoPlus className="size-4" />
-                  添加图片
-                </LoadingButton>
-              </EmptyContent>
-            </Empty>
-          ) : (
-            <div
-              aria-busy={carouselQuery.isFetching || undefined}
-              className={cn(
-                "grid gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3",
-                carouselQuery.isFetching && "opacity-60 delay-150",
-              )}
-            >
-              {items.map((item, index) => (
+      <div ref={validation.root}>
+        {validation.alert}
+        <div
+          role="group"
+          aria-label="轮播图片"
+          tabIndex={-1}
+          {...validation.control("items", true)}
+          className="rounded-xl aria-invalid:ring-1 aria-invalid:ring-destructive focus-visible:outline-destructive"
+        >
+          <Card className="shadow-none">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-1 text-base">
+                轮播图片列表（{items.length} / {MAX_IMAGES}）<RequiredMark />
+                <HelpTooltip label="轮播图片操作">
+                  拖动卡片或点击箭头调整顺序。点击图片可放大预览，并下载带水印的图片。
+                </HelpTooltip>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {validation.hint("items")}
+              {carouselQuery.isLoading ? (
+                <CarouselGridSkeleton />
+              ) : items.length === 0 ? (
+                <Empty className="border">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Icons.media />
+                    </EmptyMedia>
+                    <EmptyTitle>暂无轮播图</EmptyTitle>
+                    <EmptyDescription>
+                      上传图片后，点击保存即可更新商城首页轮播图。
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <LoadingButton
+                      size="sm"
+                      loading={uploading}
+                      loadingLabel="上传图片中…"
+                      disabled={isBusy}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Icons.photoPlus className="size-4" />
+                      添加图片
+                    </LoadingButton>
+                  </EmptyContent>
+                </Empty>
+              ) : (
                 <div
-                  key={`${item.url}-${index}`}
-                  className="border-border bg-card overflow-hidden rounded-xl border transition-shadow hover:shadow-xs"
-                  draggable={!isBusy}
-                  onDragOver={(event) => {
-                    if (!isBusy) event.preventDefault();
-                  }}
-                  onDragStart={() => {
-                    if (!isBusy) dragIndexRef.current = index;
-                  }}
-                  onDrop={() => {
-                    if (isBusy) return;
-                    if (dragIndexRef.current !== null) {
-                      setItems(reorder(items, dragIndexRef.current, index));
-                    }
-                    dragIndexRef.current = null;
-                  }}
+                  aria-busy={carouselQuery.isFetching || undefined}
+                  className={cn(
+                    "grid gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3",
+                    carouselQuery.isFetching && "opacity-60 delay-150",
+                  )}
                 >
-                  <div className="bg-muted relative aspect-[16/9] overflow-hidden">
-                    <button
-                      aria-label={`预览第 ${index + 1} 张轮播图`}
-                      className="relative size-full"
-                      type="button"
-                      onClick={() => {
-                        setPreviewIndex(index);
-                        setPreviewOpen(true);
+                  {items.map((item, index) => (
+                    <div
+                      key={`${item.url}-${index}`}
+                      className="border-border bg-card overflow-hidden rounded-xl border transition-shadow hover:shadow-xs"
+                      draggable={!isBusy}
+                      onDragOver={(event) => {
+                        if (!isBusy) event.preventDefault();
+                      }}
+                      onDragStart={() => {
+                        if (!isBusy) dragIndexRef.current = index;
+                      }}
+                      onDrop={() => {
+                        if (isBusy) return;
+                        if (dragIndexRef.current !== null) {
+                          setItems(reorder(items, dragIndexRef.current, index));
+                        }
+                        dragIndexRef.current = null;
                       }}
                     >
-                      <Image
-                        fill
-                        alt={`轮播图 ${index + 1}`}
-                        className="object-cover"
-                        sizes="360px"
-                        src={item.url}
-                        unoptimized
-                      />
-                    </button>
-                  </div>
-                  <div className="space-y-2.5 p-3">
-                    <Input
-                      disabled={isBusy}
-                      placeholder="跳转链接（选填）"
-                      value={item.linkUrl ?? ""}
-                      onChange={(event) =>
-                        setItems(
-                          items.map((nextItem, itemIndex) =>
-                            itemIndex === index
-                              ? { ...nextItem, linkUrl: event.target.value }
-                              : nextItem,
-                          ),
-                        )
-                      }
-                    />
-                    <div className="flex items-center justify-between">
-                      <div className="flex gap-1">
-                        <Button
-                          aria-label="上移"
-                          disabled={isBusy || index === 0}
-                          size="icon-sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setItems(reorder(items, index, index - 1))
-                          }
+                      <div className="bg-muted relative aspect-[16/9] overflow-hidden">
+                        <button
+                          aria-label={`预览第 ${index + 1} 张轮播图`}
+                          className="relative size-full"
+                          type="button"
+                          onClick={() => {
+                            setPreviewIndex(index);
+                            setPreviewOpen(true);
+                          }}
                         >
-                          <Icons.arrowUp className="size-4" />
-                        </Button>
-                        <Button
-                          aria-label="下移"
-                          disabled={isBusy || index === items.length - 1}
-                          size="icon-sm"
-                          variant="ghost"
-                          onClick={() =>
-                            setItems(reorder(items, index, index + 1))
-                          }
-                        >
-                          <Icons.arrowDown className="size-4" />
-                        </Button>
+                          <Image
+                            fill
+                            alt={`轮播图 ${index + 1}`}
+                            className="object-cover"
+                            sizes="360px"
+                            src={item.url}
+                            unoptimized
+                          />
+                        </button>
                       </div>
-                      <Button
-                        aria-label="删除轮播图"
-                        disabled={isBusy}
-                        size="icon-sm"
-                        variant="ghost"
-                        onClick={() =>
-                          setItems(
-                            items
-                              .filter((_, itemIndex) => itemIndex !== index)
-                              .map((nextItem, itemIndex) => ({
-                                ...nextItem,
-                                sortOrder: itemIndex,
-                              })),
-                          )
-                        }
-                      >
-                        <Icons.trash className="text-destructive size-4" />
-                      </Button>
+                      <div className="space-y-2.5 p-3">
+                        <Input
+                          disabled={isBusy}
+                          placeholder="跳转链接（选填）"
+                          value={item.linkUrl ?? ""}
+                          onChange={(event) =>
+                            setItems(
+                              items.map((nextItem, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...nextItem, linkUrl: event.target.value }
+                                  : nextItem,
+                              ),
+                            )
+                          }
+                        />
+                        <div className="flex items-center justify-between">
+                          <div className="flex gap-1">
+                            <Button
+                              aria-label="上移"
+                              disabled={isBusy || index === 0}
+                              size="icon-sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setItems(reorder(items, index, index - 1))
+                              }
+                            >
+                              <Icons.arrowUp className="size-4" />
+                            </Button>
+                            <Button
+                              aria-label="下移"
+                              disabled={isBusy || index === items.length - 1}
+                              size="icon-sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setItems(reorder(items, index, index + 1))
+                              }
+                            >
+                              <Icons.arrowDown className="size-4" />
+                            </Button>
+                          </div>
+                          <Button
+                            aria-label="删除轮播图"
+                            disabled={isBusy}
+                            size="icon-sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setItems(
+                                items
+                                  .filter((_, itemIndex) => itemIndex !== index)
+                                  .map((nextItem, itemIndex) => ({
+                                    ...nextItem,
+                                    sortOrder: itemIndex,
+                                  })),
+                              )
+                            }
+                          >
+                            <Icons.trash className="text-destructive size-4" />
+                          </Button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
 
       <ImageLightbox
         downloadImage={(image) =>

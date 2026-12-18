@@ -22,7 +22,7 @@ import { format } from "date-fns";
 import Image from "next/image";
 import Link from "next/link";
 import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { toast } from "sonner";
 import { CellTooltip } from "@/components/cell-tooltip";
@@ -69,6 +69,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { SingleFieldForm } from "@/components/forms/single-field-form";
 import { Input } from "@/components/ui/input";
 import { LoadingButton } from "@/components/ui/loading-button";
 import {
@@ -264,9 +265,7 @@ export function AccountsView() {
     mode: "edit" | "view";
   }>({ open: false, mode: "edit" });
   const [priceTarget, setPriceTarget] = useState<AdminAccount | null>(null);
-  const [priceInput, setPriceInput] = useState("");
   const [sellTarget, setSellTarget] = useState<AdminAccount | null>(null);
-  const [sellInput, setSellInput] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AdminAccount | null>(null);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [batchEnrichState, setBatchEnrichState] = useState<{
@@ -403,7 +402,6 @@ export function AccountsView() {
       setPriceTarget(null);
       refreshAll();
     },
-    onError: (err) => toast.error(errorMessage(err, "改价失败")),
   });
 
   const sellMutation = useMutation({
@@ -418,7 +416,6 @@ export function AccountsView() {
       setSellTarget(null);
       refreshAll();
     },
-    onError: (err) => toast.error(errorMessage(err, "确认售出失败")),
   });
 
   const verifyMutation = useMutation({
@@ -493,6 +490,135 @@ export function AccountsView() {
     [shopsQuery.data?.shops],
   );
 
+  const renderActions = useCallback(
+    (item: AdminAccount) => {
+      const isSold = item.status === ACCOUNT_STATUS.sold;
+      const isDeleted = item.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
+      const isListed = item.remoteStatus === XIANYU_REMOTE_STATUS.listed;
+      return (
+        <div className="flex items-center justify-end gap-1 sm:gap-3">
+          <button
+            type="button"
+            className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 max-sm:min-h-11 max-sm:px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+            onClick={() =>
+              setDialogState({
+                open: true,
+                accountId: item.id,
+                mode: "edit",
+              })
+            }
+          >
+            <Icons.edit className="size-3.5" />
+            编辑
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label="更多操作"
+              className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 max-sm:min-h-11 max-sm:px-2 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+            >
+              <Icons.moreHorizontal className="size-3.5" />
+              更多
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {!isSold && !isDeleted ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    statusMutation.mutate({
+                      item,
+                      status: isListed
+                        ? ACCOUNT_STATUS.unlisted
+                        : ACCOUNT_STATUS.listed,
+                    })
+                  }
+                >
+                  {isListed ? (
+                    <>
+                      <Icons.eyeOff className="mr-2 size-4" />
+                      下架闲鱼商品
+                    </>
+                  ) : (
+                    <>
+                      <Icons.eye className="mr-2 size-4" />
+                      上架到闲鱼
+                    </>
+                  )}
+                </DropdownMenuItem>
+              ) : null}
+
+              <DropdownMenuItem onClick={() => verifyMutation.mutate(item.id)}>
+                <Icons.refresh className="mr-2 size-4" />
+                立即核对闲鱼状态
+              </DropdownMenuItem>
+
+              {!isDeleted ? (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setSellTarget(item);
+                  }}
+                >
+                  <Icons.currencyYen className="mr-2 size-4" />
+                  {isSold ? "补录/修改成交价" : "确认售出并下架"}
+                </DropdownMenuItem>
+              ) : null}
+
+              <DropdownMenuItem onClick={() => templateMutation.mutate(item)}>
+                <Icons.store className="mr-2 size-4" />
+                设为「{item.shopName}」发布模板
+              </DropdownMenuItem>
+
+              {item.xianyuUrl ? (
+                <DropdownMenuItem
+                  onClick={() =>
+                    window.open(item.xianyuUrl, "_blank", "noopener")
+                  }
+                >
+                  <Icons.externalLink className="mr-2 size-4" />
+                  查看闲鱼原页面
+                </DropdownMenuItem>
+              ) : null}
+
+              <DropdownMenuSeparator />
+
+              <DropdownMenuItem
+                render={
+                  <Link
+                    href={`/dashboard/xianyu/operations?accountId=${item.id}`}
+                  />
+                }
+              >
+                <Icons.history className="mr-2 size-4" />
+                同步与变更历史
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() =>
+                  toggleIgnoreMutation.mutate({
+                    id: item.id,
+                    ignored: !item.ignored,
+                  })
+                }
+              >
+                <Icons.ban className="mr-2 size-4" />
+                {item.ignored ? "取消忽略" : "忽略此商品（隐藏）"}
+              </DropdownMenuItem>
+
+              {item.canDeleteRemote || isDeleted ? (
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => setDeleteTarget(item)}
+                >
+                  <Icons.trash className="mr-2 size-4" />
+                  {isDeleted ? "清理本地记录" : "删除闲鱼草稿"}
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      );
+    },
+    [statusMutation, toggleIgnoreMutation, verifyMutation, templateMutation],
+  );
+
   const columns = useMemo<ColumnDef<DataTableFeatures, AdminAccount>[]>(
     () => [
       {
@@ -522,13 +648,18 @@ export function AccountsView() {
         ),
         cell: ({ row }) => (
           <div className="flex items-center justify-center">
-            <Checkbox
-              aria-label={`选择 ${row.original.title}`}
-              checked={row.getIsSelected()}
-              onCheckedChange={(checked) =>
-                row.toggleSelected(Boolean(checked))
-              }
-            />
+            <Subscribe
+              source={row.table.atoms.rowSelection}
+              selector={(selection) => selection[row.id] === true}
+            >
+              {(selected) => (
+                <Checkbox
+                  aria-label={`选择 ${row.original.title}`}
+                  checked={selected}
+                  onCheckedChange={(checked) => row.toggleSelected(checked)}
+                />
+              )}
+            </Subscribe>
           </div>
         ),
       },
@@ -689,7 +820,6 @@ export function AccountsView() {
                     aria-label="快捷改价"
                     onClick={() => {
                       setPriceTarget(item);
-                      setPriceInput(String(item.price));
                     }}
                   >
                     <Icons.edit className="size-3.5" />
@@ -721,7 +851,6 @@ export function AccountsView() {
                 className="text-destructive text-xs font-medium underline underline-offset-2"
                 onClick={() => {
                   setSellTarget(item);
-                  setSellInput(String(item.price));
                 }}
               >
                 待补成交价
@@ -820,146 +949,10 @@ export function AccountsView() {
         size: 132,
         enableSorting: false,
         enableHiding: false,
-        cell: ({ row }) => {
-          const item = row.original;
-          const isSold = item.status === ACCOUNT_STATUS.sold;
-          const isDeleted = item.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
-          const isListed = item.remoteStatus === XIANYU_REMOTE_STATUS.listed;
-          return (
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
-                onClick={() =>
-                  setDialogState({
-                    open: true,
-                    accountId: item.id,
-                    mode: "edit",
-                  })
-                }
-              >
-                <Icons.edit className="size-3.5" />
-                编辑
-              </button>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  aria-label="更多操作"
-                  className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
-                >
-                  <Icons.moreHorizontal className="size-3.5" />
-                  更多
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {!isSold && !isDeleted ? (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        statusMutation.mutate({
-                          item,
-                          status: isListed
-                            ? ACCOUNT_STATUS.unlisted
-                            : ACCOUNT_STATUS.listed,
-                        })
-                      }
-                    >
-                      {isListed ? (
-                        <>
-                          <Icons.eyeOff className="mr-2 size-4" />
-                          下架闲鱼商品
-                        </>
-                      ) : (
-                        <>
-                          <Icons.eye className="mr-2 size-4" />
-                          上架到闲鱼
-                        </>
-                      )}
-                    </DropdownMenuItem>
-                  ) : null}
-
-                  <DropdownMenuItem
-                    onClick={() => verifyMutation.mutate(item.id)}
-                  >
-                    <Icons.refresh className="mr-2 size-4" />
-                    立即核对闲鱼状态
-                  </DropdownMenuItem>
-
-                  {!isDeleted ? (
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setSellTarget(item);
-                        setSellInput(String(item.soldPrice ?? item.price));
-                      }}
-                    >
-                      <Icons.currencyYen className="mr-2 size-4" />
-                      {isSold ? "补录/修改成交价" : "确认售出并下架"}
-                    </DropdownMenuItem>
-                  ) : null}
-
-                  <DropdownMenuItem
-                    onClick={() => templateMutation.mutate(item)}
-                  >
-                    <Icons.store className="mr-2 size-4" />
-                    设为「{item.shopName}」发布模板
-                  </DropdownMenuItem>
-
-                  {item.xianyuUrl ? (
-                    <DropdownMenuItem
-                      onClick={() =>
-                        window.open(item.xianyuUrl, "_blank", "noopener")
-                      }
-                    >
-                      <Icons.externalLink className="mr-2 size-4" />
-                      查看闲鱼原页面
-                    </DropdownMenuItem>
-                  ) : null}
-
-                  <DropdownMenuSeparator />
-
-                  <DropdownMenuItem
-                    render={
-                      <Link
-                        href={`/dashboard/xianyu/operations?accountId=${item.id}`}
-                      />
-                    }
-                  >
-                    <Icons.history className="mr-2 size-4" />
-                    同步与变更历史
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem
-                    onClick={() =>
-                      toggleIgnoreMutation.mutate({
-                        id: item.id,
-                        ignored: !item.ignored,
-                      })
-                    }
-                  >
-                    <Icons.ban className="mr-2 size-4" />
-                    {item.ignored ? "取消忽略" : "忽略此商品（隐藏）"}
-                  </DropdownMenuItem>
-
-                  {item.canDeleteRemote || isDeleted ? (
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      <Icons.trash className="mr-2 size-4" />
-                      {isDeleted ? "清理本地记录" : "删除闲鱼草稿"}
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
+        cell: ({ row }) => renderActions(row.original),
       },
     ],
-    [
-      statusMutation,
-      toggleIgnoreMutation,
-      toggleShopMutation,
-      verifyMutation,
-      templateMutation,
-    ],
+    [renderActions, toggleShopMutation],
   );
 
   const { table } = useDataTable({
@@ -1875,20 +1868,7 @@ export function AccountsView() {
                         <StatusBadge tone="neutral">前台隐藏</StatusBadge>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
-                      onClick={() =>
-                        setDialogState({
-                          open: true,
-                          accountId: item.id,
-                          mode: "edit",
-                        })
-                      }
-                    >
-                      <Icons.edit className="size-3.5" />
-                      编辑
-                    </button>
+                    {renderActions(item)}
                   </div>
                 </CardContent>
               </Card>
@@ -1948,16 +1928,21 @@ export function AccountsView() {
               {priceTarget?.title}（仅提交改价接口，不影响闲鱼图文内容）
             </DialogDescription>
           </DialogHeader>
-          <div className="py-2">
-            <Input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={priceInput}
-              placeholder="请输入新售价（元）"
-              onChange={(e) => setPriceInput(e.target.value)}
+          {priceTarget && (
+            <SingleFieldForm
+              key={priceTarget.id}
+              id="quick-price"
+              name="price"
+              initialValue={String(priceTarget.price)}
+              label="新售价（元）"
+              onSave={(value) =>
+                quickPriceMutation.mutateAsync({
+                  item: priceTarget,
+                  price: Number(value),
+                })
+              }
             />
-          </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPriceTarget(null)}>
               取消
@@ -1965,15 +1950,8 @@ export function AccountsView() {
             <LoadingButton
               loading={quickPriceMutation.isPending}
               loadingLabel="提交中…"
-              onClick={() => {
-                if (!priceTarget) return;
-                const price = Number(priceInput);
-                if (!Number.isFinite(price) || price <= 0) {
-                  toast.error("请输入大于 0 的有效价格");
-                  return;
-                }
-                quickPriceMutation.mutate({ item: priceTarget, price });
-              }}
+              type="submit"
+              form="quick-price"
             >
               确认改价
             </LoadingButton>
@@ -2004,14 +1982,21 @@ export function AccountsView() {
               挂牌价：{sellTarget ? formatPrice(sellTarget.price) : "—"} ·
               成本价：{sellTarget ? formatPrice(sellTarget.costPrice) : "—"}
             </div>
-            <Input
-              type="number"
-              step="0.01"
-              min="0"
-              value={sellInput}
-              placeholder="输入实际成交价（元）"
-              onChange={(e) => setSellInput(e.target.value)}
-            />
+            {sellTarget && (
+              <SingleFieldForm
+                key={sellTarget.id}
+                id="sell-price"
+                name="soldPrice"
+                initialValue={String(sellTarget.soldPrice ?? sellTarget.price)}
+                label="实际成交价（元）"
+                onSave={(value) =>
+                  sellMutation.mutateAsync({
+                    id: sellTarget.id,
+                    soldPrice: Number(value),
+                  })
+                }
+              />
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSellTarget(null)}>
@@ -2020,15 +2005,8 @@ export function AccountsView() {
             <LoadingButton
               loading={sellMutation.isPending}
               loadingLabel="提交中…"
-              onClick={() => {
-                if (!sellTarget) return;
-                const soldPrice = Number(sellInput);
-                if (!Number.isFinite(soldPrice) || soldPrice < 0) {
-                  toast.error("请输入有效的实际成交价");
-                  return;
-                }
-                sellMutation.mutate({ id: sellTarget.id, soldPrice });
-              }}
+              type="submit"
+              form="sell-price"
             >
               确认提交
             </LoadingButton>

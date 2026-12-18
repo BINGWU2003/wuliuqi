@@ -1,11 +1,10 @@
 "use client";
 
 import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
+  FormFieldLabel,
+  type HelpFieldProps,
+} from "@/components/forms/form-field-label";
+import { Field, FieldDescription, FieldError } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -14,33 +13,32 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  useFieldContext,
-  useFieldInvalid,
-  type BaseFieldProps,
-} from "@/lib/form-context";
+import { useFieldContext, useFieldFeedback } from "@/lib/form-context";
 
 export function SelectField({
   label,
   description,
+  help,
   required,
   disabled,
   placeholder = "请选择",
   options,
-}: BaseFieldProps & {
+}: HelpFieldProps & {
   disabled?: boolean;
   placeholder?: string;
   options: { value: string; label: string; disabled?: boolean }[];
 }) {
   const field = useFieldContext<string>();
-  const isInvalid = useFieldInvalid();
+  const { isInvalid, errors } = useFieldFeedback();
 
   return (
     <Field data-invalid={isInvalid}>
-      <FieldLabel htmlFor={field.name}>
-        {label}
-        {required && " *"}
-      </FieldLabel>
+      <FormFieldLabel
+        htmlFor={field.name}
+        label={label}
+        required={required}
+        help={help}
+      />
       {/* `items` lets the trigger show the label for a preset value before the popup has
           ever opened (Base UI only learns labels from mounted items otherwise) */}
       <Select
@@ -53,6 +51,8 @@ export function SelectField({
         <SelectTrigger
           id={field.name}
           className="w-full"
+          aria-required={required || undefined}
+          onBlur={field.handleBlur}
           aria-invalid={isInvalid}
           aria-describedby={isInvalid ? `${field.name}-error` : undefined}
         >
@@ -73,12 +73,7 @@ export function SelectField({
         </SelectContent>
       </Select>
       {description && <FieldDescription>{description}</FieldDescription>}
-      {isInvalid && (
-        <FieldError
-          id={`${field.name}-error`}
-          errors={field.state.meta.errors}
-        />
-      )}
+      {isInvalid && <FieldError id={`${field.name}-error`} errors={errors} />}
     </Field>
   );
 }
