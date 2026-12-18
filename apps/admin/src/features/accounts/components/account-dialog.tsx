@@ -296,7 +296,7 @@ export function AccountDialog({
         showCloseButton={!isBusy}
         className='flex h-[92dvh] max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl'
       >
-        <DialogHeader className='border-b px-6 py-4'>
+        <DialogHeader className='shrink-0 border-b px-6 py-4 pr-12'>
           <div className='flex items-center gap-2'>
             <DialogTitle>{dialogTitle}</DialogTitle>
             {isReadOnly ? <Badge variant='secondary'>只读</Badge> : null}
@@ -611,7 +611,7 @@ export function AccountDialog({
           )}
         </form>
 
-        <DialogFooter className='border-t px-6 py-3.5'>
+        <DialogFooter className='mx-0 mb-0 shrink-0 border-t px-6 py-4'>
           <Button variant='outline' type='button' disabled={isBusy} onClick={onClose}>
             {isReadOnly ? '关闭' : '取消'}
           </Button>

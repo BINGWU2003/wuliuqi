@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -49,9 +50,15 @@ export function SignInView() {
           className='pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(255,255,255,0.12),transparent_45%),radial-gradient(circle_at_bottom_right,rgba(255,255,255,0.08),transparent_45%)]'
         />
         <div className='relative z-10 flex items-center gap-3'>
-          <div className='flex size-9 items-center justify-center rounded-lg bg-white text-sm font-bold text-zinc-950'>
-            五
-          </div>
+          <Image
+            src='/icon.svg'
+            alt='五六七管理端'
+            width={36}
+            height={36}
+            priority
+            unoptimized
+            className='size-9 shrink-0 rounded-lg ring-1 ring-white/15'
+          />
           <div>
             <div className='text-base font-semibold tracking-tight'>五六七管理端</div>
             <div className='text-xs text-zinc-400'>运营控制台</div>
@@ -83,9 +90,15 @@ export function SignInView() {
 
         <div className='w-full max-w-sm space-y-6'>
           <div className='flex items-center gap-2.5 lg:hidden'>
-            <div className='bg-primary text-primary-foreground flex size-9 items-center justify-center rounded-lg text-sm font-bold'>
-              五
-            </div>
+            <Image
+              src='/icon.svg'
+              alt='五六七管理端'
+              width={36}
+              height={36}
+              priority
+              unoptimized
+              className='size-9 shrink-0 rounded-lg'
+            />
             <div>
               <div className='text-base font-semibold'>五六七管理端</div>
               <div className='text-muted-foreground text-xs'>运营控制台</div>
