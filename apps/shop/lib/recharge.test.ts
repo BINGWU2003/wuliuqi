@@ -67,7 +67,9 @@ describe("CODM 充值方案计算", () => {
     expect(formatPackageUses(result.plans[0]?.uses ?? [], "normal")).toBe(
       "5000 CP × 1，80 CP × 1",
     );
-    expect(buildRechargePlanText(result.plans[0]!)).toContain("预计金额：317 元");
+    expect(buildRechargePlanText(result.plans[0]!)).toContain(
+      "预计金额：317 元",
+    );
   });
 
   it("支持多个目标和数量合计后计算", () => {

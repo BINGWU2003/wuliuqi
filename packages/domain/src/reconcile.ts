@@ -32,7 +32,7 @@ function normalize(s: number) {
 function stop(message: string): never {
   throw new DomainError("SYNC", message, 409);
 }
-export function mergeFields(
+function mergeFields(
   base: Fields | null,
   local: Fields,
   remote: Fields,

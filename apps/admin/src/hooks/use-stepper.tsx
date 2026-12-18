@@ -1,6 +1,6 @@
-import type { AnyFormApi } from '@tanstack/react-form';
-import { useCallback, useState } from 'react';
-import type { ZodType } from 'zod';
+import type { AnyFormApi } from "@tanstack/react-form";
+import { useCallback, useState } from "react";
+import type { ZodType } from "zod";
 
 /**
  * Options for handling cancel/back actions
@@ -29,16 +29,20 @@ type StepState = {
  * Exported for the smoke suite; consumed by the step gate below.
  */
 export function applyStepIssues(
-  form: Pick<AnyFormApi, 'setFieldMeta'> & { setErrorMap?(map: unknown): void },
-  issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>
+  form: Pick<AnyFormApi, "setFieldMeta"> & { setErrorMap?(map: unknown): void },
+  issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
 ) {
   const byField = new Map<string, string[]>();
   const pathless: string[] = [];
   for (const issue of issues) {
     const path = issue.path.reduce<string>(
       (acc, seg) =>
-        typeof seg === 'number' ? `${acc}[${seg}]` : acc ? `${acc}.${String(seg)}` : String(seg),
-      ''
+        typeof seg === "number"
+          ? `${acc}[${seg}]`
+          : acc
+            ? `${acc}.${String(seg)}`
+            : String(seg),
+      "",
     );
     if (!path) {
       pathless.push(issue.message);
@@ -52,7 +56,10 @@ export function applyStepIssues(
     form.setFieldMeta(path as never, (meta) => ({
       ...meta,
       isTouched: true,
-      errorMap: { ...meta?.errorMap, onSubmit: messages.map((message) => ({ message })) }
+      errorMap: {
+        ...meta?.errorMap,
+        onSubmit: messages.map((message) => ({ message })),
+      },
     }));
   }
   // Pathless (cross-field) issues have no field to render at — surface them
@@ -60,7 +67,7 @@ export function applyStepIssues(
   // before a submit attempt, since programmatic errors are always
   // intentional).
   if (pathless.length && form.setErrorMap) {
-    form.setErrorMap({ onServer: pathless.join(' ') });
+    form.setErrorMap({ onServer: pathless.join(" ") });
   }
 }
 
@@ -82,7 +89,10 @@ type UseFormStepperOptions = {
  * @param schemas - Array of Zod schemas, one per step
  * @param options - Optional fullSchema for final-submit re-validation
  */
-export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptions) {
+export function useFormStepper(
+  schemas: ZodType[],
+  options?: UseFormStepperOptions,
+) {
   const stepCount = schemas.length;
   const [currentStep, setCurrentStep] = useState(1); // Start from 1
 
@@ -98,7 +108,7 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
     (step: number) => {
       setCurrentStep(Math.min(Math.max(step, 1), stepCount));
     },
-    [stepCount]
+    [stepCount],
   );
 
   const step: StepState = {
@@ -107,7 +117,7 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
     goToNextStep,
     goToPrevStep,
     goToStep,
-    isCompleted: currentStep === stepCount
+    isCompleted: currentStep === stepCount,
   };
 
   const currentValidator = schemas[currentStep - 1]; // Convert to 0-based for array access
@@ -123,9 +133,12 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
    * errors when they mount.
    */
   const triggerFormGroup = async (form: AnyFormApi) => {
-    const fieldErrors = await form.validateAllFields('submit');
+    const fieldErrors = await form.validateAllFields("submit");
     for (const name of Object.keys(form.state.fieldMeta)) {
-      form.setFieldMeta(name as never, (meta) => ({ ...meta, isTouched: true }));
+      form.setFieldMeta(name as never, (meta) => ({
+        ...meta,
+        isTouched: true,
+      }));
     }
     if (!currentValidator) {
       return { success: false as const };
@@ -134,7 +147,8 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
     if (!result.success) {
       applyStepIssues(form, result.error.issues);
     }
-    const hasFieldErrors = fieldErrors.flat(Infinity).filter(Boolean).length > 0;
+    const hasFieldErrors =
+      fieldErrors.flat(Infinity).filter(Boolean).length > 0;
     if (!result.success || hasFieldErrors) {
       return { ...result, success: false as const };
     }
@@ -158,7 +172,9 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
     if (options?.fullSchema) {
       const full = options.fullSchema.safeParse(form.state.values);
       if (!full.success) {
-        const failing = schemas.findIndex((s) => !s.safeParse(form.state.values).success);
+        const failing = schemas.findIndex(
+          (s) => !s.safeParse(form.state.values).success,
+        );
         if (failing >= 0) {
           goToStep(failing + 1);
           // After React commits the step switch (onDynamic now wired to the
@@ -198,6 +214,6 @@ export function useFormStepper(schemas: ZodType[], options?: UseFormStepperOptio
     currentValidator, // Zod schema for current step
     triggerFormGroup, // Validate current step fields (async-aware)
     handleNextStepOrSubmit, // Handle next/submit action
-    handleCancelOrBack // Handle back/cancel action
+    handleCancelOrBack, // Handle back/cancel action
   };
 }

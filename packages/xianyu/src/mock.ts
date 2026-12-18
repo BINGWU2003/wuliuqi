@@ -51,8 +51,8 @@ export function mockTransport(): typeof fetch {
   });
   // All requests stay inside the mock. Unsupported endpoints never fall back to fetch.
   return async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    const body = JSON.parse(String(init?.body));
+    const path = new URL(url instanceof Request ? url.url : url).pathname;
+    const body = JSON.parse(await new Response(init?.body).text());
     if (path.endsWith("/user/authorize/list")) return ok({ list: shops });
     if (path.endsWith("/product/list")) {
       const filtered = [...products.values()].filter(

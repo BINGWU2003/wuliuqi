@@ -8,7 +8,6 @@
   },
   "scripts": {
     "preflight:readonly": "vitest run --config vitest.readonly.ts",
-    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -17,10 +16,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@wuliuqi/eslint-config": "workspace:*",
-    "@wuliuqi/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

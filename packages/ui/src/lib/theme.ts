@@ -7,7 +7,10 @@ function isTheme(value: string | null | undefined): value is Theme {
 }
 
 export function getSystemTheme(): Theme {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
     return "light";
   }
 

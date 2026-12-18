@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import { useThemeConfig } from '@/components/themes/active-theme';
-import { Label } from '@/components/ui/label';
+import { useThemeConfig } from "@/components/themes/active-theme";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -9,39 +9,42 @@ import {
   SelectItem,
   SelectLabel,
   SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
-import { Icons } from '../icons';
-import { Kbd } from '@/components/ui/kbd';
-import { THEMES } from './theme.config';
+  SelectValue,
+} from "@/components/ui/select";
+import { Icons } from "../icons";
+import { Kbd } from "@/components/ui/kbd";
+import { THEMES } from "./theme.config";
 
 export function ThemeSelector() {
   const { activeTheme, setActiveTheme } = useThemeConfig();
 
   return (
-    <div className='flex items-center gap-2'>
-      <Label htmlFor='theme-selector' className='sr-only'>
+    <div className="flex items-center gap-2">
+      <Label htmlFor="theme-selector" className="sr-only">
         主题风格
       </Label>
       <Select
-        items={THEMES.map((theme) => ({ value: theme.value, label: theme.name }))}
+        items={THEMES.map((theme) => ({
+          value: theme.value,
+          label: theme.name,
+        }))}
         value={activeTheme}
         onValueChange={(value) => {
           if (value !== null) setActiveTheme(value);
         }}
       >
         <SelectTrigger
-          id='theme-selector'
-          className='justify-start *:data-[slot=select-value]:w-24'
+          id="theme-selector"
+          className="justify-start *:data-[slot=select-value]:w-24"
         >
-          <span className='text-muted-foreground hidden sm:block'>
+          <span className="text-muted-foreground hidden sm:block">
             <Icons.palette />
           </span>
-          <span className='text-muted-foreground block sm:hidden'>主题</span>
-          <SelectValue placeholder='选择主题' />
+          <span className="text-muted-foreground block sm:hidden">主题</span>
+          <SelectValue placeholder="选择主题" />
           <Kbd>T T</Kbd>
         </SelectTrigger>
-        <SelectContent align='end' alignItemWithTrigger={false}>
+        <SelectContent align="end" alignItemWithTrigger={false}>
           {THEMES.length > 0 && (
             <SelectGroup>
               <SelectLabel>配色主题</SelectLabel>

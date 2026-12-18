@@ -38,7 +38,7 @@ import {
 
 ```powershell
 pnpm --filter @wuliuqi/domain check-types
-pnpm --filter @wuliuqi/domain lint
+pnpm lint
 pnpm --filter @wuliuqi/domain test
 ```
 

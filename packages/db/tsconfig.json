@@ -1,11 +1,9 @@
 {
-  "extends": "@wuliuqi/typescript-config/base.json",
+  "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
     "outDir": "dist",
-    "strictNullChecks": true,
-    "types": ["node"]
+    "types": ["node"],
+    "rootDir": "src"
   },
   "include": ["src"],
   "exclude": ["node_modules", "dist"]

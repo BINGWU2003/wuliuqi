@@ -50,7 +50,7 @@ COS_PUBLIC_BASE_URL="https://cdn.example.com"
 
 ```powershell
 pnpm --filter @wuliuqi/storage check-types
-pnpm --filter @wuliuqi/storage lint
+pnpm lint
 ```
 
 ## 注意事项

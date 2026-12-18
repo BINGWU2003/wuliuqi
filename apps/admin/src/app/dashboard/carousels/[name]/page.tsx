@@ -1,12 +1,12 @@
-import type { Metadata } from 'next';
-import { CarouselView } from '@/features/settings/components/carousel-view';
+import type { Metadata } from "next";
+import { CarouselView } from "@/features/settings/components/carousel-view";
 
 export const metadata: Metadata = {
-  title: '首页轮播'
+  title: "首页轮播",
 };
 
 export default async function CarouselPage({
-  params
+  params,
 }: {
   params: Promise<{ name: string }>;
 }) {

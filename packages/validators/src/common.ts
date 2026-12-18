@@ -1,13 +1,7 @@
 import { z } from "zod";
-import {
-  ACCOUNT_STATUS,
-  EMAIL_BIND_STATUS,
-  GAME_KEYS,
-} from "@wuliuqi/types";
+import { ACCOUNT_STATUS, EMAIL_BIND_STATUS, GAME_KEYS } from "@wuliuqi/types";
 
-export const gameKeyQueryField = z
-  .enum(GAME_KEYS)
-  .optional();
+export const gameKeyQueryField = z.enum(GAME_KEYS).optional();
 
 export const gameKeyBodyField = z.enum(GAME_KEYS).optional();
 

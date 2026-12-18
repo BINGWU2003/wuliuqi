@@ -40,7 +40,7 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       let writes = 0,
         missing = false;
       const sdk = createXianyuClient("test", "test", async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         const ok = (data: unknown) => Response.json({ code: 0, data });
         if (path.endsWith("/authorize/list")) return ok({ list: [shop] });
         if (path.endsWith("/product/list"))
@@ -48,7 +48,7 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
         if (path.endsWith("/detail")) return ok(d);
         writes++;
         if (path.endsWith("/edit")) {
-          const body = JSON.parse(String(init?.body));
+          const body = JSON.parse(await new Response(init?.body).text());
           if (body.publish_shop) Object.assign(row, body.publish_shop[0]);
           d.price = body.price;
         } else if (path.endsWith("/downShelf")) d.product_status = 31;

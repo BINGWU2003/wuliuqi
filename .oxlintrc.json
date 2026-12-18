@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "react"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "react/set-state-in-effect": "off"
+  },
+  "ignorePatterns": [
+    "**/.next/**",
+    "**/.source/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/next-env.d.ts",
+    "**/.turbo/**"
+  ],
+  "overrides": [
+    {
+      "files": ["apps/**/*.{ts,tsx,js,mjs}"],
+      "plugins": ["nextjs"],
+      "rules": {
+        "nextjs/no-img-element": "error",
+        "nextjs/no-html-link-for-pages": "error",
+        "nextjs/no-sync-scripts": "error"
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@ export interface ButtonProps
 }
 
 function Button({
-  appName,
+  appName: _appName,
   asChild = false,
   className,
   size,
@@ -48,7 +48,6 @@ function Button({
   ...props
 }: ButtonProps) {
   const Comp = asChild ? Slot : "button";
-  void appName;
 
   return (
     <Comp

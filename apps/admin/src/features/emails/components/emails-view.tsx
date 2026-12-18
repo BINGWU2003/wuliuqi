@@ -1,64 +1,69 @@
-'use client';
+"use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ColumnDef } from '@tanstack/react-table';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
   EMAIL_BIND_STATUS_LABELS,
   type AdminEmail,
-  type EmailBindStatus
-} from '@wuliuqi/types';
-import Link from 'next/link';
-import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
-import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
-import { CellTooltip } from '@/components/cell-tooltip';
-import { DataTable } from '@/components/data-table/data-table';
-import { DataTableSkeleton } from '@/components/data-table/data-table-skeleton';
-import { DataTableViewOptions } from '@/components/data-table/data-table-view-options';
-import { Icons } from '@/components/icons';
-import PageContainer from '@/components/layout/page-container';
-import { AlertModal } from '@/components/modal/alert-modal';
-import { EmailStatusBadge } from '@/components/status-badge';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+  type EmailBindStatus,
+} from "@wuliuqi/types";
+import Link from "next/link";
+import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { CellTooltip } from "@/components/cell-tooltip";
+import { DataTable } from "@/components/data-table/data-table";
+import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
+import { DataTableViewOptions } from "@/components/data-table/data-table-view-options";
+import { Icons } from "@/components/icons";
+import PageContainer from "@/components/layout/page-container";
+import { AlertModal } from "@/components/modal/alert-modal";
+import { EmailStatusBadge } from "@/components/status-badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useDataTable } from '@/hooks/use-data-table';
-import { deleteEmail, fetchEmails } from '@/lib/client-api';
-import type { DataTableFeatures } from '@/lib/data-table-features';
-import { errorMessage } from '@/lib/feedback';
-import { formatDate } from '@/lib/format';
-import { cn } from '@/lib/utils';
-import { EmailSheet } from './email-sheet';
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useDataTable } from "@/hooks/use-data-table";
+import { deleteEmail, fetchEmails } from "@/lib/client-api";
+import type { DataTableFeatures } from "@/lib/data-table-features";
+import { errorMessage } from "@/lib/feedback";
+import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { EmailSheet } from "./email-sheet";
 
 const BIND_STATUS_OPTIONS = [
-  { value: 'all', label: '全部状态' },
+  { value: "all", label: "全部状态" },
   {
     value: String(EMAIL_BIND_STATUS.unbound),
-    label: EMAIL_BIND_STATUS_LABELS[EMAIL_BIND_STATUS.unbound]
+    label: EMAIL_BIND_STATUS_LABELS[EMAIL_BIND_STATUS.unbound],
   },
   {
     value: String(EMAIL_BIND_STATUS.bound),
-    label: EMAIL_BIND_STATUS_LABELS[EMAIL_BIND_STATUS.bound]
-  }
+    label: EMAIL_BIND_STATUS_LABELS[EMAIL_BIND_STATUS.bound],
+  },
 ];
 
 function isEmailLinked(email: AdminEmail) {
@@ -71,12 +76,12 @@ export function EmailsView() {
     {
       page: parseAsInteger.withDefault(1),
       perPage: parseAsInteger.withDefault(20),
-      q: parseAsString.withDefault(''),
-      bindStatus: parseAsString.withDefault('all'),
+      q: parseAsString.withDefault(""),
+      bindStatus: parseAsString.withDefault("all"),
       create: parseAsString,
-      edit: parseAsInteger
+      edit: parseAsInteger,
     },
-    { history: 'replace', shallow: true }
+    { history: "replace", shallow: true },
   );
 
   const [keywordInput, setKeywordInput] = useState(params.q);
@@ -89,26 +94,28 @@ export function EmailsView() {
       limit: params.perPage,
       keyword: params.q || undefined,
       bind_status:
-        params.bindStatus === 'all' ? undefined : (Number(params.bindStatus) as EmailBindStatus)
+        params.bindStatus === "all"
+          ? undefined
+          : (Number(params.bindStatus) as EmailBindStatus),
     }),
-    [params.page, params.perPage, params.q, params.bindStatus]
+    [params.page, params.perPage, params.q, params.bindStatus],
   );
 
   const emailsQuery = useQuery({
-    queryKey: ['emails', 'list', queryParams],
+    queryKey: ["emails", "list", queryParams],
     queryFn: () => fetchEmails(queryParams),
-    placeholderData: keepPreviousData
+    placeholderData: keepPreviousData,
   });
 
   const deleteMutation = useMutation({
     mutationFn: (email: AdminEmail) => deleteEmail(email.id, email.gameKey),
     onSuccess: () => {
       setDeleteTarget(null);
-      toast.success('邮箱已删除');
-      void queryClient.invalidateQueries({ queryKey: ['emails'] });
-      void queryClient.invalidateQueries({ queryKey: ['email-postfixes'] });
+      toast.success("邮箱已删除");
+      void queryClient.invalidateQueries({ queryKey: ["emails"] });
+      void queryClient.invalidateQueries({ queryKey: ["email-postfixes"] });
     },
-    onError: (err) => toast.error(errorMessage(err, '删除失败'))
+    onError: (err) => toast.error(errorMessage(err, "删除失败")),
   });
 
   const emails = emailsQuery.data?.list ?? [];
@@ -118,99 +125,108 @@ export function EmailsView() {
   const columns = useMemo<ColumnDef<DataTableFeatures, AdminEmail>[]>(
     () => [
       {
-        id: 'email',
-        accessorKey: 'email',
-        header: '邮箱地址',
+        id: "email",
+        accessorKey: "email",
+        header: "邮箱地址",
         size: 320,
         enableHiding: false,
-        meta: { label: '邮箱地址' },
+        meta: { label: "邮箱地址" },
         cell: ({ row }) => (
-          <CellTooltip text={row.original.email} className='max-w-72 font-mono font-medium' />
-        )
+          <CellTooltip
+            text={row.original.email}
+            className="max-w-72 font-mono font-medium"
+          />
+        ),
       },
       {
-        id: 'bindStatus',
-        accessorKey: 'bindStatus',
-        header: '绑定状态',
+        id: "bindStatus",
+        accessorKey: "bindStatus",
+        header: "绑定状态",
         size: 120,
-        meta: { label: '绑定状态' },
-        cell: ({ row }) => <EmailStatusBadge status={row.original.bindStatus} />
+        meta: { label: "绑定状态" },
+        cell: ({ row }) => (
+          <EmailStatusBadge status={row.original.bindStatus} />
+        ),
       },
       {
-        id: 'boundAccount',
-        accessorKey: 'boundAccountSerialNumber',
-        header: '关联账号',
+        id: "boundAccount",
+        accessorKey: "boundAccountSerialNumber",
+        header: "关联账号",
         size: 160,
-        meta: { label: '关联账号' },
+        meta: { label: "关联账号" },
         cell: ({ row }) => {
           const email = row.original;
           if (!email.boundAccountId) {
-            return <span className='text-muted-foreground'>-</span>;
+            return <span className="text-muted-foreground">-</span>;
           }
           return (
             <Link
               href={`/dashboard/accounts?edit=${email.boundAccountId}`}
-              className='inline-flex items-center gap-1'
+              className="inline-flex items-center gap-1"
             >
-              <Badge variant='secondary' className='hover:bg-accent font-mono'>
+              <Badge variant="secondary" className="hover:bg-accent font-mono">
                 {email.boundAccountSerialNumber || `#${email.boundAccountId}`}
               </Badge>
             </Link>
           );
-        }
+        },
       },
       {
-        id: 'updatedAt',
-        accessorKey: 'updatedAt',
-        header: '更新时间',
+        id: "updatedAt",
+        accessorKey: "updatedAt",
+        header: "更新时间",
         size: 160,
-        meta: { label: '更新时间' },
+        meta: { label: "更新时间" },
         cell: ({ row }) => (
-          <span className='text-muted-foreground text-xs tabular-nums'>
+          <span className="text-muted-foreground text-xs tabular-nums">
             {formatDate(row.original.updatedAt)}
           </span>
-        )
+        ),
       },
       {
-        id: 'actions',
-        header: () => <div className='text-right'>操作</div>,
+        id: "actions",
+        header: () => <div className="text-right">操作</div>,
         size: 130,
         enableHiding: false,
         cell: ({ row }) => {
           const email = row.original;
           const linked = isEmailLinked(email);
           return (
-            <div className='flex items-center justify-end gap-1'>
+            <div className="flex items-center justify-end gap-1">
               <Button
-                size='sm'
-                variant='ghost'
-                className='h-8 px-2'
+                size="sm"
+                variant="ghost"
+                className="h-8 px-2"
                 onClick={() => void setParams({ edit: email.id, create: null })}
               >
-                <Icons.edit className='size-4' />
+                <Icons.edit className="size-4" />
                 编辑
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={
-                    <Button size='icon-sm' variant='ghost' aria-label='更多操作'>
-                      <Icons.moreHorizontal className='size-4' />
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="更多操作"
+                    >
+                      <Icons.moreHorizontal className="size-4" />
                     </Button>
                   }
                 />
-                <DropdownMenuContent align='end' className='w-40'>
+                <DropdownMenuContent align="end" className="w-40">
                   <DropdownMenuItem
                     disabled={deleteMutation.isPending || linked}
-                    variant='destructive'
+                    variant="destructive"
                     onClick={() => setDeleteTarget(email)}
                   >
-                    <Icons.trash className='size-4' />
+                    <Icons.trash className="size-4" />
                     删除邮箱
                   </DropdownMenuItem>
                   {linked ? (
                     <>
                       <DropdownMenuSeparator />
-                      <div className='text-muted-foreground px-2 py-1.5 text-xs'>
+                      <div className="text-muted-foreground px-2 py-1.5 text-xs">
                         已关联账号，无法删除
                       </div>
                     </>
@@ -219,11 +235,11 @@ export function EmailsView() {
               </DropdownMenu>
             </div>
           );
-        }
-      }
+        },
+      },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [deleteMutation.isPending]
+    [deleteMutation.isPending],
   );
 
   const { table } = useDataTable({
@@ -233,12 +249,12 @@ export function EmailsView() {
     shallow: true,
     initialState: {
       pagination: { pageIndex: params.page - 1, pageSize: params.perPage },
-      columnPinning: { start: [], end: ['actions'] }
-    }
+      columnPinning: { start: [], end: ["actions"] },
+    },
   });
 
   const sheetOpen = Boolean(params.create || params.edit);
-  const hasFilters = Boolean(params.q || params.bindStatus !== 'all');
+  const hasFilters = Boolean(params.q || params.bindStatus !== "all");
 
   function handleSearchSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -246,45 +262,50 @@ export function EmailsView() {
   }
 
   function handleResetFilters() {
-    setKeywordInput('');
-    void setParams({ q: null, bindStatus: 'all', page: 1 });
+    setKeywordInput("");
+    void setParams({ q: null, bindStatus: "all", page: 1 });
   }
 
   return (
     <PageContainer
-      pageTitle='邮箱管理'
+      pageTitle="邮箱管理"
       pageDescription={`共 ${total} 个邮箱资产，支持快速筛选未绑定邮箱并右侧抽屉维护。`}
       pageHeaderAction={
         <>
           <Link
-            href='/dashboard/emails/postfixes'
-            className={cn(buttonVariants({ variant: 'outline' }))}
+            href="/dashboard/emails/postfixes"
+            className={cn(buttonVariants({ variant: "outline" }))}
           >
-            <Icons.tag className='size-4' />
+            <Icons.tag className="size-4" />
             后缀管理
           </Link>
-          <Button onClick={() => void setParams({ create: '1', edit: null })}>
-            <Icons.add className='size-4' />
+          <Button onClick={() => void setParams({ create: "1", edit: null })}>
+            <Icons.add className="size-4" />
             新建邮箱
           </Button>
         </>
       }
     >
-      <div className='flex flex-1 flex-col gap-4'>
+      <div className="flex flex-1 flex-col gap-4">
         {emailsQuery.isError ? (
-          <Alert variant='destructive'>
-            <Icons.alertCircle className='size-4' />
-            <AlertDescription>{errorMessage(emailsQuery.error, '加载邮箱失败')}</AlertDescription>
+          <Alert variant="destructive">
+            <Icons.alertCircle className="size-4" />
+            <AlertDescription>
+              {errorMessage(emailsQuery.error, "加载邮箱失败")}
+            </AlertDescription>
           </Alert>
         ) : null}
 
-        <div className='flex flex-wrap items-center justify-between gap-2'>
-          <form onSubmit={handleSearchSubmit} className='flex flex-1 flex-wrap items-center gap-2'>
-            <div className='relative w-full sm:w-64'>
-              <Icons.search className='text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2' />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-1 flex-wrap items-center gap-2"
+          >
+            <div className="relative w-full sm:w-64">
+              <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
               <Input
-                placeholder='搜索邮箱地址...'
-                className='pl-8'
+                placeholder="搜索邮箱地址..."
+                className="pl-8"
                 value={keywordInput}
                 onChange={(event) => setKeywordInput(event.target.value)}
               />
@@ -297,7 +318,7 @@ export function EmailsView() {
                 if (value) void setParams({ bindStatus: value, page: 1 });
               }}
             >
-              <SelectTrigger className='w-32'>
+              <SelectTrigger className="w-32">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -309,53 +330,65 @@ export function EmailsView() {
               </SelectContent>
             </Select>
 
-            <Button type='submit' variant='secondary'>
+            <Button type="submit" variant="secondary">
               查询
             </Button>
 
             {hasFilters ? (
-              <Button type='button' variant='ghost' onClick={handleResetFilters}>
-                <Icons.close className='size-4' />
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={handleResetFilters}
+              >
+                <Icons.close className="size-4" />
                 重置
               </Button>
             ) : null}
           </form>
 
-          <div className='hidden items-center gap-2 sm:flex'>
+          <div className="hidden items-center gap-2 sm:flex">
             <Button
-              size='icon'
-              variant='outline'
-              aria-label='刷新列表'
+              size="icon"
+              variant="outline"
+              aria-label="刷新列表"
               disabled={emailsQuery.isFetching}
               onClick={() => void emailsQuery.refetch()}
             >
-              <Icons.refresh className={cn('size-4', emailsQuery.isFetching && 'animate-spin')} />
+              <Icons.refresh
+                className={cn(
+                  "size-4",
+                  emailsQuery.isFetching && "animate-spin",
+                )}
+              />
             </Button>
-            <DataTableViewOptions table={table} align='end' />
+            <DataTableViewOptions table={table} align="end" />
           </div>
         </div>
 
         {/* Desktop DataTable */}
-        <div className='hidden min-h-[500px] flex-1 flex-col sm:flex'>
+        <div className="hidden min-h-[500px] flex-1 flex-col sm:flex">
           {emailsQuery.isLoading ? (
             <DataTableSkeleton columnCount={5} rowCount={8} withPagination />
           ) : (
             <DataTable
               table={table}
-              className={cn('transition-opacity', emailsQuery.isPlaceholderData && 'opacity-60')}
+              className={cn(
+                "transition-opacity",
+                emailsQuery.isPlaceholderData && "opacity-60",
+              )}
             />
           )}
         </div>
 
         {/* Mobile Card View */}
-        <div className='space-y-3 sm:hidden'>
+        <div className="space-y-3 sm:hidden">
           {emailsQuery.isLoading ? (
             Array.from({ length: 4 }).map((_, index) => (
-              <Skeleton key={index} className='h-28 w-full rounded-xl' />
+              <Skeleton key={index} className="h-28 w-full rounded-xl" />
             ))
           ) : emails.length === 0 ? (
             <Card>
-              <CardContent className='text-muted-foreground py-10 text-center text-sm'>
+              <CardContent className="text-muted-foreground py-10 text-center text-sm">
                 暂无匹配的邮箱记录
               </CardContent>
             </Card>
@@ -363,45 +396,49 @@ export function EmailsView() {
             emails.map((email) => {
               const linked = isEmailLinked(email);
               return (
-                <Card key={email.id} className='py-0 shadow-none'>
-                  <CardContent className='space-y-3 p-3.5'>
-                    <div className='flex items-start justify-between gap-2'>
-                      <div className='min-w-0 font-mono text-sm font-medium break-all'>
+                <Card key={email.id} className="py-0 shadow-none">
+                  <CardContent className="space-y-3 p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 font-mono text-sm font-medium break-all">
                         {email.email}
                       </div>
                       <EmailStatusBadge status={email.bindStatus} />
                     </div>
-                    <div className='text-muted-foreground flex items-center justify-between text-xs'>
+                    <div className="text-muted-foreground flex items-center justify-between text-xs">
                       <span>
                         {email.boundAccountId ? (
                           <Link
                             href={`/dashboard/accounts?edit=${email.boundAccountId}`}
-                            className='text-primary underline underline-offset-2'
+                            className="text-primary underline underline-offset-2"
                           >
-                            关联账号 {email.boundAccountSerialNumber || `#${email.boundAccountId}`}
+                            关联账号{" "}
+                            {email.boundAccountSerialNumber ||
+                              `#${email.boundAccountId}`}
                           </Link>
                         ) : (
-                          '未关联账号'
+                          "未关联账号"
                         )}
                       </span>
                       <span>{formatDate(email.updatedAt)}</span>
                     </div>
-                    <div className='border-border flex items-center gap-2 border-t pt-2.5'>
+                    <div className="border-border flex items-center gap-2 border-t pt-2.5">
                       <Button
-                        size='sm'
-                        variant='outline'
-                        className='flex-1'
-                        onClick={() => void setParams({ edit: email.id, create: null })}
+                        size="sm"
+                        variant="outline"
+                        className="flex-1"
+                        onClick={() =>
+                          void setParams({ edit: email.id, create: null })
+                        }
                       >
                         编辑
                       </Button>
                       <Button
-                        size='sm'
-                        variant='ghost'
+                        size="sm"
+                        variant="ghost"
                         disabled={deleteMutation.isPending || linked}
                         onClick={() => setDeleteTarget(email)}
                       >
-                        <Icons.trash className='text-destructive size-4' />
+                        <Icons.trash className="text-destructive size-4" />
                       </Button>
                     </div>
                   </CardContent>
@@ -411,23 +448,29 @@ export function EmailsView() {
           )}
 
           {totalPages > 1 ? (
-            <div className='flex items-center justify-between pt-1'>
+            <div className="flex items-center justify-between pt-1">
               <Button
-                size='sm'
-                variant='outline'
+                size="sm"
+                variant="outline"
                 disabled={params.page <= 1}
-                onClick={() => void setParams({ page: Math.max(1, params.page - 1) })}
+                onClick={() =>
+                  void setParams({ page: Math.max(1, params.page - 1) })
+                }
               >
                 上一页
               </Button>
-              <span className='text-muted-foreground text-xs tabular-nums'>
+              <span className="text-muted-foreground text-xs tabular-nums">
                 第 {params.page} / {totalPages} 页
               </span>
               <Button
-                size='sm'
-                variant='outline'
+                size="sm"
+                variant="outline"
                 disabled={params.page >= totalPages}
-                onClick={() => void setParams({ page: Math.min(totalPages, params.page + 1) })}
+                onClick={() =>
+                  void setParams({
+                    page: Math.min(totalPages, params.page + 1),
+                  })
+                }
               >
                 下一页
               </Button>
@@ -445,9 +488,9 @@ export function EmailsView() {
       <AlertModal
         isOpen={Boolean(deleteTarget)}
         loading={deleteMutation.isPending}
-        title='删除邮箱'
-        description={`确认删除邮箱「${deleteTarget?.email ?? ''}」？此操作不可撤销。`}
-        confirmLabel='删除'
+        title="删除邮箱"
+        description={`确认删除邮箱「${deleteTarget?.email ?? ""}」？此操作不可撤销。`}
+        confirmLabel="删除"
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget);

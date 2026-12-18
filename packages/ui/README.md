@@ -33,7 +33,7 @@ import { Card } from "@wuliuqi/ui/card";
 
 ```powershell
 pnpm --filter @wuliuqi/ui check-types
-pnpm --filter @wuliuqi/ui lint
+pnpm lint
 pnpm --filter @wuliuqi/ui generate:component
 ```
 

@@ -12,11 +12,7 @@
 ## 使用方式
 
 ```ts
-import type {
-  ApiResponse,
-  ShopAccount,
-  AdminAccount,
-} from "@wuliuqi/types";
+import type { ApiResponse, ShopAccount, AdminAccount } from "@wuliuqi/types";
 ```
 
 ## 常用命令
@@ -25,7 +21,7 @@ import type {
 
 ```powershell
 pnpm --filter @wuliuqi/types check-types
-pnpm --filter @wuliuqi/types lint
+pnpm lint
 ```
 
 ## 注意事项

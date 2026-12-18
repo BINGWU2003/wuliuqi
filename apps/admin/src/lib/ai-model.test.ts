@@ -73,8 +73,9 @@ it("自定义 OpenAI 兼容地址、带斜杠的模型名和 Markdown JSON", asy
   );
   expect(init?.redirect).toBe("error");
   expect(init?.cache).toBe("no-store");
-  expect(JSON.parse(String(init?.body))).not.toHaveProperty("response_format");
-  expect(JSON.parse(String(init?.body))).toMatchObject({
+  const body = JSON.parse(await new Response(init?.body).text());
+  expect(body).not.toHaveProperty("response_format");
+  expect(body).toMatchObject({
     model: "org/model",
     messages: [
       { role: "system", content: "system" },
@@ -98,7 +99,8 @@ it("OpenAI 默认地址请求原生 JSON Schema 并校验返回值", async () =>
   );
   await expect(call()).rejects.toMatchObject({ code: "AI_ERROR" });
   expect(
-    JSON.parse(String(send.mock.calls[0]![1]?.body)).response_format,
+    JSON.parse(await new Response(send.mock.calls[0]![1]?.body).text())
+      .response_format,
   ).toMatchObject({
     type: "json_schema",
     json_schema: {

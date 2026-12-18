@@ -150,8 +150,7 @@ export async function getPublicAccountById(
     return null;
   }
 
-  const { email, ...publicAccount } = account;
-  void email;
+  const { email: _email, ...publicAccount } = account;
 
   return publicAccount;
 }

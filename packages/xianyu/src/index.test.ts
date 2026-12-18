@@ -12,7 +12,7 @@ describe("闲管家只读 SDK", () => {
     const client = createXianyuClient("test-key", "test-secret", send);
     expect(await client.products(2, 10)).toEqual({ list: [], count: 0 });
     const [url, init] = send.mock.calls[0]!;
-    const query = new URL(String(url)).searchParams;
+    const query = new URL(url instanceof Request ? url.url : url).searchParams;
     const body = '{"page_no":2,"page_size":10}';
     expect(init?.body).toBe(body);
     expect(query.get("timestamp")).toMatch(/^\d{10}$/);

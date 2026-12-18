@@ -7,23 +7,19 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
     "@wuliuqi/db": "workspace:*",
-    "@wuliuqi/xianyu": "workspace:*",
     "@wuliuqi/types": "workspace:*",
-    "@wuliuqi/validators": "workspace:*"
+    "@wuliuqi/validators": "workspace:*",
+    "@wuliuqi/xianyu": "workspace:*"
   },
   "devDependencies": {
     "@prisma/client": "catalog:",
-    "@wuliuqi/eslint-config": "workspace:*",
-    "@wuliuqi/typescript-config": "workspace:*",
     "@types/node": "catalog:",
-    "eslint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

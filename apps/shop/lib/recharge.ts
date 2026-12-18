@@ -1,6 +1,6 @@
 export type RechargeMode = "normal" | "double";
 
-export type RechargePlanKind = "normal" | "leastOverflow" | "doublePriority";
+type RechargePlanKind = "normal" | "leastOverflow" | "doublePriority";
 
 export interface CpPackage {
   id: string;
@@ -254,15 +254,17 @@ export function calculateRechargePlans({
 
   return {
     needCp,
-    plans:
-      plansEquivalent(leastOverflowPlan, doublePriorityPlan)
-        ? [leastOverflowPlan]
-        : [leastOverflowPlan, doublePriorityPlan],
+    plans: plansEquivalent(leastOverflowPlan, doublePriorityPlan)
+      ? [leastOverflowPlan]
+      : [leastOverflowPlan, doublePriorityPlan],
     satisfied: false,
   };
 }
 
-export function formatPackageUses(uses: PackageUse[], type: "normal" | "double") {
+export function formatPackageUses(
+  uses: PackageUse[],
+  type: "normal" | "double",
+) {
   const filteredUses = uses.filter((use) => use.pack.type === type);
 
   if (filteredUses.length === 0) {
@@ -328,7 +330,9 @@ function chooseDoublePlan({
   let best: RechargePlan | null = null;
 
   for (const subset of subsets) {
-    const normal = solveNormalCombination(Math.max(needCp - subset.gainedCp, 0));
+    const normal = solveNormalCombination(
+      Math.max(needCp - subset.gainedCp, 0),
+    );
     const candidate = buildPlan({
       currentCp,
       doubleSubset: subset,
@@ -345,16 +349,19 @@ function chooseDoublePlan({
     }
   }
 
-  return best ?? buildPlan({
-    currentCp,
-    doubleSubset: emptyDoubleSubset(),
-    excludedDoubleLabels,
-    kind,
-    normal: solveNormalCombination(needCp),
-    targetCp,
-    targetItems,
-    targetLabel,
-  });
+  return (
+    best ??
+    buildPlan({
+      currentCp,
+      doubleSubset: emptyDoubleSubset(),
+      excludedDoubleLabels,
+      kind,
+      normal: solveNormalCombination(needCp),
+      targetCp,
+      targetItems,
+      targetLabel,
+    })
+  );
 }
 
 function buildPlan({
@@ -485,7 +492,12 @@ function comparePlans(
 
   return compareBy(
     [left.priceRmb, left.overflowCp, left.uses.length, -countDoubleUses(left)],
-    [right.priceRmb, right.overflowCp, right.uses.length, -countDoubleUses(right)],
+    [
+      right.priceRmb,
+      right.overflowCp,
+      right.uses.length,
+      -countDoubleUses(right),
+    ],
   );
 }
 

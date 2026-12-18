@@ -11,23 +11,12 @@
     "./code": "./src/code.tsx"
   },
   "scripts": {
-    "lint": "eslint . --max-warnings 0",
     "generate:component": "turbo gen react-component",
     "check-types": "tsc --noEmit"
-  },
-  "devDependencies": {
-    "@types/node": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:",
-    "@wuliuqi/eslint-config": "workspace:*",
-    "@wuliuqi/typescript-config": "workspace:*",
-    "eslint": "catalog:",
-    "typescript": "catalog:"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
     "@radix-ui/react-accordion": "catalog:",
-    "@radix-ui/react-alert-dialog": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
     "@radix-ui/react-dropdown-menu": "catalog:",
     "@radix-ui/react-scroll-area": "catalog:",
@@ -42,9 +31,15 @@
     "date-fns": "catalog:",
     "lucide-react": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:",
     "react-day-picker": "catalog:",
+    "react-dom": "catalog:",
     "sonner": "catalog:",
     "tailwind-merge": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
   }
 }

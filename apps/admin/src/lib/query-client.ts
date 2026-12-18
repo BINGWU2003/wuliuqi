@@ -3,23 +3,24 @@
 import {
   QueryClient,
   defaultShouldDehydrateQuery,
-  environmentManager
-} from '@tanstack/react-query';
+  environmentManager,
+} from "@tanstack/react-query";
 
 function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 60 * 1000
+        staleTime: 60 * 1000,
       },
       dehydrate: {
         // include pending queries in dehydration
         shouldDehydrateQuery: (query) =>
-          defaultShouldDehydrateQuery(query) || query.state.status === 'pending',
+          defaultShouldDehydrateQuery(query) ||
+          query.state.status === "pending",
         // Next.js redacts errors itself and needs the originals to detect dynamic pages
-        shouldRedactErrors: () => false
-      }
-    }
+        shouldRedactErrors: () => false,
+      },
+    },
   });
 }
 

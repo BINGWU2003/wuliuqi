@@ -47,7 +47,7 @@ JWT_SECRET="your-session-secret"
 
 ```powershell
 pnpm --filter @wuliuqi/auth check-types
-pnpm --filter @wuliuqi/auth lint
+pnpm lint
 ```
 
 ## 注意事项

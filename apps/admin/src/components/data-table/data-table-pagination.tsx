@@ -1,31 +1,33 @@
-'use client';
+"use client";
 
-import type { ReactTable, RowData } from '@tanstack/react-table';
+import type { ReactTable, RowData } from "@tanstack/react-table";
 
-import { cn } from '@/lib/utils';
-import * as React from 'react';
+import { cn } from "@/lib/utils";
+import * as React from "react";
 
-import type { DataTableFeatures } from '@/lib/data-table-features';
+import type { DataTableFeatures } from "@/lib/data-table-features";
 
-import { getVisibleSelectedRows } from '@/lib/data-table-utils';
-import { Button } from '@/components/ui/button';
-import { useDirection } from '@/components/ui/direction';
+import { getVisibleSelectedRows } from "@/lib/data-table-utils";
+import { Button } from "@/components/ui/button";
+import { useDirection } from "@/components/ui/direction";
 import {
   Select,
   SelectContent,
   SelectGroup,
   SelectItem,
   SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
+  SelectValue,
+} from "@/components/ui/select";
 import {
   IconChevronsLeft,
   IconChevronLeft,
   IconChevronRight,
-  IconChevronsRight
-} from '@tabler/icons-react';
+  IconChevronsRight,
+} from "@tabler/icons-react";
 
-interface DataTablePaginationProps<TData extends RowData> extends React.ComponentProps<'div'> {
+interface DataTablePaginationProps<
+  TData extends RowData,
+> extends React.ComponentProps<"div"> {
   table: ReactTable<DataTableFeatures, TData, unknown>;
   pageSizeOptions?: number[];
 }
@@ -42,7 +44,7 @@ export function DataTablePagination<TData extends RowData>({
         pageIndex: state.pagination.pageIndex,
         pageSize: state.pagination.pageSize,
         selectedRowCount: table.getSelectedRowIds().length,
-        visibleSelectedRowCount: getVisibleSelectedRows(table).length
+        visibleSelectedRowCount: getVisibleSelectedRows(table).length,
       })}
     >
       {({ pageIndex, pageSize, selectedRowCount, visibleSelectedRowCount }) => (
@@ -62,8 +64,8 @@ export function DataTablePagination<TData extends RowData>({
 }
 
 interface DataTablePaginationContentProps<
-  TData extends RowData
-> extends React.ComponentProps<'div'> {
+  TData extends RowData,
+> extends React.ComponentProps<"div"> {
   table: ReactTable<DataTableFeatures, TData, unknown>;
   pageIndex: number;
   pageSize: number;
@@ -90,28 +92,34 @@ function DataTablePaginationContent<TData extends RowData>({
 
   return (
     <div
-      data-slot='data-table-pagination'
+      data-slot="data-table-pagination"
       className={cn(
-        'flex w-full flex-wrap items-center justify-between gap-2 overflow-auto p-1 sm:gap-8',
-        className
+        "flex w-full flex-wrap items-center justify-between gap-2 overflow-auto p-1 sm:gap-8",
+        className,
       )}
       {...props}
     >
-      <div role='status' className='text-sm whitespace-nowrap text-muted-foreground'>
+      <div
+        role="status"
+        className="text-sm whitespace-nowrap text-muted-foreground"
+      >
         {selectedRowCount > 0 ? (
           <>
             已选 {selectedRowCount} 条
             {selectedRowCount > visibleSelectedRowCount
               ? `（含 ${selectedRowCount - visibleSelectedRowCount} 条未在当前页展示）`
-              : ''}
+              : ""}
           </>
         ) : (
           <>共 {Math.max(pageCount, 1)} 页</>
         )}
       </div>
-      <div className='flex items-center gap-2 sm:gap-6 lg:gap-8'>
-        <div className='hidden items-center gap-2 sm:flex'>
-          <p id={pageSizeLabelId} className='text-sm font-medium whitespace-nowrap'>
+      <div className="flex items-center gap-2 sm:gap-6 lg:gap-8">
+        <div className="hidden items-center gap-2 sm:flex">
+          <p
+            id={pageSizeLabelId}
+            className="text-sm font-medium whitespace-nowrap"
+          >
             每页条数
           </p>
           <Select
@@ -123,11 +131,11 @@ function DataTablePaginationContent<TData extends RowData>({
           >
             <SelectTrigger
               aria-labelledby={pageSizeLabelId}
-              className='h-8 w-18 [&[data-size]]:h-8'
+              className="h-8 w-18 [&[data-size]]:h-8"
             >
               <SelectValue placeholder={pageSize} />
             </SelectTrigger>
-            <SelectContent side='top' dir={dir}>
+            <SelectContent side="top" dir={dir}>
               <SelectGroup>
                 {pageSizeOptions.map((pageSize) => (
                   <SelectItem key={pageSize} value={`${pageSize}`}>
@@ -139,51 +147,51 @@ function DataTablePaginationContent<TData extends RowData>({
           </Select>
         </div>
         <div
-          role='status'
-          className='flex items-center justify-center text-sm font-medium whitespace-nowrap'
+          role="status"
+          className="flex items-center justify-center text-sm font-medium whitespace-nowrap"
         >
           第 {pageIndex + 1} / {Math.max(pageCount, 1)} 页
         </div>
-        <div className='flex items-center gap-1'>
+        <div className="flex items-center gap-1">
           <Button
-            aria-label='首页'
-            variant='outline'
-            size='icon'
-            className='hidden size-8 lg:flex'
+            aria-label="首页"
+            variant="outline"
+            size="icon"
+            className="hidden size-8 lg:flex"
             onClick={() => table.setPageIndex(0)}
             disabled={!canPreviousPage}
           >
-            <IconChevronsLeft className='rtl:rotate-180' />
+            <IconChevronsLeft className="rtl:rotate-180" />
           </Button>
           <Button
-            aria-label='上一页'
-            variant='outline'
-            size='icon'
-            className='size-8'
+            aria-label="上一页"
+            variant="outline"
+            size="icon"
+            className="size-8"
             onClick={() => table.previousPage()}
             disabled={!canPreviousPage}
           >
-            <IconChevronLeft className='rtl:rotate-180' />
+            <IconChevronLeft className="rtl:rotate-180" />
           </Button>
           <Button
-            aria-label='下一页'
-            variant='outline'
-            size='icon'
-            className='size-8'
+            aria-label="下一页"
+            variant="outline"
+            size="icon"
+            className="size-8"
             onClick={() => table.nextPage()}
             disabled={!canNextPage}
           >
-            <IconChevronRight className='rtl:rotate-180' />
+            <IconChevronRight className="rtl:rotate-180" />
           </Button>
           <Button
-            aria-label='末页'
-            variant='outline'
-            size='icon'
-            className='hidden size-8 lg:flex'
+            aria-label="末页"
+            variant="outline"
+            size="icon"
+            className="hidden size-8 lg:flex"
             onClick={() => table.setPageIndex(pageCount - 1)}
             disabled={!canNextPage}
           >
-            <IconChevronsRight className='rtl:rotate-180' />
+            <IconChevronsRight className="rtl:rotate-180" />
           </Button>
         </div>
       </div>

@@ -22,7 +22,7 @@ import { parseCodmSkinAttributes } from "@wuliuqi/utils/codm-attributes";
 
 ```powershell
 pnpm --filter @wuliuqi/utils check-types
-pnpm --filter @wuliuqi/utils lint
+pnpm lint
 ```
 
 ## 注意事项

@@ -60,7 +60,10 @@ export function DetailTopBar({
         aria-label="面包屑导航"
         className="flex items-center gap-1.5 overflow-x-auto text-xs text-muted-foreground scrollbar-hide"
       >
-        <Link className="shrink-0 transition-colors hover:text-foreground" href="/">
+        <Link
+          className="shrink-0 transition-colors hover:text-foreground"
+          href="/"
+        >
           首页
         </Link>
         <ChevronRight className="size-3.5 shrink-0 opacity-60" />
@@ -71,7 +74,9 @@ export function DetailTopBar({
           {collectionTitle}
         </Link>
         <ChevronRight className="size-3.5 shrink-0 opacity-60" />
-        <span className="truncate font-mono text-foreground">{serialNumber}</span>
+        <span className="truncate font-mono text-foreground">
+          {serialNumber}
+        </span>
       </nav>
     );
   }
@@ -95,7 +100,10 @@ export function DetailTopBar({
         aria-label="面包屑导航"
         className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground/80 sm:flex"
       >
-        <Link className="shrink-0 transition-colors hover:text-foreground" href="/">
+        <Link
+          className="shrink-0 transition-colors hover:text-foreground"
+          href="/"
+        >
           首页
         </Link>
         <ChevronRight className="size-3.5 shrink-0 opacity-60" />

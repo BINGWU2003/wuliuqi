@@ -1,13 +1,13 @@
-'use client';
+"use client";
 
-import { useRouter } from 'next/navigation';
-import { useTransition } from 'react';
-import PageContainer from '@/components/layout/page-container';
-import { ErrorState } from '@/components/status-states';
+import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import PageContainer from "@/components/layout/page-container";
+import { ErrorState } from "@/components/status-states";
 
 export default function DashboardError({
   error,
-  reset
+  reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
@@ -24,7 +24,12 @@ export default function DashboardError({
 
   return (
     <PageContainer>
-      <ErrorState className='py-16' digest={error.digest} onRetry={retry} retrying={isPending} />
+      <ErrorState
+        className="py-16"
+        digest={error.digest}
+        onRetry={retry}
+        retrying={isPending}
+      />
     </PageContainer>
   );
 }

@@ -28,7 +28,10 @@
     "COS_REGION",
     "COS_PUBLIC_BASE_URL"
   ],
-  "globalDependencies": ["packages/db/prisma/schema.prisma"],
+  "globalDependencies": [
+    "packages/db/prisma/schema.prisma",
+    "tsconfig.base.json"
+  ],
   "tasks": {
     "admin#build": {
       "dependsOn": ["^build"],
@@ -52,9 +55,6 @@
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
-    },
-    "lint": {
-      "dependsOn": ["^lint"]
     },
     "check-types": {
       "dependsOn": ["^check-types"]

@@ -125,7 +125,10 @@ export async function uploadToCos(input: UploadInput): Promise<UploadResult> {
   const maxSize = input.maxSize ?? MAX_FILE_SIZE;
 
   if (!allowedTypes.has(input.contentType)) {
-    throw new StorageError("BAD_FILE_TYPE", "只支持 JPG、PNG、GIF、WebP 格式的图片");
+    throw new StorageError(
+      "BAD_FILE_TYPE",
+      "只支持 JPG、PNG、GIF、WebP 格式的图片",
+    );
   }
 
   if (input.buffer.byteLength > maxSize) {
@@ -172,7 +175,10 @@ export async function createUploadCredential(
   const maxSize = input.maxSize ?? MAX_FILE_SIZE;
 
   if (!allowedTypes.has(input.contentType)) {
-    throw new StorageError("BAD_FILE_TYPE", "只支持 JPG、PNG、GIF、WebP 格式的图片");
+    throw new StorageError(
+      "BAD_FILE_TYPE",
+      "只支持 JPG、PNG、GIF、WebP 格式的图片",
+    );
   }
 
   if (!Number.isSafeInteger(input.size) || input.size <= 0) {

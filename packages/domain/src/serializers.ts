@@ -8,7 +8,6 @@ import type {
   AdminAccount,
   AdminEmail,
   AdminEmailPostfix,
-  AdminUser,
   Carousel,
   CarouselItem,
   GameAttributeDefinition,
@@ -79,14 +78,6 @@ type EmailPostfixRecord = {
   enabled: boolean;
   sortOrder: number;
   usageCount?: number;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-type UserRecord = {
-  id: number;
-  name: string;
-  email: string;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -230,7 +221,7 @@ export function serializeGameAttributeDefinition(
   };
 }
 
-export function serializeAccountAttributeValues(
+function serializeAccountAttributeValues(
   attributes: AccountAttributes,
   definitions: GameAttributeDefinition[],
 ): AccountAttributeValue[] {
@@ -287,7 +278,9 @@ export function serializeAccount(
       ? undefined
       : Number(account.soldPrice);
   const profit =
-    soldPrice === undefined ? undefined : Number((soldPrice - costPrice).toFixed(2));
+    soldPrice === undefined
+      ? undefined
+      : Number((soldPrice - costPrice).toFixed(2));
 
   const serialized: ShopAccount = {
     id: bigintToNumber(account.id),
@@ -367,15 +360,5 @@ export function serializeEmailPostfix(
     usageCount: postfix.usageCount ?? 0,
     createdAt: toIsoString(postfix.createdAt),
     updatedAt: toIsoString(postfix.updatedAt),
-  };
-}
-
-export function serializeUser(user: UserRecord): AdminUser {
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    createdAt: toIsoString(user.createdAt),
-    updatedAt: toIsoString(user.updatedAt),
   };
 }

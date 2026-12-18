@@ -78,15 +78,11 @@ export async function requestJson<T>(
   url: string,
   init: RequestInit & { body?: BodyInit | null } = {},
 ): Promise<T> {
-  return readApi<T>(
-    await fetch(url, {
-      ...init,
-      headers: {
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
-        ...init.headers,
-      },
-    }),
-  );
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  return readApi<T>(await fetch(url, { ...init, headers }));
 }
 
 function paramsFrom(values: Record<string, string | number | undefined>) {
@@ -336,7 +332,7 @@ export async function updateCarousel(name: string, items: CarouselItem[]) {
   });
 }
 
-export async function uploadImage(file: File, folder: string) {
+async function uploadImage(file: File, folder: string) {
   const uploadFile = await compressImageFile(file);
   const credential = await createUploadCredential(uploadFile, folder);
   const cos = new COS({

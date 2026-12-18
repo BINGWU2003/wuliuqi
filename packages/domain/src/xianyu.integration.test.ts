@@ -145,7 +145,9 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
         ],
       };
       const send = vi.fn<typeof fetch>(async (url, init) => {
-        const path = new URL(String(url)).pathname.split("/").at(-1);
+        const path = new URL(url instanceof Request ? url.url : url).pathname
+          .split("/")
+          .at(-1);
         const ok = (data: unknown) => Response.json({ code: 0, data });
         if (path === "list")
           return ok({
@@ -159,7 +161,9 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
           return ok({ product_id: "123456", product_status: 21 });
         if (path === "publish") return ok({});
         if (path === "edit") {
-          remoteProduct.price = JSON.parse(String(init?.body)).price;
+          remoteProduct.price = JSON.parse(
+            await new Response(init?.body).text(),
+          ).price;
           return ok({ product_id: "123456", product_status: 22 });
         }
         if (path === "downShelf") {
@@ -188,7 +192,9 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       expect((await read()).status).toBe(1);
       expect(
         send.mock.calls.some(([url]) =>
-          new URL(String(url)).pathname.endsWith("/edit"),
+          new URL(url instanceof Request ? url.url : url).pathname.endsWith(
+            "/edit",
+          ),
         ),
       ).toBe(false);
       expect((await publicationOptions(created.id, client)).locked).toBe(true);
@@ -240,17 +246,24 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       expect(remoteProduct.price).toBe(9100);
       expect(remoteProduct.product_status).toBe(31);
       expect(
-        send.mock.calls.filter(([url]) => String(url).includes("/create?")),
+        send.mock.calls.filter(([url]) =>
+          (url instanceof Request ? url.url : url.toString()).includes(
+            "/create?",
+          ),
+        ),
       ).toHaveLength(1);
       expect(JSON.stringify(send.mock.calls)).not.toContain("costPrice");
       expect(JSON.stringify(send.mock.calls)).not.toContain(
         "private@example.com",
       );
       const createCall = send.mock.calls.find(([url]) =>
-        String(url).includes("/create?"),
+        (url instanceof Request ? url.url : url.toString()).includes(
+          "/create?",
+        ),
       );
       expect(
-        JSON.parse(String(createCall?.[1]?.body)).publish_shop,
+        JSON.parse(await new Response(createCall?.[1]?.body).text())
+          .publish_shop,
       ).toHaveLength(1);
       remoteProduct.product_status = 22;
       await deleteAdminAccount(created.id);
@@ -289,8 +302,14 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       ).toBe(true);
       expect((await read()).email).toBeNull();
       const lost = createXianyuClient("test", "test", async (url, init) => {
-        if (String(url).includes("/create?")) {
-          expect(JSON.parse(String(init?.body)).publish_shop).toHaveLength(2);
+        if (
+          (url instanceof Request ? url.url : url.toString()).includes(
+            "/create?",
+          )
+        ) {
+          expect(
+            JSON.parse(await new Response(init?.body).text()).publish_shop,
+          ).toHaveLength(2);
           throw new Error("lost response");
         }
         return send(url, init);
@@ -327,7 +346,11 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
         }),
       ).toBe(2);
       expect(
-        send.mock.calls.filter(([url]) => String(url).includes("/create?")),
+        send.mock.calls.filter(([url]) =>
+          (url instanceof Request ? url.url : url.toString()).includes(
+            "/create?",
+          ),
+        ),
       ).toHaveLength(1);
       const running = await prisma.xianyuPublication.update({
         where: { accountId: multi.id },

@@ -10,7 +10,8 @@ export async function POST(request: NextRequest) {
     await requireAdminSession();
     const formData = await request.formData();
     const file = formData.get("file");
-    const folder = String(formData.get("folder") ?? "uploads/");
+    const folderValue = formData.get("folder");
+    const folder = typeof folderValue === "string" ? folderValue : "uploads/";
 
     if (!file || typeof file !== "object" || !("arrayBuffer" in file)) {
       return fail("BAD_REQUEST", "请选择要上传的图片", 400);
