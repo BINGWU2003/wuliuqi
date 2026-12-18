@@ -3,7 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+  type ReadonlyURLSearchParams,
+} from "next/navigation";
 import { toast } from "sonner";
 import { Icons } from "@/components/icons";
 import { useXianyuAlerts } from "@/components/layout/xianyu-alerts-bell";
@@ -54,7 +59,8 @@ const railPadding = "group-data-[collapsible=icon]:px-1";
 
 export default function AppSidebar() {
   const pathname = usePathname();
-  const activeUrl = getActiveUrl(pathname, navGroups);
+  const searchParams = useSearchParams();
+  const activeUrl = getActiveUrl(pathname, searchParams, navGroups);
   const { data: alerts } = useXianyuAlerts();
   const xianyuAlertCount = alerts?.count ?? 0;
 
@@ -120,14 +126,35 @@ export default function AppSidebar() {
   );
 }
 
-function matchesPath(pathname: string, url: string) {
+function matchesUrl(
+  pathname: string,
+  searchParams: ReadonlyURLSearchParams,
+  url: string,
+) {
+  if (url === "#") return false;
+  const [targetPath, targetQuery] = url.split("?");
+  if (!targetPath) return false;
+
+  if (targetQuery) {
+    if (pathname !== targetPath) return false;
+    const expected = new URLSearchParams(targetQuery);
+    for (const [key, value] of expected.entries()) {
+      if (searchParams.get(key) !== value) return false;
+    }
+    return true;
+  }
+
   return (
-    pathname === url ||
-    (url !== "/" && url !== "#" && pathname.startsWith(`${url}/`))
+    pathname === targetPath ||
+    (targetPath !== "/" && pathname.startsWith(`${targetPath}/`))
   );
 }
 
-function getActiveUrl(pathname: string, groups: NavGroup[]) {
+function getActiveUrl(
+  pathname: string,
+  searchParams: ReadonlyURLSearchParams,
+  groups: NavGroup[],
+) {
   const urls = groups.flatMap((group) =>
     group.items.flatMap((item) => [
       item.url,
@@ -136,7 +163,8 @@ function getActiveUrl(pathname: string, groups: NavGroup[]) {
   );
   return urls.reduce<string | undefined>(
     (best, url) =>
-      matchesPath(pathname, url) && url.length > (best?.length ?? 0)
+      matchesUrl(pathname, searchParams, url) &&
+      url.length > (best?.length ?? 0)
         ? url
         : best,
     undefined,

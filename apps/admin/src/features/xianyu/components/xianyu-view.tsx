@@ -4,6 +4,7 @@ import type { stageListings, stagedListings } from "@wuliuqi/domain";
 import type { AccountAttributes } from "@wuliuqi/types";
 import { AccountDialog } from "@/features/accounts/components/account-dialog";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Icons } from "@/components/icons";
@@ -76,10 +77,19 @@ const sources: Record<number, string> = {
 const endpoint = "/api/xianyu";
 
 export function XianyuView({
-  initialView = "catalog",
+  initialView = "local",
 }: {
   initialView?: Data["view"];
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlViewParam = searchParams.get("view");
+  const view: Data["view"] =
+    urlViewParam === "catalog"
+      ? "catalog"
+      : urlViewParam === "local"
+        ? "local"
+        : initialView;
   const [review, setReview] =
     useState<React.ComponentProps<typeof AccountDialog>["review"]>();
   const [ignored, setIgnored] = useState(false);
@@ -90,7 +100,6 @@ export function XianyuView({
   const [suggestions, setSuggestions] = useState<
     Record<string, AccountAttributes>
   >({});
-  const [view, setView] = useState<Data["view"]>(initialView);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Data>();
@@ -106,12 +115,19 @@ export function XianyuView({
   );
 
   function change(next: Data["view"], number = 1) {
+    if (next !== view) {
+      router.push(
+        next === "catalog"
+          ? "/dashboard/xianyu?view=catalog"
+          : "/dashboard/xianyu",
+      );
+      return;
+    }
     setSuggestions({});
     setData(undefined);
     setDetail(undefined);
     setError("");
     setPage(number);
-    setView(next);
     setRevision((v) => v + 1);
   }
 
