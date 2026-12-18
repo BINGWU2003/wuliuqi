@@ -411,6 +411,12 @@ export async function processPublication(
         ))
     )
       stateError("库存不是单件或店铺授权无效，请先核对");
+    const edit = async (id: string) => {
+      const content = publicContent(input);
+      if (!differs(detail, usernames, { ...content, price: detail.price }))
+        return sdk.editPrice(id, content.price);
+      return sdk.edit(id, input, usernames);
+    };
     if (mode !== "check") {
       // The platform's timestamp has second precision. Compare content too.
       if ((expected || job.syncContent) && job.productId) {
@@ -468,12 +474,12 @@ export async function processPublication(
           if (!(await prisma.xianyuPublication.findFirst({ where: lock })))
             return "cancelled";
           phase = "write";
-          await sdk.edit(productId, input, usernames);
+          await edit(productId);
         }
       } else {
         if (differs(detail, usernames, expected)) {
           phase = "write";
-          await sdk.edit(productId, input, usernames);
+          await edit(productId);
           if (detail.product_status !== 22) {
             detail = await sdk.detail(productId);
             if (differs(detail, usernames, expected))

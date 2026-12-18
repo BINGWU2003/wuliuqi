@@ -285,6 +285,17 @@ export function createXianyuClient(
       );
       return request("product/create", JSON.stringify(payload), writeResult);
     },
+    async editPrice(productId: string, priceCents: number) {
+      const price = z.int().positive().parse(priceCents);
+      const result = await request(
+        "product/edit",
+        productBody(productId, { price, notify_url }),
+        writeResult,
+      );
+      if (result.product_id !== productId)
+        throw new XianyuError("闲鱼改价返回了不同的商品编号");
+      return result;
+    },
     async edit(productId: string, input: ListingContent, usernames: string[]) {
       const { price, ...content } = publicContent(input);
       const publish_shop = z

@@ -57,6 +57,21 @@ it("上架和下架使用精确的整数 ID，业务拒绝与网络结果不明�
   );
   expect(send.mock.calls[1]?.[1]?.body).toBe('{"product_id":9007199254740993}');
 });
+it("单独改价不改写标题、描述、图片或店铺", async () => {
+  const send = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      code: 0,
+      data: { product_id: "9007199254740993", product_status: 22 },
+    }),
+  );
+  const sdk = createXianyuClient("a", "b", send);
+  await sdk.editPrice("9007199254740993", 10000);
+  expect(send.mock.calls[0]?.[1]?.body).toBe(
+    '{"product_id":9007199254740993,"price":10000}',
+  );
+  await expect(sdk.editPrice("1", 0)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(1);
+});
 it("仅升级支持 HTTPS 的阿里图片域名", async () => {
   const sdk = createXianyuClient("a", "b", async () =>
     Response.json({

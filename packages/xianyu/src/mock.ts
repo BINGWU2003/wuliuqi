@@ -94,13 +94,15 @@ export function mockTransport(): typeof fetch {
       product.publish_status = product.product_status === 22 ? 3 : 4;
     } else if (path.endsWith("/product/edit")) {
       product.price = body.price;
-      product.title = body.publish_shop[0].title;
-      product.publish_shop = product.publish_shop?.map((row) => ({
-        ...row,
-        ...body.publish_shop.find(
-          (s: Listing) => s.user_name === row.user_name,
-        ),
-      }));
+      if (body.publish_shop) {
+        product.title = body.publish_shop[0].title;
+        product.publish_shop = product.publish_shop?.map((row) => ({
+          ...row,
+          ...body.publish_shop.find(
+            (s: Listing) => s.user_name === row.user_name,
+          ),
+        }));
+      }
     } else if (path.endsWith("/product/publish")) {
       product.product_status = 22;
       product.publish_status = 3;

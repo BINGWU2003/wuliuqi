@@ -49,7 +49,7 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
         writes++;
         if (path.endsWith("/edit")) {
           const body = JSON.parse(String(init?.body));
-          Object.assign(row, body.publish_shop[0]);
+          if (body.publish_shop) Object.assign(row, body.publish_shop[0]);
           d.price = body.price;
         } else if (path.endsWith("/downShelf")) d.product_status = 31;
         else throw Error("不应调用此接口");

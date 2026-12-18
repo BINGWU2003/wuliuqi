@@ -45,6 +45,12 @@ it("两家模拟店铺完整走 SDK，不调用网络或使用真实凭证", asy
   ).toEqual([id + "1", id + "2"]);
   await otherRequest.edit(id, { ...input, price: 100.01 }, names);
   expect((await client.detail(id)).price).toBe(10001);
+  const before = await client.detail(id);
+  await client.editPrice(id, 9900);
+  expect(await client.detail(id)).toMatchObject({
+    price: 9900,
+    publish_shop: before.publish_shop,
+  });
   await client.downShelf(id);
   expect((await client.detail(id)).product_status).toBe(31);
   expect(
