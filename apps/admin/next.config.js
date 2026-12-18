@@ -1,13 +1,18 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async headers() {
+    const platformHeaders = [
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "Referrer-Policy", value: "no-referrer" },
+    ];
     return [
       {
         source: "/platform",
-        headers: [
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
-          { key: "Referrer-Policy", value: "no-referrer" },
-        ],
+        headers: platformHeaders,
+      },
+      {
+        source: "/dashboard/platform",
+        headers: platformHeaders,
       },
     ];
   },
@@ -18,7 +23,6 @@ const nextConfig = {
     "@wuliuqi/domain",
     "@wuliuqi/storage",
     "@wuliuqi/types",
-    "@wuliuqi/ui",
     "@wuliuqi/utils",
     "@wuliuqi/validators",
   ],

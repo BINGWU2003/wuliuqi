@@ -1,0 +1,61 @@
+'use client';
+
+import { Icons } from '@/components/icons';
+import { useTheme } from 'next-themes';
+import * as React from 'react';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Kbd } from '@/components/ui/kbd';
+import { startThemeTransition } from '@/lib/theme-transition';
+
+export function ThemeModeToggle() {
+  const { setTheme, resolvedTheme } = useTheme();
+
+  const handleThemeToggle = React.useCallback(
+    (e?: React.MouseEvent) => {
+      const newMode = resolvedTheme === 'dark' ? 'light' : 'dark';
+      startThemeTransition(() => setTheme(newMode), e);
+    },
+    [resolvedTheme, setTheme]
+  );
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'd' || !e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleThemeToggle();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleThemeToggle]);
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant='ghost'
+            size='icon'
+            className='group/toggle text-muted-foreground hover:text-foreground'
+            onClick={handleThemeToggle}
+          />
+        }
+      >
+        <Icons.brightness />
+        <span className='sr-only'>切换深浅色模式</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        切换深浅色 <Kbd>⌘⇧D</Kbd> <Kbd>D D</Kbd>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
