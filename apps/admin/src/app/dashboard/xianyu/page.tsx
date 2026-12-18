@@ -1,24 +1,16 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { XianyuView } from "@/features/xianyu/components/xianyu-view";
+import { XianyuPendingView } from "@/features/xianyu/components/xianyu-pending-view";
 import XianyuLoading from "./loading";
 
 export const metadata: Metadata = {
-  title: "闲鱼运营",
+  title: "待审核商品",
 };
 
-export default async function XianyuPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ view?: string }>;
-}) {
-  const { view } = await searchParams;
+export default function XianyuPage() {
   return (
     <Suspense fallback={<XianyuLoading />}>
-      <XianyuView
-        key={view ?? "local"}
-        initialView={view === "catalog" ? "catalog" : "local"}
-      />
+      <XianyuPendingView />
     </Suspense>
   );
 }

@@ -115,37 +115,39 @@ function DataTablePaginationContent<TData extends RowData>({
         )}
       </div>
       <div className="flex items-center gap-2 sm:gap-6 lg:gap-8">
-        <div className="hidden items-center gap-2 sm:flex">
-          <p
-            id={pageSizeLabelId}
-            className="text-sm font-medium whitespace-nowrap"
-          >
-            每页条数
-          </p>
-          <Select
-            value={`${pageSize}`}
-            onValueChange={(value) => {
-              if (value == null) return;
-              table.setPageSize(Number(value));
-            }}
-          >
-            <SelectTrigger
-              aria-labelledby={pageSizeLabelId}
-              className="h-8 w-18 [&[data-size]]:h-8"
+        {pageSizeOptions.length > 1 ? (
+          <div className="hidden items-center gap-2 sm:flex">
+            <p
+              id={pageSizeLabelId}
+              className="text-sm font-medium whitespace-nowrap"
             >
-              <SelectValue placeholder={pageSize} />
-            </SelectTrigger>
-            <SelectContent side="top" dir={dir}>
-              <SelectGroup>
-                {pageSizeOptions.map((pageSize) => (
-                  <SelectItem key={pageSize} value={`${pageSize}`}>
-                    {pageSize}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </div>
+              每页条数
+            </p>
+            <Select
+              value={`${pageSize}`}
+              onValueChange={(value) => {
+                if (value == null) return;
+                table.setPageSize(Number(value));
+              }}
+            >
+              <SelectTrigger
+                aria-labelledby={pageSizeLabelId}
+                className="h-8 w-18 [&[data-size]]:h-8"
+              >
+                <SelectValue placeholder={pageSize} />
+              </SelectTrigger>
+              <SelectContent side="top" dir={dir}>
+                <SelectGroup>
+                  {pageSizeOptions.map((pageSize) => (
+                    <SelectItem key={pageSize} value={`${pageSize}`}>
+                      {pageSize}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
         <div
           role="status"
           className="flex items-center justify-center text-sm font-medium whitespace-nowrap"

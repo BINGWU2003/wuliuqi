@@ -1,25 +1,23 @@
 "use client";
 
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { syncDashboard } from "@wuliuqi/domain";
 import Link from "next/link";
+import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
-import { Icons } from "@/components/icons";
+import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
+import { Icons, type Icon } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -30,330 +28,371 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { LoadingButton } from "@/components/ui/loading-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  XIANYU_SYNC_ENDPOINT,
+  XIANYU_SYNC_LABELS,
+} from "@/features/xianyu/constants";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
-import { useAppForm } from "@/lib/form";
-import { PublicationTasks } from "./publication-tasks";
-import { channelLabel } from "@/lib/channel-label";
 import { cn } from "@/lib/utils";
+import {
+  PublicationTasks,
+  usePublicationTasksQuery,
+} from "./publication-tasks";
+import { XianyuAttemptLogTab } from "./xianyu-attempt-log-tab";
+import {
+  XianyuConflictSheet,
+  type XianyuConflict,
+} from "./xianyu-conflict-sheet";
+import { XianyuSyncSettingsSheet } from "./xianyu-sync-settings-sheet";
 
-type Data = Awaited<ReturnType<typeof syncDashboard>>;
-const endpoint = "/api/xianyu/sync";
+type SyncData = Awaited<ReturnType<typeof syncDashboard>>;
+type SyncTab = "logs" | "alerts" | "publications" | "conflicts" | "queue";
 
-const labels: Record<string, string> = {
-  mapping: "关联复核",
-  title: "标题",
-  description: "描述",
-  images: "图片",
-  priceCents: "售价（分）",
-  status: "状态",
-  push: "消息推送",
-  incremental: "增量扫描",
-  full: "全量核对",
-  publication: "后台发布",
-  resolve: "人工裁决",
-  done: "完成",
-  failed: "失败",
-  queued: "排队中",
-};
+const VALID_TABS = new Set<SyncTab>([
+  "logs",
+  "alerts",
+  "publications",
+  "conflicts",
+  "queue",
+]);
 
-const syncSettingsSchema = z.object({
-  enabled: z.boolean(),
-  push: z.boolean(),
-  incremental: z.boolean(),
-  full: z.boolean(),
-  ai: z.boolean(),
-  minutes: z
-    .number({ error: "请输入增量间隔" })
-    .min(1, "最小 1 分钟")
-    .max(1440, "最大 1440 分钟"),
-  retries: z
-    .number({ error: "请输入最大重试次数" })
-    .min(0, "不能小于 0")
-    .max(3, "最大 3 次"),
-});
-
-function formatFieldValue(row: unknown, key: string) {
-  const v = (row as Record<string, unknown>)[key];
-  if (key === "status") return v === 22 ? "在售" : "下架";
-  if (Array.isArray(v)) return v.join("\n");
-  if (v === null || v === undefined) return "—";
-  if (typeof v === "object") return JSON.stringify(v);
-  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
-    return String(v);
-  return "—";
+function mapHashToTab(hash: string): SyncTab | null {
+  if (hash === "#alerts") return "alerts";
+  if (hash === "#publications") return "publications";
+  if (hash === "#errors" || hash === "#history") return "queue";
+  if (hash === "#conflicts") return "conflicts";
+  return null;
 }
 
-export function XianyuSyncView({
-  settingsOnly = false,
-}: {
-  settingsOnly?: boolean;
-}) {
+export function XianyuSyncView() {
   const queryClient = useQueryClient();
+  const [params, setParams] = useQueryStates(
+    {
+      tab: parseAsString.withDefault("logs"),
+      account: parseAsString.withDefault(""),
+      logPage: parseAsInteger.withDefault(1),
+    },
+    { shallow: true },
+  );
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [selectedConflict, setSelectedConflict] =
+    useState<XianyuConflict | null>(null);
+
+  const activeTab: SyncTab = VALID_TABS.has(params.tab as SyncTab)
+    ? (params.tab as SyncTab)
+    : "logs";
+
+  useEffect(() => {
+    const syncHash = () => {
+      const target = mapHashToTab(window.location.hash);
+      if (target) {
+        void setParams({ tab: target });
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, [setParams]);
+
   const syncQuery = useQuery({
     queryKey: ["xianyu", "sync"],
-    queryFn: () => requestJson<Data>(endpoint),
+    queryFn: () => requestJson<SyncData>(XIANYU_SYNC_ENDPOINT),
   });
+
+  const publicationsQuery = usePublicationTasksQuery();
 
   const actionMutation = useMutation({
     mutationFn: (body: object) =>
-      requestJson<Data>(endpoint, {
+      requestJson<SyncData>(XIANYU_SYNC_ENDPOINT, {
         method: "POST",
         body: JSON.stringify(body),
       }),
-    onSuccess: (nextData) => {
+    onSuccess: (nextData, variables) => {
       queryClient.setQueryData(["xianyu", "sync"], nextData);
       void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
-      toast.success("已处理，请核对同步记录");
+      const action = (variables as { action?: string }).action;
+      if (action === "resolve") {
+        setSelectedConflict(null);
+        toast.success("冲突裁决已提交，正在同步更新");
+      } else if (action === "ack") {
+        toast.success("已标记告警为已知悉");
+      } else {
+        toast.success("已重新入队，请稍后核对同步记录");
+      }
     },
     onError: (err) => toast.error(errorMessage(err, "同步操作失败")),
   });
 
-  const settingsForm = useAppForm({
-    defaultValues: {
-      enabled: false,
-      push: false,
-      incremental: false,
-      full: false,
-      ai: false,
-      minutes: 5 as number | undefined,
-      retries: 3 as number | undefined,
-    },
-    validators: {
-      onSubmit: syncSettingsSchema,
-    },
-    onSubmit: async ({ value }) => {
-      await actionMutation.mutateAsync({
-        action: "settings",
-        options: {
-          enabled: value.enabled,
-          push: value.push,
-          incremental: value.incremental,
-          full: value.full,
-          ai: value.ai,
-          minutes: value.minutes ?? 5,
-          retries: value.retries ?? 3,
-        },
-      });
-    },
-  });
-
   const data = syncQuery.data;
+  const alertsCount = data?.alerts.count ?? 0;
+  const conflictsCount = data?.conflicts.length ?? 0;
+  const errorsCount = data?.errors.length ?? 0;
+  const publicationsCount = publicationsQuery.data?.result.list.length ?? 0;
+  const isRefreshing = syncQuery.isFetching || publicationsQuery.isFetching;
 
-  useEffect(() => {
-    if (!data?.options) return;
-    settingsForm.reset({
-      enabled: data.options.enabled,
-      push: data.options.push,
-      incremental: data.options.incremental,
-      full: data.options.full,
-      ai: data.options.ai,
-      minutes: data.options.minutes,
-      retries: data.options.retries,
-    });
-  }, [data?.options, settingsForm]);
+  const pendingAction = actionMutation.isPending
+    ? (actionMutation.variables as {
+        action?: string;
+        key?: string;
+        id?: string;
+      })
+    : undefined;
 
-  const busy = actionMutation.isPending || syncQuery.isFetching;
+  const kpiCards: Array<{
+    tab: SyncTab;
+    title: string;
+    value: number;
+    badge: string;
+    highlight: boolean;
+    footer: string;
+    icon: Icon;
+  }> = [
+    {
+      tab: "alerts",
+      title: "待确认告警",
+      value: alertsCount,
+      badge: alertsCount > 0 ? "需关注" : "正常",
+      highlight: alertsCount > 0,
+      footer: `共 ${data?.alerts.list.length ?? 0} 条站内告警记录`,
+      icon: Icons.notification,
+    },
+    {
+      tab: "conflicts",
+      title: "待裁决冲突",
+      value: conflictsCount,
+      badge: conflictsCount > 0 ? "待处理" : "无冲突",
+      highlight: conflictsCount > 0,
+      footer: "支持按字段逐项对比与裁决",
+      icon: Icons.warning,
+    },
+    {
+      tab: "queue",
+      title: "待重试异常",
+      value: errorsCount,
+      badge: `队列 ${data?.queued ?? 0}`,
+      highlight: errorsCount > 0,
+      footer: `最近同步记录 ${data?.history.length ?? 0} 条`,
+      icon: Icons.refresh,
+    },
+    {
+      tab: "publications",
+      title: "待处理发布任务",
+      value: publicationsCount,
+      badge: publicationsQuery.data?.result.enabled
+        ? "已启用写入"
+        : "未启用写入",
+      highlight: publicationsCount > 0,
+      footer: "涵盖上架更新、下架与异常恢复",
+      icon: Icons.send,
+    },
+  ];
 
-  if (settingsOnly)
-    return data ? (
-      <details className="space-y-2">
-        <summary className="cursor-pointer">
-          同步设置 · {data.options.enabled ? "已开启" : "已暂停"}
-        </summary>{" "}
-        <Card className="shadow-none">
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-base">同步策略与调度</CardTitle>
-                <CardDescription className="mt-1">
-                  {data.options.enabled ? "同步已开启" : "同步已暂停"} · 待处理{" "}
-                  {data.queued} · 最近增量扫描{" "}
-                  {data.cursor
-                    ? new Date(data.cursor * 1000).toLocaleString()
-                    : "暂无"}{" "}
-                  · 全量扫描 {data.fullDay || "暂无"}
-                </CardDescription>
-              </div>
-              <div className="flex gap-2">
-                {(["incremental", "full"] as const).map((manual) => (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    key={manual}
-                    disabled={busy || !data.options.enabled}
-                    onClick={() =>
-                      actionMutation.mutate({ action: "scan", manual })
-                    }
-                  >
-                    立即{labels[manual]}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form
-              className="space-y-4"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void settingsForm.handleSubmit();
-              }}
-            >
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <settingsForm.AppField name="enabled">
-                  {(field) => (
-                    <field.CheckboxField label="同步总开关" disabled={busy} />
-                  )}
-                </settingsForm.AppField>
-                <settingsForm.AppField name="push">
-                  {(field) => (
-                    <field.CheckboxField
-                      label={labels.push ?? "消息推送"}
-                      disabled={busy}
-                    />
-                  )}
-                </settingsForm.AppField>
-                <settingsForm.AppField name="incremental">
-                  {(field) => (
-                    <field.CheckboxField
-                      label={labels.incremental ?? "增量扫描"}
-                      disabled={busy}
-                    />
-                  )}
-                </settingsForm.AppField>
-                <settingsForm.AppField name="full">
-                  {(field) => (
-                    <field.CheckboxField
-                      label={labels.full ?? "全量核对"}
-                      disabled={busy}
-                    />
-                  )}
-                </settingsForm.AppField>
-                <settingsForm.AppField name="ai">
-                  {(field) => (
-                    <field.CheckboxField label="AI 属性建议" disabled={busy} />
-                  )}
-                </settingsForm.AppField>
-              </div>
-
-              <div className="flex flex-wrap items-start gap-4">
-                <div className="w-36">
-                  <settingsForm.AppField name="minutes">
-                    {(field) => (
-                      <field.TextField
-                        label="增量间隔（分钟）"
-                        required
-                        type="number"
-                        min={1}
-                        max={1440}
-                        disabled={busy}
-                      />
-                    )}
-                  </settingsForm.AppField>
-                </div>
-                <div className="w-32">
-                  <settingsForm.AppField name="retries">
-                    {(field) => (
-                      <field.TextField
-                        label="最多重试"
-                        required
-                        type="number"
-                        min={0}
-                        max={3}
-                        disabled={busy}
-                      />
-                    )}
-                  </settingsForm.AppField>
-                </div>
-                <div className="pt-6">
-                  <settingsForm.AppForm>
-                    <settingsForm.SubmitButton disabled={busy}>
-                      保存设置
-                    </settingsForm.SubmitButton>
-                  </settingsForm.AppForm>
-                </div>
-              </div>
-            </form>
-            <p className="text-muted-foreground text-xs">
-              暂停后推送仍会入库。扫描按批执行，剩余任务由定时调度继续处理。失败的扫描需先重试。
-            </p>
-          </CardContent>
-        </Card>
-      </details>
-    ) : (
-      <p>{syncQuery.error ? "加载同步设置失败" : "加载同步设置…"}</p>
-    );
   return (
     <PageContainer
-      pageTitle="闲鱼同步日志"
-      pageDescription="管理同步告警、增量/全量扫描策略、冲突裁决与重试队列。"
+      pageTitle="同步日志"
+      pageDescription="集中监控双向同步记录、站内告警、发布重试、字段冲突裁决与同步队列。"
       pageHeaderAction={
         <>
+          <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+            <Icons.settings className="size-4" />
+            同步设置
+            {data ? (
+              <Badge
+                variant={data.options.enabled ? "default" : "secondary"}
+                className="ml-1 h-4 px-1.5 text-[10px]"
+              >
+                {data.options.enabled ? "已开启" : "已暂停"}
+              </Badge>
+            ) : null}
+          </Button>
           <Link
             href="/dashboard/xianyu"
             className={cn(buttonVariants({ variant: "outline" }))}
           >
-            <Icons.chevronLeft className="size-4" />
-            返回商品管理
+            <Icons.forms className="size-4" />
+            待审核商品
           </Link>
-          <Button
+          <LoadingButton
             variant="outline"
-            disabled={busy}
+            loading={isRefreshing}
+            loadingLabel="刷新中…"
             onClick={() =>
               void queryClient.invalidateQueries({ queryKey: ["xianyu"] })
             }
           >
-            <Icons.refresh
-              className={cn("size-4", syncQuery.isFetching && "animate-spin")}
-            />
+            <Icons.refresh className="size-4" />
             刷新
-          </Button>
+          </LoadingButton>
         </>
       }
     >
-      <div className="space-y-5 text-sm">
-        <AttemptLog />
-        <details id="publications" open>
-          <summary className="mb-3 cursor-pointer">发布异常与重试</summary>
-          <PublicationTasks />
-        </details>
+      <div className="flex flex-1 flex-col gap-5">
         {syncQuery.isError ? (
           <Alert variant="destructive">
             <Icons.alertCircle className="size-4" />
             <AlertDescription>
-              {errorMessage(syncQuery.error, "加载同步日志失败")}
+              {errorMessage(syncQuery.error, "加载同步状态失败")}
             </AlertDescription>
           </Alert>
         ) : null}
 
+        {/* Top KPI Overview Cards */}
         {syncQuery.isLoading && !data ? (
-          <XianyuSyncSkeleton />
-        ) : data ? (
-          <div
-            aria-busy={syncQuery.isFetching || undefined}
-            className={cn(
-              "space-y-5 transition-opacity",
-              syncQuery.isFetching && "opacity-60 delay-150",
-            )}
-          >
-            <Card id="alerts" className="shadow-none">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Card key={index}>
+                <CardHeader>
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="mt-2 h-8 w-20" />
+                  <CardAction>
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </CardAction>
+                </CardHeader>
+                <CardFooter>
+                  <Skeleton className="h-3 w-36" />
+                </CardFooter>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <div className="*:data-[slot=card]:from-primary/5 *:data-[slot=card]:to-card dark:*:data-[slot=card]:bg-card grid grid-cols-1 gap-4 *:data-[slot=card]:bg-gradient-to-t *:data-[slot=card]:shadow-xs sm:grid-cols-2 xl:grid-cols-4">
+            {kpiCards.map((card) => {
+              const Icon = card.icon;
+              const isCurrent = activeTab === card.tab;
+              return (
+                <Card
+                  key={card.tab}
+                  className={cn(
+                    "@container/card cursor-pointer transition-colors hover:border-primary/40",
+                    isCurrent && "border-primary/60",
+                  )}
+                  onClick={() => void setParams({ tab: card.tab })}
+                >
+                  <CardHeader>
+                    <CardDescription className="flex items-center gap-1.5">
+                      <Icon className="size-4" />
+                      {card.title}
+                    </CardDescription>
+                    <CardTitle className="text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">
+                      {card.value}
+                    </CardTitle>
+                    <CardAction>
+                      <Badge
+                        variant={card.highlight ? "destructive" : "outline"}
+                        className="tabular-nums"
+                      >
+                        {card.badge}
+                      </Badge>
+                    </CardAction>
+                  </CardHeader>
+                  <CardFooter className="text-muted-foreground text-xs">
+                    {card.footer}
+                  </CardFooter>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Main Tabbed Workspace */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => void setParams({ tab: value })}
+          className="flex flex-1 flex-col gap-4"
+        >
+          <TabsList className="h-auto w-fit flex-wrap">
+            <TabsTrigger value="logs">双向同步记录</TabsTrigger>
+            <TabsTrigger value="alerts">
+              站内告警
+              {alertsCount > 0 ? (
+                <Badge
+                  variant="destructive"
+                  className="ml-1.5 h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {alertsCount}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="publications">
+              发布任务
+              {publicationsCount > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="ml-1.5 h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {publicationsCount}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="conflicts">
+              冲突裁决
+              {conflictsCount > 0 ? (
+                <Badge
+                  variant="destructive"
+                  className="ml-1.5 h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {conflictsCount}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+            <TabsTrigger value="queue">
+              同步队列与异常
+              {errorsCount > 0 ? (
+                <Badge
+                  variant="destructive"
+                  className="ml-1.5 h-4 px-1.5 text-[10px] tabular-nums"
+                >
+                  {errorsCount}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Tab 1: Bidirectional Sync Attempt Logs */}
+          <TabsContent value="logs" className="mt-0 flex flex-1 flex-col">
+            <XianyuAttemptLogTab
+              onSwitchTab={(target) => void setParams({ tab: target })}
+            />
+          </TabsContent>
+
+          {/* Tab 2: In-app Alerts */}
+          <TabsContent value="alerts" className="mt-0">
+            <Card className="shadow-none">
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">站内告警</CardTitle>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">站内告警</CardTitle>
+                    <CardDescription>
+                      同步失败、映射异常或紧急发布提醒会第一时间推送到此。
+                    </CardDescription>
+                  </div>
                   <Badge
-                    variant={
-                      data.alerts.count > 0 ? "destructive" : "secondary"
-                    }
+                    variant={alertsCount > 0 ? "destructive" : "secondary"}
                   >
-                    {data.alerts.count} 条待确认
+                    {alertsCount} 条待确认
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3">
-                {data.alerts.list.length === 0 ? (
-                  <Empty className="border-0 py-6">
+              <CardContent
+                aria-busy={syncQuery.isFetching || undefined}
+                className={cn(
+                  "space-y-3 transition-opacity",
+                  syncQuery.isFetching && "opacity-60 delay-150",
+                )}
+              >
+                {syncQuery.isLoading && !data ? (
+                  <div className="space-y-3">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <Skeleton key={idx} className="h-14 w-full rounded-lg" />
+                    ))}
+                  </div>
+                ) : !data || data.alerts.list.length === 0 ? (
+                  <Empty className="border-0 py-8">
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
                         <Icons.checks />
@@ -365,443 +404,359 @@ export function XianyuSyncView({
                     </EmptyHeader>
                   </Empty>
                 ) : (
-                  data.alerts.list.map((a) => (
-                    <div
-                      className="border-border flex flex-wrap items-center gap-3 border-t pt-3 first:border-t-0 first:pt-0"
-                      key={a.key}
-                    >
-                      <span
-                        className={cn(
-                          "flex-1",
-                          a.acknowledgedBy
-                            ? "text-muted-foreground"
-                            : "text-destructive font-medium",
-                        )}
+                  <div className="divide-border divide-y">
+                    {data.alerts.list.map((alert) => (
+                      <div
+                        key={alert.key}
+                        className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
                       >
-                        {a.message}
-                      </span>
-                      <time className="text-muted-foreground text-xs">
-                        {new Date(a.updatedAt).toLocaleString()}
-                      </time>
-                      {a.accountId ? (
-                        <Link
-                          className="text-primary text-xs underline underline-offset-2"
-                          href={`/dashboard/xianyu/operations?accountId=${a.accountId}`}
-                        >
-                          商品历史
-                        </Link>
-                      ) : null}
-                      {a.productId ? (
-                        <Link
-                          className="text-primary text-xs underline underline-offset-2"
-                          href={`/dashboard/xianyu/sync?accountId=${a.productId}`}
-                        >
-                          管家 {a.productId} · 核对关联
-                        </Link>
-                      ) : null}
-                      {a.key.startsWith("publication/") ? (
-                        <Link
-                          className="text-primary text-xs underline underline-offset-2"
-                          href="#publications"
-                        >
-                          发布任务
-                        </Link>
-                      ) : null}
-                      {a.key.startsWith("urgent/") ? (
-                        <Badge variant="destructive">立即处理</Badge>
-                      ) : a.acknowledgedBy ? (
-                        <Badge variant="outline">
-                          成员 #{a.acknowledgedBy} 已知悉
-                        </Badge>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            actionMutation.mutate({
-                              action: "ack",
-                              key: a.key,
-                              version: a.updatedAt,
-                            })
-                          }
-                        >
-                          标为已知悉
-                        </Button>
-                      )}
-                    </div>
-                  ))
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div
+                            className={cn(
+                              "text-sm",
+                              alert.acknowledgedBy
+                                ? "text-muted-foreground"
+                                : "text-destructive font-medium",
+                            )}
+                          >
+                            {alert.message}
+                          </div>
+                          <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-xs">
+                            <time>
+                              {new Date(alert.updatedAt).toLocaleString()}
+                            </time>
+                            {alert.accountId ? (
+                              <Link
+                                className="text-primary underline underline-offset-4"
+                                href={`/dashboard/xianyu/operations?accountId=${alert.accountId}`}
+                              >
+                                查看商品历史
+                              </Link>
+                            ) : null}
+                            {alert.productId ? (
+                              <button
+                                type="button"
+                                className="text-primary underline underline-offset-4"
+                                onClick={() =>
+                                  void setParams({
+                                    tab: "logs",
+                                    account: alert.productId ?? "",
+                                    logPage: 1,
+                                  })
+                                }
+                              >
+                                管家 {alert.productId} · 查看同步记录
+                              </button>
+                            ) : null}
+                            {alert.key.startsWith("publication/") ? (
+                              <button
+                                type="button"
+                                className="text-primary underline underline-offset-4"
+                                onClick={() =>
+                                  void setParams({ tab: "publications" })
+                                }
+                              >
+                                前往发布任务
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0">
+                          {alert.key.startsWith("urgent/") ? (
+                            <Badge variant="destructive">立即处理</Badge>
+                          ) : alert.acknowledgedBy ? (
+                            <Badge variant="outline">
+                              成员 #{alert.acknowledgedBy} 已知悉
+                            </Badge>
+                          ) : (
+                            <LoadingButton
+                              size="sm"
+                              variant="outline"
+                              loading={
+                                pendingAction?.action === "ack" &&
+                                pendingAction.key === alert.key
+                              }
+                              loadingLabel="处理中…"
+                              disabled={actionMutation.isPending}
+                              onClick={() =>
+                                actionMutation.mutate({
+                                  action: "ack",
+                                  key: alert.key,
+                                  version: alert.updatedAt,
+                                })
+                              }
+                            >
+                              标为已知悉
+                            </LoadingButton>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </CardContent>
             </Card>
+          </TabsContent>
 
-            {data.conflicts.length > 0 ? (
+          {/* Tab 3: Publication Tasks */}
+          <TabsContent value="publications" className="mt-0">
+            <PublicationTasks />
+          </TabsContent>
+
+          {/* Tab 4: Conflict Resolution */}
+          <TabsContent value="conflicts" className="mt-0">
+            {syncQuery.isLoading && !data ? (
               <div className="space-y-3">
-                <h2 className="text-base font-semibold">
-                  待裁决冲突 · {data.conflicts.length}
-                </h2>
-                {data.conflicts.map((c) => (
-                  <Card key={c.version} className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        管家商品 {c.productId}
-                      </CardTitle>
+                {Array.from({ length: 2 }).map((_, idx) => (
+                  <Skeleton key={idx} className="h-32 w-full rounded-xl" />
+                ))}
+              </div>
+            ) : !data || data.conflicts.length === 0 ? (
+              <Empty className="border py-12">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Icons.checks />
+                  </EmptyMedia>
+                  <EmptyTitle>暂无待裁决冲突</EmptyTitle>
+                  <EmptyDescription>
+                    后台与闲鱼两端字段目前保持一致，没有需要人工裁决的冲突。
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {data.conflicts.map((conflict) => (
+                  <Card key={conflict.version} className="shadow-none">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <CardTitle className="font-mono text-base">
+                          管家商品 {conflict.productId}
+                        </CardTitle>
+                        <Badge variant="destructive">
+                          {conflict.fields.length} 项字段冲突
+                        </Badge>
+                      </div>
+                      <CardDescription>
+                        两端均发生修改，请选择各字段保留的版本。
+                      </CardDescription>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                      {Object.keys(labels)
-                        .filter(
-                          (k) =>
-                            JSON.stringify(
-                              (c.local as Record<string, unknown>)[k],
-                            ) !==
-                            JSON.stringify(
-                              (c.remote as Record<string, unknown>)[k],
-                            ),
-                        )
-                        .map((k) => (
-                          <div
-                            key={k}
-                            className="grid grid-cols-2 gap-3 break-all"
-                          >
-                            <strong className="col-span-2">{labels[k]}</strong>
-                            <p>后台 · {formatFieldValue(c.local, k)}</p>
-                            <p>闲鱼 · {formatFieldValue(c.remote, k)}</p>
-                          </div>
-                        ))}
-                      <div className="flex gap-2">
-                        {(["local", "remote"] as const).map((side) => (
-                          <Button
-                            key={side}
-                            size="sm"
-                            disabled={busy || !data.options.enabled}
-                            onClick={() =>
-                              actionMutation.mutate({
-                                action: "resolve",
-                                resolution: {
-                                  productId: c.productId,
-                                  version: c.version,
-                                  choices: Object.fromEntries(
-                                    c.fields.map((k) => [k, side]),
-                                  ),
-                                },
-                              })
-                            }
-                          >
-                            {side === "local"
-                              ? "以后台为准，覆盖闲鱼"
-                              : "以闲鱼为准，更新后台"}
-                          </Button>
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {conflict.fields.map((field) => (
+                          <Badge key={field} variant="secondary">
+                            {XIANYU_SYNC_LABELS[field] ?? field}
+                          </Badge>
                         ))}
                       </div>
+                      <Button
+                        size="sm"
+                        disabled={!data.options.enabled}
+                        onClick={() => setSelectedConflict(conflict)}
+                      >
+                        <Icons.adjustments className="size-4" />
+                        对比并裁决
+                      </Button>
                     </CardContent>
                   </Card>
                 ))}
               </div>
-            ) : null}
+            )}
+          </TabsContent>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              {(["errors", "history"] as const).map((tab) => (
-                <Card id={tab} key={tab} className="shadow-none">
-                  <CardHeader>
-                    <CardTitle className="text-base">
-                      {tab === "errors" ? "待重试异常" : "最近同步记录"}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {data[tab].length === 0 ? (
-                      <Empty className="border-0 py-6">
-                        <EmptyHeader>
-                          <EmptyMedia variant="icon">
-                            {tab === "errors" ? (
-                              <Icons.checks />
-                            ) : (
-                              <Icons.history />
-                            )}
-                          </EmptyMedia>
-                          <EmptyTitle>
-                            {tab === "errors"
-                              ? "暂无待重试异常"
-                              : "暂无同步记录"}
-                          </EmptyTitle>
-                          <EmptyDescription>
-                            {tab === "errors"
-                              ? "当前没有失败待重试的同步任务。"
-                              : "执行同步或收到闲鱼推送后将在此展示历史记录。"}
-                          </EmptyDescription>
-                        </EmptyHeader>
-                      </Empty>
-                    ) : (
-                      data[tab].map((t) => (
-                        <div
-                          key={t.id}
-                          className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs first:border-t-0 first:pt-0"
+          {/* Tab 5: Retry Queue & Recent History */}
+          <TabsContent value="queue" className="mt-0">
+            <div
+              aria-busy={syncQuery.isFetching || undefined}
+              className={cn(
+                "grid gap-4 transition-opacity lg:grid-cols-2",
+                syncQuery.isFetching && "opacity-60 delay-150",
+              )}
+            >
+              {(["errors", "history"] as const).map((section) => {
+                const items = data?.[section] ?? [];
+                return (
+                  <Card key={section} className="shadow-none">
+                    <CardHeader>
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-base">
+                          {section === "errors" ? "待重试异常" : "最近同步记录"}
+                        </CardTitle>
+                        <Badge
+                          variant={
+                            section === "errors" && items.length > 0
+                              ? "destructive"
+                              : "secondary"
+                          }
                         >
-                          <div className="space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge
-                                variant={
-                                  t.state === "failed"
-                                    ? "destructive"
-                                    : "secondary"
-                                }
-                              >
-                                {labels[t.state] ?? t.state}
-                              </Badge>
-                              <span className="font-medium">
-                                {labels[t.source] ?? t.source} ·{" "}
-                                {t.productId || "列表"}
-                              </span>
-                              {t.attempts ? (
-                                <span className="text-muted-foreground">
-                                  失败 {t.attempts} 次
-                                </span>
+                          {items.length} 条
+                        </Badge>
+                      </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {syncQuery.isLoading && !data ? (
+                        <div className="space-y-3">
+                          {Array.from({ length: 3 }).map((_, idx) => (
+                            <Skeleton
+                              key={idx}
+                              className="h-14 w-full rounded-lg"
+                            />
+                          ))}
+                        </div>
+                      ) : items.length === 0 ? (
+                        <Empty className="border-0 py-8">
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              {section === "errors" ? (
+                                <Icons.checks />
+                              ) : (
+                                <Icons.history />
+                              )}
+                            </EmptyMedia>
+                            <EmptyTitle>
+                              {section === "errors"
+                                ? "暂无待重试异常"
+                                : "暂无同步记录"}
+                            </EmptyTitle>
+                            <EmptyDescription>
+                              {section === "errors"
+                                ? "当前没有失败待重试的同步任务。"
+                                : "执行同步或收到闲鱼推送后将在此展示历史记录。"}
+                            </EmptyDescription>
+                          </EmptyHeader>
+                        </Empty>
+                      ) : (
+                        <div className="divide-border divide-y">
+                          {items.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-wrap items-center justify-between gap-2 py-3 text-xs first:pt-0 last:pb-0"
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge
+                                    variant={
+                                      item.state === "failed"
+                                        ? "destructive"
+                                        : "secondary"
+                                    }
+                                  >
+                                    {XIANYU_SYNC_LABELS[item.state] ??
+                                      item.state}
+                                  </Badge>
+                                  <span className="font-medium">
+                                    {XIANYU_SYNC_LABELS[item.source] ??
+                                      item.source}{" "}
+                                    · {item.productId || "列表"}
+                                  </span>
+                                  {item.attempts ? (
+                                    <span className="text-muted-foreground">
+                                      失败 {item.attempts} 次
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {item.message ? (
+                                  <p className="text-muted-foreground">
+                                    {item.message}
+                                  </p>
+                                ) : null}
+                                <p className="text-muted-foreground font-mono">
+                                  {new Date(item.updatedAt).toLocaleString()}
+                                </p>
+                              </div>
+                              {item.state === "failed" ? (
+                                <LoadingButton
+                                  size="sm"
+                                  variant="outline"
+                                  loading={
+                                    pendingAction?.action === "retry" &&
+                                    pendingAction.id === item.id
+                                  }
+                                  loadingLabel="入队中…"
+                                  disabled={actionMutation.isPending}
+                                  onClick={() =>
+                                    actionMutation.mutate({
+                                      action: "retry",
+                                      id: item.id,
+                                    })
+                                  }
+                                >
+                                  重新入队
+                                </LoadingButton>
                               ) : null}
                             </div>
-                            <p className="text-muted-foreground">{t.message}</p>
-                            <p className="text-muted-foreground">
-                              {new Date(t.updatedAt).toLocaleString()}
-                            </p>
-                          </div>
-                          {t.state === "failed" ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() =>
-                                actionMutation.mutate({
-                                  action: "retry",
-                                  id: t.id,
-                                })
-                              }
-                            >
-                              重新入队
-                            </Button>
-                          ) : null}
+                          ))}
                         </div>
-                      ))
-                    )}
-                  </CardContent>
-                </Card>
-              ))}
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
-          </div>
-        ) : null}
+          </TabsContent>
+        </Tabs>
       </div>
+
+      {/* Sync Settings Sheet */}
+      <XianyuSyncSettingsSheet
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+      />
+
+      {/* Per-Field Conflict Resolution Sheet */}
+      <XianyuConflictSheet
+        conflict={selectedConflict}
+        syncEnabled={Boolean(data?.options.enabled)}
+        submitting={
+          actionMutation.isPending && pendingAction?.action === "resolve"
+        }
+        onClose={() => setSelectedConflict(null)}
+        onResolve={(resolution) =>
+          actionMutation.mutate({ action: "resolve", resolution })
+        }
+      />
     </PageContainer>
   );
 }
 
 export function XianyuSyncSkeleton() {
   return (
-    <div role="status" aria-label="闲鱼同步数据加载中" className="space-y-4">
-      <Card className="shadow-none">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <Skeleton className="h-5 w-24" />
-            <Skeleton className="h-5 w-20 rounded-full" />
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-4 w-1/2" />
-        </CardContent>
-      </Card>
-      <Card className="shadow-none">
-        <CardHeader>
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-4 w-64" />
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="space-y-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-9 w-full" />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {Array.from({ length: 2 }).map((_, i) => (
-          <Card key={i} className="shadow-none">
+    <div role="status" aria-label="同步日志加载中" className="space-y-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Card key={index}>
             <CardHeader>
-              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="mt-2 h-8 w-20" />
+              <CardAction>
+                <Skeleton className="h-5 w-14 rounded-full" />
+              </CardAction>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {Array.from({ length: 3 }).map((__, j) => (
-                <div key={j} className="space-y-1.5">
-                  <Skeleton className="h-4 w-40" />
-                  <Skeleton className="h-3.5 w-64" />
-                </div>
-              ))}
-            </CardContent>
+            <CardFooter>
+              <Skeleton className="h-3 w-36" />
+            </CardFooter>
           </Card>
         ))}
       </div>
+      <div className="flex flex-wrap gap-2">
+        {Array.from({ length: 5 }).map((_, index) => (
+          <Skeleton key={index} className="h-9 w-28 rounded-md" />
+        ))}
+      </div>
+      <DataTableSkeleton
+        columnCount={7}
+        rowCount={8}
+        filterCount={4}
+        cellWidths={[
+          "164px",
+          "148px",
+          "108px",
+          "112px",
+          "96px",
+          "260px",
+          "136px",
+        ]}
+      />
     </div>
-  );
-}
-
-function AttemptLog() {
-  const [filters, setFilters] = useState<Record<string, string>>({});
-  const [page, setPage] = useState(1);
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("accountId");
-    if (id) setFilters({ account: id });
-  }, []);
-  const query = useQuery({
-    queryKey: ["xianyu", "logs", filters, page],
-    queryFn: () =>
-      requestJson<
-        Awaited<ReturnType<typeof import("@wuliuqi/domain").syncLogs>>
-      >(
-        "/api/xianyu?view=logs&" +
-          new URLSearchParams({ ...filters, page: String(page) }),
-      ),
-    placeholderData: keepPreviousData,
-  });
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>双向同步记录</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <form
-          key={filters.account}
-          className="flex flex-wrap gap-2 [&_input]:border [&_select]:border [&_input]:p-2 [&_select]:p-2 [&_select]:bg-background"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = Object.fromEntries(
-              new FormData(e.currentTarget),
-            ) as Record<string, string>;
-            for (const k of Object.keys(f)) if (!f[k]) delete f[k];
-            for (const k of ["from", "to"])
-              if (f[k])
-                f[k] = new Date(
-                  f[k] + (k === "from" ? "T00:00:00" : "T24:00:00"),
-                ).toISOString();
-            setFilters(f);
-            setPage(1);
-          }}
-        >
-          <input
-            name="account"
-            placeholder="账号编号、ID 或管家编号"
-            defaultValue={filters.account}
-          />
-          <input name="shopId" placeholder="店铺授权编号" />
-          <input type="date" name="from" aria-label="开始日期" />
-          <input type="date" name="to" aria-label="结束日期" />
-          <select name="direction" aria-label="方向">
-            <option value="">全部方向</option>
-            <option value="in">闲鱼 → 后台</option>
-            <option value="out">后台 → 闲鱼</option>
-            <option value="system">系统</option>
-          </select>
-          <select name="result" aria-label="结果">
-            <option value="">全部结果</option>
-            <option value="done">成功</option>
-            <option value="failed">失败</option>
-            <option value="pending">待确认</option>
-            <option value="unknown">未知</option>
-            <option value="conflict">冲突</option>
-          </select>
-          <Button type="submit">查询</Button>
-        </form>
-        {query.error && (
-          <p role="alert" className="text-destructive text-sm">
-            {errorMessage(query.error, "查询失败")}
-          </p>
-        )}
-        {query.isLoading ? (
-          <div role="status" aria-label="同步记录加载中" className="space-y-2">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <div
-                key={index}
-                className="border-border flex items-center gap-3 border-t py-2.5"
-              >
-                <Skeleton className="h-4 w-36" />
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 flex-1" />
-              </div>
-            ))}
-          </div>
-        ) : query.data && query.data.list.length === 0 ? (
-          <Empty className="border-0 py-6">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Icons.search />
-              </EmptyMedia>
-              <EmptyTitle>暂无匹配的同步记录</EmptyTitle>
-              <EmptyDescription>
-                尝试调整筛选条件，或等待新的同步任务产生记录。
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <div
-            aria-busy={query.isFetching || undefined}
-            className={cn(
-              "transition-opacity",
-              query.isFetching && "opacity-60 delay-150",
-            )}
-          >
-            {query.data?.list.map((l) => (
-              <details key={l.id} className="border-t py-2">
-                <summary className="cursor-pointer">
-                  {new Date(l.createdAt).toLocaleString()} ·{" "}
-                  {l.serialNumber ?? l.productId ?? "系统"} ·{" "}
-                  {l.direction === "in"
-                    ? "闲鱼 → 后台"
-                    : l.direction === "out"
-                      ? "后台 → 闲鱼"
-                      : "系统"}{" "}
-                  · {l.action} ·{" "}
-                  <b className={l.result !== "done" ? "text-destructive" : ""}>
-                    {channelLabel(l.result)}
-                  </b>{" "}
-                  {l.message}
-                </summary>
-                <p>
-                  店铺 {l.shopId ?? "—"} · 商品 {l.productId ?? "—"} · 来源{" "}
-                  {l.source} · 重试 {l.attempt} 次 · 任务 {l.taskId ?? "—"}
-                </p>
-                {l.changes != null && (
-                  <pre className="bg-muted overflow-auto p-3 text-xs">
-                    {JSON.stringify(l.changes, null, 2)}
-                  </pre>
-                )}
-                {l.result !== "done" && (
-                  <Link
-                    className="underline"
-                    href={l.direction === "out" ? "#publications" : "#errors"}
-                  >
-                    核对与重试
-                  </Link>
-                )}
-              </details>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-3">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-          >
-            上一页
-          </Button>
-          第 {page} 页 · 共 {query.data?.count ?? 0} 条
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={page * 30 >= (query.data?.count ?? 0)}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
   );
 }

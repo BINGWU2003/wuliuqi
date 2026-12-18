@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useMemo } from "react";
 
 type BreadcrumbItem = {
@@ -30,6 +30,11 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
     { title: "闲鱼运营", link: "/dashboard/xianyu" },
     { title: "同步日志", link: "/dashboard/xianyu/sync" },
   ],
+  "/dashboard/xianyu/shops": [
+    { title: "工作台", link: "/dashboard/accounts" },
+    { title: "闲鱼运营", link: "/dashboard/xianyu" },
+    { title: "店铺管理", link: "/dashboard/xianyu/shops" },
+  ],
   "/dashboard/xianyu/operations": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu" },
@@ -57,18 +62,8 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
 
 export function useBreadcrumbs() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const view = searchParams.get("view");
 
   return useMemo(() => {
-    if (pathname === "/dashboard/xianyu" && view === "catalog") {
-      return [
-        { title: "工作台", link: "/dashboard/accounts" },
-        { title: "闲鱼运营", link: "/dashboard/xianyu" },
-        { title: "店铺管理", link: "/dashboard/xianyu?view=catalog" },
-      ];
-    }
-
     if (routeMapping[pathname]) {
       return routeMapping[pathname];
     }
@@ -88,5 +83,5 @@ export function useBreadcrumbs() {
         link: path,
       };
     });
-  }, [pathname, view]);
+  }, [pathname]);
 }
