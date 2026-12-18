@@ -111,6 +111,16 @@ DATABASE_POOL_TIMEOUT="20"
 
 Vercel 会并发启动多个 serverless function 实例，每个实例都有自己的 Prisma 连接池。Supabase pooler 只有 `pool_size: 15` 时，`DATABASE_POOL_SIZE=5` 仍可能被多个实例叠加打满；Vercel 建议先使用 `1`。修改环境变量后必须重新部署才会生效。
 
+#### 生产部署自动迁移
+
+`apps/admin` 和 `apps/shop` 共用主库。两个 Vercel 项目分别以各自的应用目录为 Root Directory，Build Command 使用 `pnpm run build`（默认调用该脚本也可以）。如果项目手动覆盖成了 `next build`，请移除覆盖，否则会绕过迁移。保持 Vercel 系统环境变量自动注入开启。
+
+在 Vercel Production 构建中，两个应用都会先执行 `prisma migrate deploy`，成功后才开始 `next build`。Prisma 使用迁移记录跳过已完成的迁移，通过 PostgreSQL 咨询锁串行执行并发部署。仅获取锁超时时会重试，最多执行 4 次。其他迁移错误直接阻止该次构建。开发、预览、自定义环境和文档站不执行此步骤。
+
+对于上述 Supabase 连接，脚本仅在迁移子进程中将 `*.pooler.supabase.com:6543` 切换至同一主机的会话端口 `5432`，移除 `pgbouncer` 参数。应用仍然使用原始 `DATABASE_URL`。如需指定其他直连或会话连接，在两个项目中仅为 Production 设置 `MIGRATION_DATABASE_URL`，指向与各自 `DATABASE_URL` 相同的主库。
+
+修改 schema 时一并提交 `packages/db/prisma/migrations` 中的迁移文件。自动部署只执行已提交的迁移。数据库迁移成功后，构建失败或回滚应用不会撤销数据库变更。删除字段等破坏性改动应分阶段发布，确保旧版本在迁移期间仍可运行。若构建出现 Prisma 错误码，先通过会话连接检查 `pnpm --filter @wuliuqi/db exec prisma migrate status`，修复后再部署。
+
 ### `apps/shop/.env.local`
 
 商城前台只需要主业务数据库：
@@ -146,7 +156,7 @@ COS_PUBLIC_BASE_URL="https://example.com"
 初始化或升级 PostgreSQL 主业务表：
 
 ```powershell
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:6543/DATABASE_NAME?sslmode=require&pgbouncer=true"
+$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DATABASE_NAME?sslmode=require"
 pnpm --filter @wuliuqi/db migrate:deploy
 pnpm --filter @wuliuqi/db generate
 ```

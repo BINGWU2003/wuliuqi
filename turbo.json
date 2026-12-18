@@ -30,6 +30,24 @@
   ],
   "globalDependencies": ["packages/db/prisma/schema.prisma"],
   "tasks": {
+    "admin#build": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": [
+        "VERCEL_ENV",
+        "VERCEL_TARGET_ENV",
+        "MIGRATION_DATABASE_URL"
+      ]
+    },
+    "shop#build": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": [
+        "VERCEL_ENV",
+        "VERCEL_TARGET_ENV",
+        "MIGRATION_DATABASE_URL"
+      ]
+    },
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
