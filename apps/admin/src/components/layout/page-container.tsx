@@ -2,7 +2,7 @@ import React from "react";
 import { Heading } from "../ui/heading";
 import { ForbiddenState } from "@/components/status-states";
 
-function PageSkeleton() {
+export function PageSkeleton() {
   return (
     <div
       role="status"

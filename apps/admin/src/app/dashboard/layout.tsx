@@ -3,7 +3,7 @@ import AppSidebar from "@/components/layout/app-sidebar";
 import Header from "@/components/layout/header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import type { Metadata } from "next";
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
 import { cookies } from "next/headers";
 
 export const metadata: Metadata = {
@@ -38,7 +38,9 @@ export default async function DashboardLayout({
         >
           跳至正文内容
         </a>
-        <AppSidebar />
+        <Suspense fallback={null}>
+          <AppSidebar />
+        </Suspense>
         <SidebarInset
           id="main-content"
           tabIndex={-1}

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/card";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -29,6 +30,7 @@ import { LoadingButton } from "@/components/ui/loading-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchCarousel, updateCarousel, uploadImages } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { cn } from "@/lib/utils";
 
 const MAX_IMAGES = 6;
 
@@ -114,18 +116,20 @@ export function CarouselView({ name }: { name: string }) {
           <LoadingButton
             variant="outline"
             loading={uploading}
+            loadingLabel="上传图片中…"
             disabled={isBusy || items.length >= MAX_IMAGES}
             onClick={() => fileInputRef.current?.click()}
           >
             <Icons.photoPlus className="size-4" />
-            {uploading ? "上传中..." : "添加图片"}
+            添加图片
           </LoadingButton>
           <LoadingButton
             loading={saveMutation.isPending}
+            loadingLabel="保存轮播图中…"
             disabled={isBusy || items.length === 0}
             onClick={() => saveMutation.mutate()}
           >
-            {saveMutation.isPending ? "保存中..." : "保存轮播图"}
+            保存轮播图
           </LoadingButton>
         </>
       }
@@ -148,11 +152,7 @@ export function CarouselView({ name }: { name: string }) {
         </CardHeader>
         <CardContent>
           {carouselQuery.isLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <Skeleton key={i} className="h-56 rounded-xl" />
-              ))}
-            </div>
+            <CarouselGridSkeleton />
           ) : items.length === 0 ? (
             <Empty className="border">
               <EmptyHeader>
@@ -161,12 +161,30 @@ export function CarouselView({ name }: { name: string }) {
                 </EmptyMedia>
                 <EmptyTitle>暂无轮播图</EmptyTitle>
                 <EmptyDescription>
-                  点击右上角「添加图片」上传商城首页轮播素材。
+                  上传商城首页轮播素材，支持拖拽卡片调整展示顺序。
                 </EmptyDescription>
               </EmptyHeader>
+              <EmptyContent>
+                <LoadingButton
+                  size="sm"
+                  loading={uploading}
+                  loadingLabel="上传图片中…"
+                  disabled={isBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Icons.photoPlus className="size-4" />
+                  添加图片
+                </LoadingButton>
+              </EmptyContent>
             </Empty>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              aria-busy={carouselQuery.isFetching || undefined}
+              className={cn(
+                "grid gap-4 transition-opacity sm:grid-cols-2 lg:grid-cols-3",
+                carouselQuery.isFetching && "opacity-60 delay-150",
+              )}
+            >
               {items.map((item, index) => (
                 <div
                   key={`${item.url}-${index}`}
@@ -284,5 +302,35 @@ export function CarouselView({ name }: { name: string }) {
         onClose={() => setPreviewOpen(false)}
       />
     </PageContainer>
+  );
+}
+
+export function CarouselGridSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <div
+      role="status"
+      aria-label="轮播图加载中"
+      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+    >
+      {Array.from({ length: count }).map((_, index) => (
+        <div
+          key={index}
+          className="border-border bg-card overflow-hidden rounded-xl border"
+        >
+          <Skeleton className="aspect-[16/9] w-full rounded-none" />
+          <div className="space-y-2.5 p-3">
+            <Skeleton className="h-9 w-full rounded-md" />
+            <div className="flex items-center justify-between">
+              <Skeleton className="h-5 w-16 rounded-full" />
+              <div className="flex gap-1">
+                <Skeleton className="size-7 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
+                <Skeleton className="size-7 rounded-md" />
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

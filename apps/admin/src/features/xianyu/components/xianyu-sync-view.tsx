@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { syncDashboard } from "@wuliuqi/domain";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -18,6 +23,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
@@ -317,13 +329,15 @@ export function XianyuSyncView({
         ) : null}
 
         {syncQuery.isLoading && !data ? (
-          <div className="space-y-4">
-            <Skeleton className="h-36 w-full rounded-xl" />
-            <Skeleton className="h-44 w-full rounded-xl" />
-            <Skeleton className="h-44 w-full rounded-xl" />
-          </div>
+          <XianyuSyncSkeleton />
         ) : data ? (
-          <>
+          <div
+            aria-busy={syncQuery.isFetching || undefined}
+            className={cn(
+              "space-y-5 transition-opacity",
+              syncQuery.isFetching && "opacity-60 delay-150",
+            )}
+          >
             <Card id="alerts" className="shadow-none">
               <CardHeader>
                 <div className="flex items-center justify-between">
@@ -339,7 +353,17 @@ export function XianyuSyncView({
               </CardHeader>
               <CardContent className="space-y-3">
                 {data.alerts.list.length === 0 ? (
-                  <p className="text-muted-foreground">当前没有未解决的告警</p>
+                  <Empty className="border-0 py-6">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <Icons.checks />
+                      </EmptyMedia>
+                      <EmptyTitle>当前没有未解决的告警</EmptyTitle>
+                      <EmptyDescription>
+                        所有闲鱼同步通道与商品映射均运行正常。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
                 ) : (
                   data.alerts.list.map((a) => (
                     <div
@@ -485,7 +509,27 @@ export function XianyuSyncView({
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {data[tab].length === 0 ? (
-                      <p className="text-muted-foreground">暂无记录</p>
+                      <Empty className="border-0 py-6">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            {tab === "errors" ? (
+                              <Icons.checks />
+                            ) : (
+                              <Icons.history />
+                            )}
+                          </EmptyMedia>
+                          <EmptyTitle>
+                            {tab === "errors"
+                              ? "暂无待重试异常"
+                              : "暂无同步记录"}
+                          </EmptyTitle>
+                          <EmptyDescription>
+                            {tab === "errors"
+                              ? "当前没有失败待重试的同步任务。"
+                              : "执行同步或收到闲鱼推送后将在此展示历史记录。"}
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
                     ) : (
                       data[tab].map((t) => (
                         <div
@@ -540,10 +584,60 @@ export function XianyuSyncView({
                 </Card>
               ))}
             </div>
-          </>
+          </div>
         ) : null}
       </div>
     </PageContainer>
+  );
+}
+
+export function XianyuSyncSkeleton() {
+  return (
+    <div role="status" aria-label="闲鱼同步数据加载中" className="space-y-4">
+      <Card className="shadow-none">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-1/2" />
+        </CardContent>
+      </Card>
+      <Card className="shadow-none">
+        <CardHeader>
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-4 w-64" />
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="space-y-2">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-9 w-full" />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {Array.from({ length: 2 }).map((_, i) => (
+          <Card key={i} className="shadow-none">
+            <CardHeader>
+              <Skeleton className="h-5 w-28" />
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {Array.from({ length: 3 }).map((__, j) => (
+                <div key={j} className="space-y-1.5">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3.5 w-64" />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -563,6 +657,7 @@ function AttemptLog() {
         "/api/xianyu?view=logs&" +
           new URLSearchParams({ ...filters, page: String(page) }),
       ),
+    placeholderData: keepPreviousData,
   });
   return (
     <Card>
@@ -613,43 +708,80 @@ function AttemptLog() {
           <Button type="submit">查询</Button>
         </form>
         {query.error && (
-          <p role="alert">{errorMessage(query.error, "查询失败")}</p>
+          <p role="alert" className="text-destructive text-sm">
+            {errorMessage(query.error, "查询失败")}
+          </p>
         )}
-        {query.data?.list.map((l) => (
-          <details key={l.id} className="border-t py-2">
-            <summary className="cursor-pointer">
-              {new Date(l.createdAt).toLocaleString()} ·{" "}
-              {l.serialNumber ?? l.productId ?? "系统"} ·{" "}
-              {l.direction === "in"
-                ? "闲鱼 → 后台"
-                : l.direction === "out"
-                  ? "后台 → 闲鱼"
-                  : "系统"}{" "}
-              · {l.action} ·{" "}
-              <b className={l.result !== "done" ? "text-destructive" : ""}>
-                {channelLabel(l.result)}
-              </b>{" "}
-              {l.message}
-            </summary>
-            <p>
-              店铺 {l.shopId ?? "—"} · 商品 {l.productId ?? "—"} · 来源{" "}
-              {l.source} · 重试 {l.attempt} 次 · 任务 {l.taskId ?? "—"}
-            </p>
-            {l.changes != null && (
-              <pre className="bg-muted overflow-auto p-3 text-xs">
-                {JSON.stringify(l.changes, null, 2)}
-              </pre>
-            )}
-            {l.result !== "done" && (
-              <Link
-                className="underline"
-                href={l.direction === "out" ? "#publications" : "#errors"}
+        {query.isLoading ? (
+          <div role="status" aria-label="同步记录加载中" className="space-y-2">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div
+                key={index}
+                className="border-border flex items-center gap-3 border-t py-2.5"
               >
-                核对与重试
-              </Link>
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-4 flex-1" />
+              </div>
+            ))}
+          </div>
+        ) : query.data && query.data.list.length === 0 ? (
+          <Empty className="border-0 py-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Icons.search />
+              </EmptyMedia>
+              <EmptyTitle>暂无匹配的同步记录</EmptyTitle>
+              <EmptyDescription>
+                尝试调整筛选条件，或等待新的同步任务产生记录。
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <div
+            aria-busy={query.isFetching || undefined}
+            className={cn(
+              "transition-opacity",
+              query.isFetching && "opacity-60 delay-150",
             )}
-          </details>
-        ))}
+          >
+            {query.data?.list.map((l) => (
+              <details key={l.id} className="border-t py-2">
+                <summary className="cursor-pointer">
+                  {new Date(l.createdAt).toLocaleString()} ·{" "}
+                  {l.serialNumber ?? l.productId ?? "系统"} ·{" "}
+                  {l.direction === "in"
+                    ? "闲鱼 → 后台"
+                    : l.direction === "out"
+                      ? "后台 → 闲鱼"
+                      : "系统"}{" "}
+                  · {l.action} ·{" "}
+                  <b className={l.result !== "done" ? "text-destructive" : ""}>
+                    {channelLabel(l.result)}
+                  </b>{" "}
+                  {l.message}
+                </summary>
+                <p>
+                  店铺 {l.shopId ?? "—"} · 商品 {l.productId ?? "—"} · 来源{" "}
+                  {l.source} · 重试 {l.attempt} 次 · 任务 {l.taskId ?? "—"}
+                </p>
+                {l.changes != null && (
+                  <pre className="bg-muted overflow-auto p-3 text-xs">
+                    {JSON.stringify(l.changes, null, 2)}
+                  </pre>
+                )}
+                {l.result !== "done" && (
+                  <Link
+                    className="underline"
+                    href={l.direction === "out" ? "#publications" : "#errors"}
+                  >
+                    核对与重试
+                  </Link>
+                )}
+              </details>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-3">
           <Button
             size="sm"

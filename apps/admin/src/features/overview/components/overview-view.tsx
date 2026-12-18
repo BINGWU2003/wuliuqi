@@ -25,7 +25,8 @@ import PageContainer from "@/components/layout/page-container";
 import { AccountStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { LoadingButton } from "@/components/ui/loading-button";
+import { OverviewSkeleton } from "./overview-skeleton";
 import {
   Card,
   CardAction,
@@ -43,7 +44,13 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { fetchAccountStatistics } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { formatDate, formatPrice } from "@/lib/format";
@@ -96,16 +103,15 @@ export function OverviewView() {
       pageTitle="业务统计"
       pageDescription="实时查看账号库存结构、销售营收、毛利表现与重点运营列表。"
       pageHeaderAction={
-        <Button
+        <LoadingButton
           variant="outline"
-          disabled={isFetching}
+          loading={isFetching}
+          loadingLabel="刷新数据中…"
           onClick={() => void refetch()}
         >
-          <Icons.refresh
-            className={cn("size-4", isFetching && "animate-spin")}
-          />
-          {isFetching ? "刷新中..." : "刷新数据"}
-        </Button>
+          <Icons.refresh className="size-4" />
+          刷新数据
+        </LoadingButton>
       }
     >
       <div className="space-y-6">
@@ -122,7 +128,15 @@ export function OverviewView() {
         {isLoading && !data ? (
           <OverviewSkeleton />
         ) : data ? (
-          <OverviewContent data={data} />
+          <div
+            aria-busy={isFetching || undefined}
+            className={cn(
+              "space-y-6 transition-opacity",
+              isFetching && "opacity-60 delay-150",
+            )}
+          >
+            <OverviewContent data={data} />
+          </div>
         ) : null}
       </div>
     </PageContainer>
@@ -447,9 +461,17 @@ function AccountListCard({
       </CardHeader>
       <CardContent>
         {accounts.length === 0 ? (
-          <div className="text-muted-foreground py-8 text-center text-sm">
-            暂无数据
-          </div>
+          <Empty className="border-0 py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Icons.package />
+              </EmptyMedia>
+              <EmptyTitle>暂无账号记录</EmptyTitle>
+              <EmptyDescription>
+                当前分类下还没有可展示的账号。
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <div className="divide-border divide-y">
             {accounts.map((account) => {
@@ -499,34 +521,5 @@ function AccountListCard({
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function OverviewSkeleton() {
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }).map((_, index) => (
-          <Card key={index}>
-            <CardHeader>
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="mt-2 h-8 w-32" />
-            </CardHeader>
-            <CardFooter>
-              <Skeleton className="h-3 w-36" />
-            </CardFooter>
-          </Card>
-        ))}
-      </div>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
-        <Skeleton className="h-[360px] rounded-xl lg:col-span-4" />
-        <Skeleton className="h-[360px] rounded-xl lg:col-span-3" />
-      </div>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <Skeleton key={index} className="h-72 rounded-xl" />
-        ))}
-      </div>
-    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Separator } from "../ui/separator";
 import { Breadcrumbs } from "../breadcrumbs";
 import SearchInput from "../search-input";
@@ -15,7 +16,9 @@ export default function Header() {
           orientation="vertical"
           className="mr-3 ml-1.5 data-vertical:h-4 data-vertical:self-center"
         />
-        <Breadcrumbs />
+        <Suspense fallback={null}>
+          <Breadcrumbs />
+        </Suspense>
       </div>
 
       <div className="flex shrink-0 items-center gap-1">

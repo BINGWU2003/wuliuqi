@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { CellTooltip } from "@/components/cell-tooltip";
+import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
@@ -25,6 +26,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { FieldGroup } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -249,17 +258,58 @@ export function AttributeDefinitionsView() {
     >
       <div className="space-y-4">
         {/* Mobile Cards */}
-        <div className="grid gap-3 lg:hidden">
+        <div
+          aria-busy={definitionsQuery.isFetching || undefined}
+          className={cn(
+            "grid gap-3 transition-opacity lg:hidden",
+            !definitionsQuery.isLoading &&
+              definitionsQuery.isFetching &&
+              "opacity-60 delay-150",
+          )}
+        >
           {definitionsQuery.isLoading ? (
             Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} className="h-36 w-full rounded-xl" />
+              <Card key={i} className="py-0 shadow-none">
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-24" />
+                      <Skeleton className="h-3 w-32" />
+                    </div>
+                    <Skeleton className="h-5 w-12 rounded-full" />
+                  </div>
+                  <div className="flex gap-3">
+                    <Skeleton className="h-3.5 w-16" />
+                    <Skeleton className="h-3.5 w-20" />
+                    <Skeleton className="h-3.5 w-14" />
+                  </div>
+                  <Skeleton className="h-7 w-full rounded-md" />
+                  <div className="border-border flex gap-2 border-t pt-2.5">
+                    <Skeleton className="h-8 flex-1 rounded-md" />
+                    <Skeleton className="h-8 w-16 rounded-md" />
+                    <Skeleton className="h-8 w-8 rounded-md" />
+                  </div>
+                </CardContent>
+              </Card>
             ))
           ) : sortedDefinitions.length === 0 ? (
-            <Card className="shadow-none">
-              <CardContent className="text-muted-foreground py-10 text-center text-sm">
-                暂无属性配置
-              </CardContent>
-            </Card>
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Icons.adjustments />
+                </EmptyMedia>
+                <EmptyTitle>暂无属性配置</EmptyTitle>
+                <EmptyDescription>
+                  新建自定义账号属性后，可在编辑账号时快速录入与筛选。
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button size="sm" onClick={openCreate}>
+                  <Icons.add className="size-4" />
+                  新建属性
+                </Button>
+              </EmptyContent>
+            </Empty>
           ) : (
             sortedDefinitions.map((def) => {
               const usageCount = def.usageCount ?? 0;
@@ -325,143 +375,177 @@ export function AttributeDefinitionsView() {
         </div>
 
         {/* Desktop Table */}
-        <Card className="hidden overflow-hidden py-0 shadow-none lg:block">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>属性</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>选项 / 单位</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>使用账号</TableHead>
-                <TableHead>排序</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {definitionsQuery.isLoading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <TableRow key={i}>
-                    {Array.from({ length: 7 }).map((__, j) => (
-                      <TableCell key={j}>
-                        <Skeleton className="h-4 w-20" />
-                      </TableCell>
-                    ))}
+        <div className="hidden lg:block">
+          {definitionsQuery.isLoading ? (
+            <DataTableSkeleton
+              columnCount={7}
+              rowCount={6}
+              withViewOptions={false}
+              withPagination={false}
+              cellWidths={[
+                "180px",
+                "84px",
+                "240px",
+                "84px",
+                "96px",
+                "84px",
+                "140px",
+              ]}
+            />
+          ) : (
+            <Card
+              aria-busy={definitionsQuery.isFetching || undefined}
+              className={cn(
+                "overflow-hidden py-0 shadow-none transition-opacity",
+                definitionsQuery.isFetching && "opacity-60 delay-150",
+              )}
+            >
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>属性</TableHead>
+                    <TableHead>类型</TableHead>
+                    <TableHead>选项 / 单位</TableHead>
+                    <TableHead>状态</TableHead>
+                    <TableHead>使用账号</TableHead>
+                    <TableHead>排序</TableHead>
+                    <TableHead className="text-right">操作</TableHead>
                   </TableRow>
-                ))
-              ) : sortedDefinitions.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={7}
-                    className="text-muted-foreground py-10 text-center"
-                  >
-                    暂无属性配置
-                  </TableCell>
-                </TableRow>
-              ) : (
-                sortedDefinitions.map((def) => {
-                  const usageCount = def.usageCount ?? 0;
-                  return (
-                    <TableRow key={def.id}>
-                      <TableCell className="max-w-52">
-                        <CellTooltip text={def.label} className="font-medium" />
-                        <div className="text-muted-foreground font-mono text-xs">
-                          {def.attrKey}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {def.type === "number" ? "数字" : "下拉"}
-                      </TableCell>
-                      <TableCell className="max-w-72">
-                        {def.type === "number" ? (
-                          <span className="text-muted-foreground text-sm">
-                            {getOptionSummary(def)}
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {def.options.slice(0, 4).map((opt) => (
-                              <Badge
-                                key={opt.value}
-                                variant="secondary"
-                                className="font-normal"
-                              >
-                                {opt.label}
-                              </Badge>
-                            ))}
-                            {def.options.length > 4 ? (
-                              <Badge variant="outline">
-                                +{def.options.length - 4}
-                              </Badge>
-                            ) : null}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={def.enabled ? "default" : "secondary"}>
-                          {def.enabled ? "启用" : "停用"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="tabular-nums">
-                        {usageCount}
-                      </TableCell>
-                      <TableCell className="tabular-nums">
-                        {def.sortOrder}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => openEdit(def)}
-                          >
-                            <Icons.edit className="size-4" />
-                            编辑
-                          </Button>
-                          {usageCount > 0 ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={confirmMutation.isPending}
-                              onClick={() =>
-                                setConfirmTarget({
-                                  type: "clear",
-                                  definition: def,
-                                })
-                              }
-                            >
-                              清空值
+                </TableHeader>
+                <TableBody>
+                  {sortedDefinitions.length === 0 ? (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={7} className="p-0 text-center">
+                        <Empty className="border-0 py-10">
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <Icons.adjustments />
+                            </EmptyMedia>
+                            <EmptyTitle>暂无属性配置</EmptyTitle>
+                            <EmptyDescription>
+                              新建自定义账号属性后，可在编辑账号时快速录入与筛选。
+                            </EmptyDescription>
+                          </EmptyHeader>
+                          <EmptyContent>
+                            <Button size="sm" onClick={openCreate}>
+                              <Icons.add className="size-4" />
+                              新建属性
                             </Button>
-                          ) : null}
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`删除 ${def.label}`}
-                            title={
-                              usageCount > 0
-                                ? `已有 ${usageCount} 个账号使用，不能删除`
-                                : "删除属性配置"
-                            }
-                            disabled={
-                              usageCount > 0 || confirmMutation.isPending
-                            }
-                            onClick={() =>
-                              setConfirmTarget({
-                                type: "delete",
-                                definition: def,
-                              })
-                            }
-                          >
-                            <Icons.trash className="text-destructive size-4" />
-                          </Button>
-                        </div>
+                          </EmptyContent>
+                        </Empty>
                       </TableCell>
                     </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </Card>
+                  ) : (
+                    sortedDefinitions.map((def) => {
+                      const usageCount = def.usageCount ?? 0;
+                      return (
+                        <TableRow key={def.id}>
+                          <TableCell className="max-w-52">
+                            <CellTooltip
+                              text={def.label}
+                              className="font-medium"
+                            />
+                            <div className="text-muted-foreground font-mono text-xs">
+                              {def.attrKey}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {def.type === "number" ? "数字" : "下拉"}
+                          </TableCell>
+                          <TableCell className="max-w-72">
+                            {def.type === "number" ? (
+                              <span className="text-muted-foreground text-sm">
+                                {getOptionSummary(def)}
+                              </span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {def.options.slice(0, 4).map((opt) => (
+                                  <Badge
+                                    key={opt.value}
+                                    variant="secondary"
+                                    className="font-normal"
+                                  >
+                                    {opt.label}
+                                  </Badge>
+                                ))}
+                                {def.options.length > 4 ? (
+                                  <Badge variant="outline">
+                                    +{def.options.length - 4}
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge
+                              variant={def.enabled ? "default" : "secondary"}
+                            >
+                              {def.enabled ? "启用" : "停用"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {usageCount}
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {def.sortOrder}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => openEdit(def)}
+                              >
+                                <Icons.edit className="size-4" />
+                                编辑
+                              </Button>
+                              {usageCount > 0 ? (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={confirmMutation.isPending}
+                                  onClick={() =>
+                                    setConfirmTarget({
+                                      type: "clear",
+                                      definition: def,
+                                    })
+                                  }
+                                >
+                                  清空值
+                                </Button>
+                              ) : null}
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`删除 ${def.label}`}
+                                title={
+                                  usageCount > 0
+                                    ? `已有 ${usageCount} 个账号使用，不能删除`
+                                    : "删除属性配置"
+                                }
+                                disabled={
+                                  usageCount > 0 || confirmMutation.isPending
+                                }
+                                onClick={() =>
+                                  setConfirmTarget({
+                                    type: "delete",
+                                    definition: def,
+                                  })
+                                }
+                              >
+                                <Icons.trash className="text-destructive size-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+        </div>
       </div>
 
       {/* Create / Edit Dialog */}

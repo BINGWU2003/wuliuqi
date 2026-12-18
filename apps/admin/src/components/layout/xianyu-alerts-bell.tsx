@@ -6,6 +6,13 @@ import { Icons } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -112,13 +119,17 @@ export function XianyuAlertsBell() {
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2 py-4 text-center">
-              <Icons.circleCheck className="text-muted-foreground/60 size-8" />
-              <p className="text-sm font-medium">暂无待处理告警</p>
-              <p className="text-muted-foreground text-xs">
-                闲鱼同步与商品映射运行正常。
-              </p>
-            </div>
+            <Empty className="border-0 py-4">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Icons.circleCheck />
+                </EmptyMedia>
+                <EmptyTitle>暂无待处理告警</EmptyTitle>
+                <EmptyDescription>
+                  闲鱼同步与商品映射运行正常。
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )}
         </div>
       </PopoverContent>

@@ -22,7 +22,15 @@ import {
   getVisibleSelectedRows,
 } from "@/lib/data-table-utils";
 import { DataTablePagination } from "@/components/data-table/data-table-pagination";
+import { Icons } from "@/components/icons";
 import { useDirection } from "@/components/ui/direction";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import {
   Table,
@@ -38,11 +46,13 @@ interface DataTableProps<
 > extends React.ComponentProps<"div"> {
   table: ReactTable<DataTableFeatures, TData, unknown>;
   actionBar?: React.ReactNode;
+  emptyState?: React.ReactNode;
 }
 
 export function DataTable<TData extends RowData>({
   table,
   actionBar,
+  emptyState,
   children,
   className,
   "aria-label": ariaLabel,
@@ -70,7 +80,7 @@ export function DataTable<TData extends RowData>({
               aria-labelledby={ariaLabelledBy}
             >
               <DataTableHeader table={table} />
-              <DataTableBody table={table} />
+              <DataTableBody table={table} emptyState={emptyState} />
             </DataTableLayout>
             <ScrollBar orientation="horizontal" />
           </ScrollArea>
@@ -182,10 +192,12 @@ function DataTableHeadCell<TData extends RowData>({
 
 interface DataTableBodyProps<TData extends RowData> {
   table: ReactTable<DataTableFeatures, TData, unknown>;
+  emptyState?: React.ReactNode;
 }
 
 function DataTableBody<TData extends RowData>({
   table,
+  emptyState,
 }: DataTableBodyProps<TData>) {
   const rows = table.getRowModel().rows;
 
@@ -194,12 +206,24 @@ function DataTableBody<TData extends RowData>({
       <Subscribe source={table.atoms.columnVisibility}>
         {() => (
           <TableBody>
-            <TableRow>
+            <TableRow className="hover:bg-transparent">
               <TableCell
                 colSpan={table.getVisibleLeafColumns().length || 1}
-                className="h-24 text-center"
+                className="p-0 text-center"
               >
-                暂无数据。
+                {emptyState ?? (
+                  <Empty className="border-0 py-12">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <Icons.search />
+                      </EmptyMedia>
+                      <EmptyTitle>暂无数据</EmptyTitle>
+                      <EmptyDescription>
+                        当前没有可展示的记录。
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
               </TableCell>
             </TableRow>
           </TableBody>

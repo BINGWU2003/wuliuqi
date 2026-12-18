@@ -45,25 +45,27 @@ export function DataTableSkeleton({
       className={cn("flex flex-1 flex-col space-y-4", className)}
       {...props}
     >
-      <span className="sr-only">Loading table…</span>
-      <div
-        aria-hidden="true"
-        className="flex w-full items-center justify-between gap-2 overflow-auto p-1"
-      >
-        <div className="flex flex-1 items-center gap-2">
-          {filterCount > 0
-            ? Array.from({ length: filterCount }).map((_, i) => (
-                <Skeleton
-                  key={i}
-                  className="h-8 w-18 rounded-lg border-dashed"
-                />
-              ))
-            : null}
+      <span className="sr-only">正在加载表格…</span>
+      {filterCount > 0 || withViewOptions ? (
+        <div
+          aria-hidden="true"
+          className="flex w-full items-center justify-between gap-2 overflow-auto p-1"
+        >
+          <div className="flex flex-1 items-center gap-2">
+            {filterCount > 0
+              ? Array.from({ length: filterCount }).map((_, i) => (
+                  <Skeleton
+                    key={i}
+                    className="h-8 w-18 rounded-lg border-dashed"
+                  />
+                ))
+              : null}
+          </div>
+          {withViewOptions ? (
+            <Skeleton className="ms-auto hidden h-8 w-18 rounded-lg lg:flex" />
+          ) : null}
         </div>
-        {withViewOptions ? (
-          <Skeleton className="ms-auto hidden h-8 w-18 rounded-lg lg:flex" />
-        ) : null}
-      </div>
+      ) : null}
       <div aria-hidden="true" className="flex-1 rounded-lg border">
         <Table>
           <TableHeader>

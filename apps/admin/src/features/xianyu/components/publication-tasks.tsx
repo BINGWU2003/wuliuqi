@@ -4,12 +4,22 @@ import type { listPublications } from "@wuliuqi/domain";
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { Icons } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { cn } from "@/lib/utils";
 const progressLabels: Record<string, string> = {
   queued: "等待提交",
   running: "处理中",
@@ -25,7 +35,7 @@ const endpoint = "/api/xianyu";
 export function PublicationTasks() {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const { data, error } = useQuery({
+  const { data, error, isLoading, isFetching } = useQuery({
     queryKey: ["xianyu", "publications"],
     queryFn: () =>
       requestJson<{
@@ -49,9 +59,34 @@ export function PublicationTasks() {
   }
   return (
     <>
-      {error && <p>加载发布任务失败</p>}{" "}
-      {data?.view === "publications" ? (
-        <div className="space-y-3">
+      {error && (
+        <p role="alert" className="text-destructive text-sm">
+          加载发布任务失败
+        </p>
+      )}
+      {isLoading && !data ? (
+        <div role="status" aria-label="发布任务加载中" className="space-y-3">
+          <Skeleton className="h-4 w-52" />
+          {Array.from({ length: 2 }).map((_, index) => (
+            <Card key={index} className="py-0 shadow-none">
+              <CardContent className="flex flex-wrap items-center gap-3 p-4">
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-5 w-20 rounded-full" />
+                <Skeleton className="h-5 w-16 rounded-full" />
+                <Skeleton className="h-4 flex-1" />
+                <Skeleton className="h-8 w-20 rounded-md" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : data?.view === "publications" ? (
+        <div
+          aria-busy={isFetching || undefined}
+          className={cn(
+            "space-y-3 transition-opacity",
+            isFetching && "opacity-60 delay-150",
+          )}
+        >
           <p className="text-muted-foreground text-sm">
             {data.result.enabled ? "已启用闲鱼写入" : "闲鱼写入未启用"} · 最近
             100 个待处理任务
@@ -163,11 +198,17 @@ export function PublicationTasks() {
             </Card>
           ))}
           {data.result.list.length === 0 ? (
-            <Card className="shadow-none">
-              <CardContent className="text-muted-foreground py-10 text-center text-sm">
-                暂无待处理任务
-              </CardContent>
-            </Card>
+            <Empty className="border">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Icons.checks />
+                </EmptyMedia>
+                <EmptyTitle>暂无待处理任务</EmptyTitle>
+                <EmptyDescription>
+                  当前没有等待重试或平台确认的闲鱼发布任务。
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : null}
         </div>
       ) : null}

@@ -24,7 +24,7 @@ export interface LoadingButtonProps extends Omit<
  */
 export function LoadingButton({
   loading = false,
-  loadingLabel = "Loading…",
+  loadingLabel = "加载中…",
   disabled,
   className,
   children,

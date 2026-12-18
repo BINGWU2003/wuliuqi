@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
@@ -18,7 +19,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Table,
   TableBody,
@@ -172,98 +179,101 @@ export function EmailPostfixesView() {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden py-0 shadow-none">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>后缀</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>使用中邮箱</TableHead>
-                <TableHead>排序</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {postfixesQuery.isLoading ? (
-                Array.from({ length: 4 }).map((_, index) => (
-                  <TableRow key={index}>
-                    <TableCell>
-                      <Skeleton className="h-4 w-28" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-5 w-14" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-10" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton className="h-4 w-10" />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Skeleton className="ml-auto h-8 w-24" />
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : postfixes.length === 0 ? (
+        {postfixesQuery.isLoading ? (
+          <DataTableSkeleton
+            columnCount={5}
+            rowCount={5}
+            withViewOptions={false}
+            withPagination={false}
+            cellWidths={["220px", "96px", "120px", "96px", "140px"]}
+          />
+        ) : (
+          <Card
+            aria-busy={postfixesQuery.isFetching || undefined}
+            className={cn(
+              "overflow-hidden py-0 shadow-none transition-opacity",
+              postfixesQuery.isFetching && "opacity-60 delay-150",
+            )}
+          >
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="text-muted-foreground py-10 text-center"
-                  >
-                    暂无邮箱后缀
-                  </TableCell>
+                  <TableHead>后缀</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>使用中邮箱</TableHead>
+                  <TableHead>排序</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              ) : (
-                postfixes.map((postfix) => (
-                  <TableRow key={postfix.id}>
-                    <TableCell className="font-mono font-medium">
-                      {postfix.postfix}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={postfix.enabled ? "default" : "secondary"}
-                      >
-                        {postfix.enabled ? "启用" : "停用"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {postfix.usageCount}
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {postfix.sortOrder}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => toggleMutation.mutate(postfix)}
-                        >
-                          {postfix.enabled ? "停用" : "启用"}
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`删除邮箱后缀 ${postfix.postfix}`}
-                          title={
-                            postfix.usageCount > 0
-                              ? "已被邮箱使用，只能停用"
-                              : `删除邮箱后缀 ${postfix.postfix}`
-                          }
-                          disabled={busy || postfix.usageCount > 0}
-                          onClick={() => setDeleteTarget(postfix)}
-                        >
-                          <Icons.trash className="text-destructive size-4" />
-                        </Button>
-                      </div>
+              </TableHeader>
+              <TableBody>
+                {postfixes.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={5} className="p-0 text-center">
+                      <Empty className="border-0 py-10">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <Icons.mail />
+                          </EmptyMedia>
+                          <EmptyTitle>暂无邮箱后缀</EmptyTitle>
+                          <EmptyDescription>
+                            在上方表单新增并启用常用邮箱后缀，添加邮箱时可直接选用。
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
                     </TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </Card>
+                ) : (
+                  postfixes.map((postfix) => (
+                    <TableRow key={postfix.id}>
+                      <TableCell className="font-mono font-medium">
+                        {postfix.postfix}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={postfix.enabled ? "default" : "secondary"}
+                        >
+                          {postfix.enabled ? "启用" : "停用"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {postfix.usageCount}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {postfix.sortOrder}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => toggleMutation.mutate(postfix)}
+                          >
+                            {postfix.enabled ? "停用" : "启用"}
+                          </Button>
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`删除邮箱后缀 ${postfix.postfix}`}
+                            title={
+                              postfix.usageCount > 0
+                                ? "已被邮箱使用，只能停用"
+                                : `删除邮箱后缀 ${postfix.postfix}`
+                            }
+                            disabled={busy || postfix.usageCount > 0}
+                            onClick={() => setDeleteTarget(postfix)}
+                          >
+                            <Icons.trash className="text-destructive size-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </Card>
+        )}
       </div>
 
       <AlertModal
