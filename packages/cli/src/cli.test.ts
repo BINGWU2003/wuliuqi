@@ -116,7 +116,8 @@ it("设备码等待和减速，仅向终端展示用户码", async () => {
 it("两个并发读取只轮换一次，退出撤销并清理本地凭据", async () => {
   const { store, file } = await session(0);
   const send = vi.fn<typeof fetch>(async (url, init) => {
-    if (typeof url === "string" && url.endsWith("/token")) return Response.json(tokens);
+    if (typeof url === "string" && url.endsWith("/token"))
+      return Response.json(tokens);
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer access",
     );
@@ -128,7 +129,9 @@ it("两个并发读取只轮换一次，退出撤销并清理本地凭据", asyn
     execute(["auth", "status"], store),
   ]);
   expect(
-    send.mock.calls.filter(([u]) => typeof u === "string" && u.endsWith("/token")),
+    send.mock.calls.filter(
+      ([u]) => typeof u === "string" && u.endsWith("/token"),
+    ),
   ).toHaveLength(1);
   await execute(["auth", "logout"], store);
   await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });

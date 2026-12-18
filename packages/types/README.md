@@ -12,11 +12,7 @@
 ## 使用方式
 
 ```ts
-import type {
-  ApiResponse,
-  ShopAccount,
-  AdminAccount,
-} from "@wuliuqi/types";
+import type { ApiResponse, ShopAccount, AdminAccount } from "@wuliuqi/types";
 ```
 
 ## 常用命令

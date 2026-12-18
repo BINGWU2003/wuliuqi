@@ -18,8 +18,7 @@ export function RecentlyViewedSection({
 
   const visible = items
     .filter(
-      (item) =>
-        !(item.gameKey === excludeGameKey && item.id === excludeId),
+      (item) => !(item.gameKey === excludeGameKey && item.id === excludeId),
     )
     .slice(0, 4);
 
@@ -28,7 +27,10 @@ export function RecentlyViewedSection({
   }
 
   return (
-    <section aria-label="最近浏览" className="space-y-5 border-t border-border/70 pt-10">
+    <section
+      aria-label="最近浏览"
+      className="space-y-5 border-t border-border/70 pt-10"
+    >
       <h2 className="text-xl font-medium tracking-tight sm:text-2xl">
         最近浏览
       </h2>

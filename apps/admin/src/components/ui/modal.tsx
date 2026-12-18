@@ -1,11 +1,11 @@
-'use client';
+"use client";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog';
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 interface ModalProps {
   title: string;
@@ -15,7 +15,13 @@ interface ModalProps {
   children?: React.ReactNode;
 }
 
-export function Modal({ title, description, isOpen, onClose, children }: ModalProps) {
+export function Modal({
+  title,
+  description,
+  isOpen,
+  onClose,
+  children,
+}: ModalProps) {
   const onChange = (open: boolean) => {
     if (!open) {
       onClose();

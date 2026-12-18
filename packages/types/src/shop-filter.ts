@@ -2,7 +2,10 @@ import { GAME_KEY } from "./game";
 import type { GameKey } from "./game";
 
 export type ShopAttributeFilterQueryKey =
-  "legendary_max" | "legendary_min" | "mythic_max" | "mythic_min";
+  | "legendary_max"
+  | "legendary_min"
+  | "mythic_max"
+  | "mythic_min";
 
 export interface ShopAttributeFilterOption {
   label: string;

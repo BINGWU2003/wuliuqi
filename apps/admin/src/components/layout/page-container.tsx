@@ -1,19 +1,19 @@
-import React from 'react';
-import { Heading } from '../ui/heading';
-import { ForbiddenState } from '@/components/status-states';
+import React from "react";
+import { Heading } from "../ui/heading";
+import { ForbiddenState } from "@/components/status-states";
 
 function PageSkeleton() {
   return (
     <div
-      role='status'
-      aria-label='页面加载中'
-      className='flex flex-1 animate-pulse flex-col gap-4'
+      role="status"
+      aria-label="页面加载中"
+      className="flex flex-1 animate-pulse flex-col gap-4"
     >
-      <div className='flex flex-col gap-2'>
-        <div className='bg-muted h-8 w-64 rounded-md' />
-        <div className='bg-muted h-4 w-96 max-w-full rounded-md' />
+      <div className="flex flex-col gap-2">
+        <div className="bg-muted h-8 w-64 rounded-md" />
+        <div className="bg-muted h-4 w-96 max-w-full rounded-md" />
       </div>
-      <div className='bg-muted mt-2 h-[50vh] w-full rounded-xl' />
+      <div className="bg-muted mt-2 h-[50vh] w-full rounded-xl" />
     </div>
   );
 }
@@ -25,7 +25,7 @@ export default function PageContainer({
   accessFallback,
   pageTitle,
   pageDescription,
-  pageHeaderAction
+  pageHeaderAction,
 }: {
   children: React.ReactNode;
   isLoading?: boolean;
@@ -37,8 +37,11 @@ export default function PageContainer({
 }) {
   if (!access) {
     return (
-      <div role='status' className='flex flex-1 items-center justify-center p-4 md:px-6'>
-        {accessFallback ?? <ForbiddenState className='py-16' />}
+      <div
+        role="status"
+        className="flex flex-1 items-center justify-center p-4 md:px-6"
+      >
+        {accessFallback ?? <ForbiddenState className="py-16" />}
       </div>
     );
   }
@@ -47,11 +50,16 @@ export default function PageContainer({
   const hasHeader = pageTitle || pageHeaderAction;
 
   return (
-    <div className='flex min-w-0 flex-1 flex-col p-4 md:p-6'>
+    <div className="flex min-w-0 flex-1 flex-col p-4 md:p-6">
       {hasHeader && (
-        <div className='mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3'>
-          <Heading title={pageTitle ?? ''} description={pageDescription ?? ''} />
-          {pageHeaderAction && <div className='flex flex-wrap gap-2'>{pageHeaderAction}</div>}
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <Heading
+            title={pageTitle ?? ""}
+            description={pageDescription ?? ""}
+          />
+          {pageHeaderAction && (
+            <div className="flex flex-wrap gap-2">{pageHeaderAction}</div>
+          )}
         </div>
       )}
       {content}

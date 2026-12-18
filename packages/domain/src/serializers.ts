@@ -278,7 +278,9 @@ export function serializeAccount(
       ? undefined
       : Number(account.soldPrice);
   const profit =
-    soldPrice === undefined ? undefined : Number((soldPrice - costPrice).toFixed(2));
+    soldPrice === undefined
+      ? undefined
+      : Number((soldPrice - costPrice).toFixed(2));
 
   const serialized: ShopAccount = {
     id: bigintToNumber(account.id),

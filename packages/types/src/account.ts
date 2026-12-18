@@ -1,8 +1,5 @@
 import type { Pagination } from "./api";
-import type {
-  AccountAttributeValue,
-  AccountAttributes,
-} from "./attribute";
+import type { AccountAttributeValue, AccountAttributes } from "./attribute";
 import type { GameKey } from "./game";
 
 type ConstValue<T extends Record<string, string | number>> = T[keyof T];

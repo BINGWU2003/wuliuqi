@@ -10,10 +10,14 @@ import {
   skipFirstRun,
   type Table,
   type TableFeatures,
-  tableMemo
-} from '@tanstack/react-table';
+  tableMemo,
+} from "@tanstack/react-table";
 
-import type { ColumnFilterItem, FilterVariant, JoinOperator } from '@/lib/data-table-types';
+import type {
+  ColumnFilterItem,
+  FilterVariant,
+  JoinOperator,
+} from "@/lib/data-table-types";
 
 import {
   createPlainFilter,
@@ -21,67 +25,71 @@ import {
   getIsActiveFilter,
   normalizeColumnFilter,
   parseFilterDate,
-  stringifyFilterValue
-} from '@/lib/data-table-utils';
+  stringifyFilterValue,
+} from "@/lib/data-table-utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const GLOBAL_FILTER_ID = '__global__';
+const GLOBAL_FILTER_ID = "__global__";
 
 const filterResultsByRow = new WeakMap<object, Record<string, boolean>>();
 
 export function matchesFilter(
   cellValue: unknown,
-  filter: Pick<ColumnFilterItem, 'operator' | 'variant' | 'value'>
+  filter: Pick<ColumnFilterItem, "operator" | "variant" | "value">,
 ): boolean {
   const { operator, variant, value } = filter;
-  const isDate = variant === 'date' || variant === 'dateRange';
-  const isNumeric = variant === 'number' || variant === 'range';
+  const isDate = variant === "date" || variant === "dateRange";
+  const isNumeric = variant === "number" || variant === "range";
 
   switch (operator) {
-    case 'iLike':
-      return typeof value === 'string'
+    case "iLike":
+      return typeof value === "string"
         ? getLowercaseText(cellValue).includes(value.toLowerCase())
         : true;
 
-    case 'notILike':
-      return typeof value === 'string'
+    case "notILike":
+      return typeof value === "string"
         ? !getLowercaseText(cellValue).includes(value.toLowerCase())
         : true;
 
-    case 'eq':
-      if (variant === 'boolean') return getBooleanString(cellValue) === value;
+    case "eq":
+      if (variant === "boolean") return getBooleanString(cellValue) === value;
       if (isDate) return getIsSameDay(cellValue, value);
       if (isNumeric) return parseNumber(cellValue) === parseNumber(value);
       return stringifyFilterValue(cellValue) === String(value);
 
-    case 'ne':
-      if (variant === 'boolean') return getBooleanString(cellValue) !== value;
+    case "ne":
+      if (variant === "boolean") return getBooleanString(cellValue) !== value;
       if (isDate) return !getIsSameDay(cellValue, value);
       if (isNumeric) return parseNumber(cellValue) !== parseNumber(value);
       return stringifyFilterValue(cellValue) !== String(value);
 
-    case 'inArray':
-      return Array.isArray(value) ? value.includes(stringifyFilterValue(cellValue)) : true;
+    case "inArray":
+      return Array.isArray(value)
+        ? value.includes(stringifyFilterValue(cellValue))
+        : true;
 
-    case 'notInArray':
-      return Array.isArray(value) ? !value.includes(stringifyFilterValue(cellValue)) : true;
+    case "notInArray":
+      return Array.isArray(value)
+        ? !value.includes(stringifyFilterValue(cellValue))
+        : true;
 
-    case 'lt':
-    case 'lte':
-    case 'gt':
-    case 'gte':
+    case "lt":
+    case "lte":
+    case "gt":
+    case "gte":
       return compare(cellValue, value, operator, isDate);
 
-    case 'isBetween':
+    case "isBetween":
       return getIsBetween(cellValue, value, isDate);
 
-    case 'isRelativeToToday':
+    case "isRelativeToToday":
       return getIsRelativeToToday(cellValue, value);
 
-    case 'isEmpty':
+    case "isEmpty":
       return getIsEmptyValue(cellValue);
 
-    case 'isNotEmpty':
+    case "isNotEmpty":
       return !getIsEmptyValue(cellValue);
 
     default:
@@ -91,107 +99,124 @@ export function matchesFilter(
 
 export const dataTableFilterFn = constructFilterFn({
   filter: (dataValue, filterValue, row, columnId) => {
-    const variant = getFilterVariant(row.table.getColumn(columnId)?.columnDef.meta);
+    const variant = getFilterVariant(
+      row.table.getColumn(columnId)?.columnDef.meta,
+    );
     const item = createPlainFilter(columnId, variant, filterValue);
     return !item || matchesFilter(dataValue, item);
   },
-  autoRemove: (value) => value === undefined
+  autoRemove: (value) => value === undefined,
 });
 
 export function createDataTableFilteredRowModel<
   TFeatures extends TableFeatures,
-  TData extends RowData
+  TData extends RowData,
 >() {
   return (table: Table<TFeatures, TData>) => {
     const instance = asFilteringTable(table);
 
     return tableMemo({
-      feature: 'dataTableFilteringFeature',
+      feature: "dataTableFilteringFeature",
       table,
-      fnName: 'table.getFilteredRowModel',
+      fnName: "table.getFilteredRowModel",
       memoDeps: () => [
         table.getPreFilteredRowModel(),
         instance.atoms.columnFilters?.get(),
         instance.atoms.joinOperator?.get(),
-        instance.atoms.globalFilter?.get()
+        instance.atoms.globalFilter?.get(),
       ],
       fn: () => getFilteredRowModel(table.getPreFilteredRowModel(), instance),
-      onAfterUpdate: skipFirstRun(() => instance.autoResetPageIndex?.())
+      onAfterUpdate: skipFirstRun(() => instance.autoResetPageIndex?.()),
     });
   };
 }
 
 export function createDataTableFacetedRowModel<
   TFeatures extends TableFeatures,
-  TData extends RowData
+  TData extends RowData,
 >() {
   return (table: Table<TFeatures, TData>, columnId: string) => {
     const instance = asFilteringTable(table);
 
     return tableMemo({
-      feature: 'columnFacetingFeature',
+      feature: "columnFacetingFeature",
       table,
-      fnName: 'createDataTableFacetedRowModel',
+      fnName: "createDataTableFacetedRowModel",
       memoDeps: () => [
         table.getPreFilteredRowModel(),
         instance.atoms.columnFilters?.get(),
         instance.atoms.joinOperator?.get(),
         instance.atoms.globalFilter?.get(),
-        table.getFilteredRowModel()
+        table.getFilteredRowModel(),
       ],
-      fn: () => getFacetedRowModel(table.getPreFilteredRowModel(), columnId, instance)
+      fn: () =>
+        getFacetedRowModel(table.getPreFilteredRowModel(), columnId, instance),
     });
   };
 }
 
 type RowTest<TFeatures extends TableFeatures, TData extends RowData> = (
-  row: Row<TFeatures, TData>
+  row: Row<TFeatures, TData>,
 ) => boolean;
 
-interface FilteringColumn<TFeatures extends TableFeatures, TData extends RowData> {
+interface FilteringColumn<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+> {
   id: string;
   columnDef: { meta?: unknown };
   getFilterFn?: () => FilterFn<TFeatures, TData> | undefined;
   getCanGlobalFilter?: () => boolean;
 }
 
-interface FilteringMembers<TFeatures extends TableFeatures, TData extends RowData> {
+interface FilteringMembers<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+> {
   atoms: {
     columnFilters?: { get: () => ColumnFilter[] };
     joinOperator?: { get: () => JoinOperator };
     globalFilter?: { get: () => unknown };
   };
   options: { filterFromLeafRows?: boolean; maxLeafRowFilterDepth?: number };
-  getColumn: (columnId: string) => FilteringColumn<TFeatures, TData> | undefined;
+  getColumn: (
+    columnId: string,
+  ) => FilteringColumn<TFeatures, TData> | undefined;
   getAllLeafColumns: () => FilteringColumn<TFeatures, TData>[];
   getGlobalFilterFn?: () => FilterFn<TFeatures, TData> | undefined;
   autoResetPageIndex?: () => void;
 }
 
-type FilteringInstance<TFeatures extends TableFeatures, TData extends RowData> = FilteringMembers<
-  TFeatures,
-  TData
-> &
-  Table<TFeatures, TData>;
+type FilteringInstance<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+> = FilteringMembers<TFeatures, TData> & Table<TFeatures, TData>;
 
-function asFilteringTable<TFeatures extends TableFeatures, TData extends RowData>(
-  table: Table<TFeatures, TData>
-) {
+function asFilteringTable<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(table: Table<TFeatures, TData>) {
   return table as FilteringInstance<TFeatures, TData>;
 }
 
-function getFilteredRowModel<TFeatures extends TableFeatures, TData extends RowData>(
+function getFilteredRowModel<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(
   rowModel: RowModel<TFeatures, TData>,
-  instance: FilteringInstance<TFeatures, TData>
+  instance: FilteringInstance<TFeatures, TData>,
 ): RowModel<TFeatures, TData> {
-  const joinOperator = instance.atoms.joinOperator?.get() ?? 'and';
+  const joinOperator = instance.atoms.joinOperator?.get() ?? "and";
   const testsByColumn = new Map<string, RowTest<TFeatures, TData>[]>();
 
   for (const filter of instance.atoms.columnFilters?.get() ?? []) {
     const column = instance.getColumn(filter.id);
     const test = column ? getFilterTest(column, filter) : null;
     if (!test) continue;
-    testsByColumn.set(filter.id, [...(testsByColumn.get(filter.id) ?? []), test]);
+    testsByColumn.set(filter.id, [
+      ...(testsByColumn.get(filter.id) ?? []),
+      test,
+    ]);
   }
 
   const globalTests = getGlobalFilterTests(instance);
@@ -203,7 +228,7 @@ function getFilteredRowModel<TFeatures extends TableFeatures, TData extends RowD
     if (hasFilters) {
       for (const [columnId, tests] of testsByColumn) {
         results[columnId] =
-          joinOperator === 'or'
+          joinOperator === "or"
             ? tests.some((test) => test(row))
             : tests.every((test) => test(row));
       }
@@ -217,71 +242,90 @@ function getFilteredRowModel<TFeatures extends TableFeatures, TData extends RowD
 
   if (!hasFilters || rowModel.rows.length === 0) return rowModel;
 
-  return filterRows(rowModel.rows, (row) => getRowPasses(row, joinOperator), instance);
+  return filterRows(
+    rowModel.rows,
+    (row) => getRowPasses(row, joinOperator),
+    instance,
+  );
 }
 
-function getFacetedRowModel<TFeatures extends TableFeatures, TData extends RowData>(
+function getFacetedRowModel<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(
   rowModel: RowModel<TFeatures, TData>,
   columnId: string,
-  instance: FilteringInstance<TFeatures, TData>
+  instance: FilteringInstance<TFeatures, TData>,
 ): RowModel<TFeatures, TData> {
   const globalFilter = instance.atoms.globalFilter?.get();
   const hasGlobalFilter =
     columnId !== GLOBAL_FILTER_ID &&
     globalFilter !== undefined &&
     globalFilter !== null &&
-    globalFilter !== '';
+    globalFilter !== "";
   const hasOtherFilters =
     hasGlobalFilter ||
-    (instance.atoms.columnFilters?.get() ?? []).some((filter) => filter.id !== columnId);
+    (instance.atoms.columnFilters?.get() ?? []).some(
+      (filter) => filter.id !== columnId,
+    );
 
   if (!hasOtherFilters || rowModel.rows.length === 0) return rowModel;
 
-  const joinOperator = instance.atoms.joinOperator?.get() ?? 'and';
+  const joinOperator = instance.atoms.joinOperator?.get() ?? "and";
 
-  return filterRows(rowModel.rows, (row) => getRowPasses(row, joinOperator, columnId), instance);
+  return filterRows(
+    rowModel.rows,
+    (row) => getRowPasses(row, joinOperator, columnId),
+    instance,
+  );
 }
 
 function getRowPasses<TFeatures extends TableFeatures, TData extends RowData>(
   row: Row<TFeatures, TData>,
   joinOperator: JoinOperator,
-  excludedColumnId?: string
+  excludedColumnId?: string,
 ) {
   const results = filterResultsByRow.get(row) ?? {};
 
-  if (excludedColumnId !== GLOBAL_FILTER_ID && results[GLOBAL_FILTER_ID] === false) {
+  if (
+    excludedColumnId !== GLOBAL_FILTER_ID &&
+    results[GLOBAL_FILTER_ID] === false
+  ) {
     return false;
   }
 
   const columnIds = Object.keys(results).filter(
-    (id) => id !== GLOBAL_FILTER_ID && id !== excludedColumnId
+    (id) => id !== GLOBAL_FILTER_ID && id !== excludedColumnId,
   );
   if (columnIds.length === 0) return true;
 
-  return joinOperator === 'or'
+  return joinOperator === "or"
     ? columnIds.some((id) => results[id])
     : columnIds.every((id) => results[id]);
 }
 
-function setFilterResults<TFeatures extends TableFeatures, TData extends RowData>(
-  row: Row<TFeatures, TData>,
-  results: Record<string, boolean> = {}
-) {
+function setFilterResults<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(row: Row<TFeatures, TData>, results: Record<string, boolean> = {}) {
   filterResultsByRow.set(row, results);
   Object.assign(row, {
     columnFilters: results,
-    columnFiltersMeta: makeObjectMap()
+    columnFiltersMeta: makeObjectMap(),
   });
 }
 
 function getFilterVariant(meta: unknown): FilterVariant {
-  const variant = typeof meta === 'object' && meta && 'variant' in meta ? meta.variant : undefined;
-  return FILTER_VARIANTS.find((item) => item === variant) ?? 'text';
+  const variant =
+    typeof meta === "object" && meta && "variant" in meta
+      ? meta.variant
+      : undefined;
+  return FILTER_VARIANTS.find((item) => item === variant) ?? "text";
 }
 
 function getFilterTest<TFeatures extends TableFeatures, TData extends RowData>(
   column: FilteringColumn<TFeatures, TData>,
-  filter: ColumnFilter
+  filter: ColumnFilter,
 ): RowTest<TFeatures, TData> | null {
   const filterFn = column.getFilterFn?.();
 
@@ -290,19 +334,28 @@ function getFilterTest<TFeatures extends TableFeatures, TData extends RowData>(
     return (row) => filterFn(row, column.id, value);
   }
 
-  const item = normalizeColumnFilter(filter, getFilterVariant(column.columnDef.meta));
+  const item = normalizeColumnFilter(
+    filter,
+    getFilterVariant(column.columnDef.meta),
+  );
   if (!getIsActiveFilter(item)) return null;
 
   return (row) => matchesFilter(row.getValue(column.id), item);
 }
 
-function getGlobalFilterTests<TFeatures extends TableFeatures, TData extends RowData>(
-  instance: FilteringInstance<TFeatures, TData>
-): RowTest<TFeatures, TData>[] {
+function getGlobalFilterTests<
+  TFeatures extends TableFeatures,
+  TData extends RowData,
+>(instance: FilteringInstance<TFeatures, TData>): RowTest<TFeatures, TData>[] {
   const globalFilter = instance.atoms.globalFilter?.get();
   const filterFn = instance.getGlobalFilterFn?.();
 
-  if (globalFilter === undefined || globalFilter === null || globalFilter === '' || !filterFn) {
+  if (
+    globalFilter === undefined ||
+    globalFilter === null ||
+    globalFilter === "" ||
+    !filterFn
+  ) {
     return [];
   }
 
@@ -317,7 +370,7 @@ function getGlobalFilterTests<TFeatures extends TableFeatures, TData extends Row
 function filterRows<TFeatures extends TableFeatures, TData extends RowData>(
   rows: Row<TFeatures, TData>[],
   passes: RowTest<TFeatures, TData>,
-  instance: FilteringInstance<TFeatures, TData>
+  instance: FilteringInstance<TFeatures, TData>,
 ): RowModel<TFeatures, TData> {
   const maxDepth = instance.options.maxLeafRowFilterDepth ?? 100;
   const flatRows: Row<TFeatures, TData>[] = [];
@@ -331,7 +384,7 @@ function filterRows<TFeatures extends TableFeatures, TData extends RowData>(
       row.index,
       row.depth,
       undefined,
-      row.parentId
+      row.parentId,
     );
     setFilterResults(copy, filterResultsByRow.get(row));
     return copy;
@@ -347,7 +400,7 @@ function filterRows<TFeatures extends TableFeatures, TData extends RowData>(
 
   function fromLeafs(
     rowsToFilter: Row<TFeatures, TData>[],
-    depth: number
+    depth: number,
   ): Row<TFeatures, TData>[] {
     const filtered: Row<TFeatures, TData>[] = [];
 
@@ -366,7 +419,10 @@ function filterRows<TFeatures extends TableFeatures, TData extends RowData>(
     return filtered;
   }
 
-  function fromRoot(rowsToFilter: Row<TFeatures, TData>[], depth: number): Row<TFeatures, TData>[] {
+  function fromRoot(
+    rowsToFilter: Row<TFeatures, TData>[],
+    depth: number,
+  ): Row<TFeatures, TData>[] {
     const filtered: Row<TFeatures, TData>[] = [];
 
     for (const row of rowsToFilter) {
@@ -403,12 +459,12 @@ function getLowercaseText(value: unknown) {
 }
 
 function getBooleanString(value: unknown) {
-  return value === true || value === 'true' ? 'true' : 'false';
+  return value === true || value === "true" ? "true" : "false";
 }
 
 function parseNumber(value: unknown) {
-  if (value === '' || value == null) return Number.NaN;
-  return typeof value === 'number' ? value : Number(value);
+  if (value === "" || value == null) return Number.NaN;
+  return typeof value === "number" ? value : Number(value);
 }
 
 function parseTime(value: unknown) {
@@ -437,8 +493,8 @@ function getIsSameDay(cellValue: unknown, value: unknown) {
 function compare(
   cellValue: unknown,
   value: unknown,
-  operator: 'lt' | 'lte' | 'gt' | 'gte',
-  isDate: boolean
+  operator: "lt" | "lte" | "gt" | "gte",
+  isDate: boolean,
 ) {
   if (Array.isArray(value)) return true;
 
@@ -448,7 +504,10 @@ function compare(
   if (isDate) {
     cell = parseTime(cellValue);
     const time = parseTime(value);
-    target = operator === 'lt' || operator === 'gte' ? startOfDay(time) : endOfDay(time);
+    target =
+      operator === "lt" || operator === "gte"
+        ? startOfDay(time)
+        : endOfDay(time);
   } else {
     cell = parseNumber(cellValue);
     target = parseNumber(value);
@@ -457,11 +516,11 @@ function compare(
   if (Number.isNaN(cell) || Number.isNaN(target)) return false;
 
   switch (operator) {
-    case 'lt':
+    case "lt":
       return cell < target;
-    case 'lte':
+    case "lte":
       return cell <= target;
-    case 'gt':
+    case "gt":
       return cell > target;
     default:
       return cell >= target;
@@ -472,8 +531,8 @@ function getIsBetween(cellValue: unknown, value: unknown, isDate: boolean) {
   if (!Array.isArray(value) || value.length !== 2) return true;
 
   const [rawStart, rawEnd] = value;
-  const hasStart = stringifyFilterValue(rawStart).trim() !== '';
-  const hasEnd = stringifyFilterValue(rawEnd).trim() !== '';
+  const hasStart = stringifyFilterValue(rawStart).trim() !== "";
+  const hasEnd = stringifyFilterValue(rawEnd).trim() !== "";
 
   if (!hasStart && !hasEnd) return true;
 
@@ -493,10 +552,10 @@ function getIsBetween(cellValue: unknown, value: unknown, isDate: boolean) {
 }
 
 function getIsRelativeToToday(cellValue: unknown, value: unknown) {
-  if (typeof value !== 'string') return true;
+  if (typeof value !== "string") return true;
 
-  const [amountRaw, unit] = value.split(' ');
-  const amount = Number.parseInt(amountRaw ?? '', 10);
+  const [amountRaw, unit] = value.split(" ");
+  const amount = Number.parseInt(amountRaw ?? "", 10);
   if (Number.isNaN(amount) || !unit) return true;
 
   const today = Date.now();
@@ -504,15 +563,15 @@ function getIsRelativeToToday(cellValue: unknown, value: unknown) {
   let end: number;
 
   switch (unit) {
-    case 'days':
+    case "days":
       start = startOfDay(today + amount * DAY_MS);
       end = endOfDay(start);
       break;
-    case 'weeks':
+    case "weeks":
       start = startOfDay(today + amount * 7 * DAY_MS);
       end = endOfDay(start + 6 * DAY_MS);
       break;
-    case 'months':
+    case "months":
       start = startOfDay(today + amount * 30 * DAY_MS);
       end = endOfDay(start + 29 * DAY_MS);
       break;
@@ -529,7 +588,7 @@ function getIsEmptyValue(value: unknown) {
   return (
     value === null ||
     value === undefined ||
-    value === '' ||
+    value === "" ||
     (Array.isArray(value) && value.length === 0)
   );
 }

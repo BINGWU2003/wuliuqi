@@ -33,4 +33,3 @@ function fallbackCopyText(text: string): boolean {
     document.body.removeChild(textarea);
   }
 }
-

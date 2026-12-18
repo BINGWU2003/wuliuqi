@@ -5,7 +5,10 @@ import { fail, ok } from "@/lib/api-response";
 
 type Params = Promise<{ id: string }>;
 
-export async function GET(request: NextRequest, segmentData: { params: Params }) {
+export async function GET(
+  request: NextRequest,
+  segmentData: { params: Params },
+) {
   try {
     const { id: rawId } = await segmentData.params;
     const id = Number(rawId);

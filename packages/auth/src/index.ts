@@ -27,7 +27,9 @@ function getSecret() {
   const secret =
     process.env.JWT_SECRET ??
     process.env.ADMIN_SESSION_SECRET ??
-    (process.env.NODE_ENV === "production" ? undefined : "wuliuqi-local-admin-secret");
+    (process.env.NODE_ENV === "production"
+      ? undefined
+      : "wuliuqi-local-admin-secret");
 
   if (!secret) {
     throw new AuthError("AUTH_CONFIG_ERROR", "缺少 JWT_SECRET", 500);
@@ -117,7 +119,9 @@ export async function loginWithPassword(
   return serializeUser(user);
 }
 
-export async function getCurrentUser(token?: string): Promise<AdminUser | null> {
+export async function getCurrentUser(
+  token?: string,
+): Promise<AdminUser | null> {
   const session = await verifySessionToken(token);
 
   if (!session) {

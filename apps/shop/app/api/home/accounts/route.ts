@@ -14,7 +14,11 @@ export async function GET(request: NextRequest) {
     return ok(result);
   } catch (error) {
     if (error instanceof ZodError) {
-      return fail("BAD_REQUEST", error.issues[0]?.message ?? "请求参数无效", 400);
+      return fail(
+        "BAD_REQUEST",
+        error.issues[0]?.message ?? "请求参数无效",
+        400,
+      );
     }
 
     console.error("获取首页账号流失败:", error);

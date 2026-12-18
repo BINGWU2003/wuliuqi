@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@wuliuqi/db": "workspace:*",
-    "@wuliuqi/xianyu": "workspace:*",
     "@wuliuqi/types": "workspace:*",
-    "@wuliuqi/validators": "workspace:*"
+    "@wuliuqi/validators": "workspace:*",
+    "@wuliuqi/xianyu": "workspace:*"
   },
   "devDependencies": {
     "@prisma/client": "catalog:",

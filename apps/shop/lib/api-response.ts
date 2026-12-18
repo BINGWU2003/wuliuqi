@@ -1,7 +1,10 @@
 import type { ApiResponse } from "@wuliuqi/types";
 import { NextResponse } from "next/server";
 
-export function ok<T>(data: T, init?: ResponseInit): NextResponse<ApiResponse<T>> {
+export function ok<T>(
+  data: T,
+  init?: ResponseInit,
+): NextResponse<ApiResponse<T>> {
   return NextResponse.json({ success: true, data }, init);
 }
 

@@ -1,8 +1,8 @@
 {
   "name": "admin",
   "version": "0.1.0",
-  "type": "module",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "node ../../packages/db/scripts/deploy-migrations.mjs && next build",

@@ -18,10 +18,7 @@ import {
   getGameLabel,
 } from "@/lib/account-display";
 import { COLLECTIONS_META, isGameKey, SHOP_CONFIG } from "@/lib/config";
-import {
-  getPublicAccountById,
-  getRelatedAccounts,
-} from "@/lib/server/catalog";
+import { getPublicAccountById, getRelatedAccounts } from "@/lib/server/catalog";
 import { buildAccountHref, buildCollectionHref } from "@/lib/shop-filters";
 
 export const dynamic = "force-dynamic";

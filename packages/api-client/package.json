@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
     "@wuliuqi/types": "workspace:*",
     "@wuliuqi/validators": "workspace:*",
-    "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"

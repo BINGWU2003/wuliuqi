@@ -53,11 +53,11 @@ npm 包 @wuliuqi/cli 提供 wlq 和 wuliuqi，支持 auth、product、shop、syn
 
 在管理后台的服务端环境中设置以下变量。本地修改后重启后台，Vercel 修改后重新部署。切换同协议的模型服务无需修改商品代码。
 
-| AI_PROVIDER | 请求协议 | AI_BASE_URL 默认值 | 自动追加路径 |
-| --- | --- | --- | --- |
-| `openai` | OpenAI 兼容 Chat Completions | `https://api.openai.com/v1` | `/chat/completions` |
-| `anthropic` | Anthropic Messages | `https://api.anthropic.com/v1` | `/messages` |
-| `gemini` | Gemini GenerateContent | `https://generativelanguage.googleapis.com/v1beta` | `/models/{模型名}:generateContent` |
+| AI_PROVIDER | 请求协议                     | AI_BASE_URL 默认值                                 | 自动追加路径                       |
+| ----------- | ---------------------------- | -------------------------------------------------- | ---------------------------------- |
+| `openai`    | OpenAI 兼容 Chat Completions | `https://api.openai.com/v1`                        | `/chat/completions`                |
+| `anthropic` | Anthropic Messages           | `https://api.anthropic.com/v1`                     | `/messages`                        |
+| `gemini`    | Gemini GenerateContent       | `https://generativelanguage.googleapis.com/v1beta` | `/models/{模型名}:generateContent` |
 
 使用兼容网关时，填写服务商提供的基础地址（含版本路径），不要重复填写最后的请求路径。以下为配置示意，地址、模型名和密钥均需替换。
 
@@ -152,17 +152,17 @@ P4 集成测试沿用前述隔离环境，另起一个已迁移的空库，运�
 
 契约位于 `GET /api/v1/openapi.json`，TypeScript 客户端在 `packages/api-client`，本阶段为私有工作区包，供 P6 打包使用。以下路径均相对 `/api/v1`。
 
-| 方法与路径 | 行为 |
-| --- | --- |
-| GET /me | 当前设备、管理员编号和敏感读取授权 |
-| GET /products、GET /products/{id} | 列表与详情，页码从 1 开始，每页最多 100。价格单位为元，状态 1 上架、2 下架、3 已售 |
-| POST /products | 新建商品，默认下架。沿用后台邮箱绑定校验，传入可用邮箱、标题、描述、HTTPS 图片和售价，可指定 publishShopIds |
-| PATCH /products/{id} | 提交 version 和 patch，可修改标题、纯文本描述、图片、属性、售价和上下架状态 |
-| DELETE /products/{id} | 提交 version，确认后移入回收站 |
-| POST /products/batch | changes 数组含 1 至 20 条不重复商品，逐条携带 id、version、action，edit 需附 patch，delete 无需 patch |
-| GET /approvals/{id} | 仅申请设备可查询 pending、applied、rejected、expired 或 revoked |
-| GET /shops、GET /sync、POST /sync | 查询授权店铺、同步概况，或提交 manual 为 incremental 或 full 发起扫描 |
-| POST /images | 提交 fileName、contentType 和 size 申请单张图片的临时 COS 上传凭证，最大 10 MiB |
+| 方法与路径                        | 行为                                                                                                        |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| GET /me                           | 当前设备、管理员编号和敏感读取授权                                                                          |
+| GET /products、GET /products/{id} | 列表与详情，页码从 1 开始，每页最多 100。价格单位为元，状态 1 上架、2 下架、3 已售                          |
+| POST /products                    | 新建商品，默认下架。沿用后台邮箱绑定校验，传入可用邮箱、标题、描述、HTTPS 图片和售价，可指定 publishShopIds |
+| PATCH /products/{id}              | 提交 version 和 patch，可修改标题、纯文本描述、图片、属性、售价和上下架状态                                 |
+| DELETE /products/{id}             | 提交 version，确认后移入回收站                                                                              |
+| POST /products/batch              | changes 数组含 1 至 20 条不重复商品，逐条携带 id、version、action，edit 需附 patch，delete 无需 patch       |
+| GET /approvals/{id}               | 仅申请设备可查询 pending、applied、rejected、expired 或 revoked                                             |
+| GET /shops、GET /sync、POST /sync | 查询授权店铺、同步概况，或提交 manual 为 incremental 或 full 发起扫描                                       |
+| POST /images                      | 提交 fileName、contentType 和 size 申请单张图片的临时 COS 上传凭证，最大 10 MiB                             |
 
 每次写入使用最近读取的 version。普通单件编辑直接执行。包含 price 的修改、删除和所有批量操作均返回 HTTP 202、approval.url 及变更预览。打开链接，由授权人核对原值和目标值，十分钟内确认或拒绝。只允许本人网页确认，不提供 Bearer 确认接口。服务端按已保存的内容执行，确认时复查设备和商品版本。提交后任一商品已变化会阻止整批执行，请刷新后重新申请。确认记录、本地变更、发布任务和审计在同一事务提交。applied 表示本地生效，闲鱼发布结果另查发布记录，外部操作不参与数据库事务。
 

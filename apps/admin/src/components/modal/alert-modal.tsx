@@ -1,7 +1,7 @@
-'use client';
-import { Button } from '@/components/ui/button';
-import { Modal } from '@/components/ui/modal';
-import { LoadingButton } from '@/components/ui/loading-button';
+"use client";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { LoadingButton } from "@/components/ui/loading-button";
 
 interface AlertModalProps {
   isOpen: boolean;
@@ -12,7 +12,7 @@ interface AlertModalProps {
   description?: string;
   confirmLabel?: string;
   cancelLabel?: string;
-  variant?: 'destructive' | 'default';
+  variant?: "destructive" | "default";
 }
 
 export function AlertModal({
@@ -20,19 +20,29 @@ export function AlertModal({
   onClose,
   onConfirm,
   loading,
-  title = '确认执行此操作？',
-  description = '此操作可能无法撤销，请确认后再继续。',
-  confirmLabel = '确认',
-  cancelLabel = '取消',
-  variant = 'destructive'
+  title = "确认执行此操作？",
+  description = "此操作可能无法撤销，请确认后再继续。",
+  confirmLabel = "确认",
+  cancelLabel = "取消",
+  variant = "destructive",
 }: AlertModalProps) {
   return (
-    <Modal title={title} description={description} isOpen={isOpen} onClose={onClose}>
-      <div className='flex w-full items-center justify-end space-x-2 pt-6'>
-        <Button variant='outline' disabled={loading} onClick={onClose}>
+    <Modal
+      title={title}
+      description={description}
+      isOpen={isOpen}
+      onClose={onClose}
+    >
+      <div className="flex w-full items-center justify-end space-x-2 pt-6">
+        <Button variant="outline" disabled={loading} onClick={onClose}>
           {cancelLabel}
         </Button>
-        <LoadingButton loading={loading} type='button' variant={variant} onClick={onConfirm}>
+        <LoadingButton
+          loading={loading}
+          type="button"
+          variant={variant}
+          onClick={onConfirm}
+        >
           {confirmLabel}
         </LoadingButton>
       </div>

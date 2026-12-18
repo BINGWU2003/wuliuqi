@@ -1,12 +1,12 @@
-'use client';
+"use client";
 
-import { useRouter } from 'next/navigation';
-import { useTransition } from 'react';
-import { ErrorState } from '@/components/status-states';
+import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+import { ErrorState } from "@/components/status-states";
 
 export default function GlobalError({
   error,
-  reset
+  reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
@@ -22,7 +22,7 @@ export default function GlobalError({
   };
 
   return (
-    <main className='flex min-h-dvh items-center justify-center p-6'>
+    <main className="flex min-h-dvh items-center justify-center p-6">
       <ErrorState digest={error.digest} onRetry={retry} retrying={isPending} />
     </main>
   );

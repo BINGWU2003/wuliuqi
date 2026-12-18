@@ -1,19 +1,23 @@
-'use client';
+"use client";
 
-import { type Column, type RowData, Subscribe } from '@tanstack/react-table';
-import { cn } from '@/lib/utils';
-import * as React from 'react';
+import { type Column, type RowData, Subscribe } from "@tanstack/react-table";
+import { cn } from "@/lib/utils";
+import * as React from "react";
 
-import type { DataTableFeatures } from '@/lib/data-table-features';
+import type { DataTableFeatures } from "@/lib/data-table-features";
 
-import { Button } from '@/components/ui/button';
-import { useDirection } from '@/components/ui/direction';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
-import { Slider } from '@/components/ui/slider';
-import { IconCircleX, IconCirclePlus } from '@tabler/icons-react';
+import { Button } from "@/components/ui/button";
+import { useDirection } from "@/components/ui/direction";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
+import { IconCircleX, IconCirclePlus } from "@tabler/icons-react";
 
 interface Range {
   min: number;
@@ -26,12 +30,14 @@ function getIsValidRange(value: unknown): value is RangeValue {
   return (
     Array.isArray(value) &&
     value.length === 2 &&
-    typeof value[0] === 'number' &&
-    typeof value[1] === 'number'
+    typeof value[0] === "number" &&
+    typeof value[1] === "number"
   );
 }
 
-function parseRangeBounds(value: unknown): [number | undefined, number | undefined] | undefined {
+function parseRangeBounds(
+  value: unknown,
+): [number | undefined, number | undefined] | undefined {
   if (!Array.isArray(value) || value.length !== 2) return undefined;
 
   const [start, end] = value.map(parseRangeBound);
@@ -42,8 +48,8 @@ function parseRangeBounds(value: unknown): [number | undefined, number | undefin
 }
 
 function parseRangeBound(value: unknown) {
-  if (value === undefined || value === '') return undefined;
-  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "number" && typeof value !== "string") return null;
 
   const number = Number(value);
   return Number.isNaN(number) ? null : number;
@@ -59,9 +65,16 @@ export function DataTableSliderFilter<TData extends RowData>({
   ...props
 }: DataTableSliderFilterProps<TData>) {
   return (
-    <Subscribe source={column.table.atoms.columnFilters} selector={() => column.getFilterValue()}>
+    <Subscribe
+      source={column.table.atoms.columnFilters}
+      selector={() => column.getFilterValue()}
+    >
       {(filterValue) => (
-        <DataTableSliderFilterContent column={column} columnFilterValue={filterValue} {...props} />
+        <DataTableSliderFilterContent
+          column={column}
+          columnFilterValue={filterValue}
+          {...props}
+        />
       )}
     </Subscribe>
   );
@@ -70,7 +83,7 @@ export function DataTableSliderFilter<TData extends RowData>({
 function DataTableSliderFilterContent<TData extends RowData>({
   column,
   title = column.columnDef.meta?.label ?? column.id,
-  columnFilterValue: columnFilterValueProp
+  columnFilterValue: columnFilterValueProp,
 }: DataTableSliderFilterProps<TData> & {
   columnFilterValue: unknown;
 }) {
@@ -90,7 +103,10 @@ function DataTableSliderFilterContent<TData extends RowData>({
       const values = column.getFacetedMinMaxValues();
       if (values && Array.isArray(values) && values.length === 2) {
         const [facetMinValue, facetMaxValue] = values;
-        if (typeof facetMinValue === 'number' && typeof facetMaxValue === 'number') {
+        if (
+          typeof facetMinValue === "number" &&
+          typeof facetMaxValue === "number"
+        ) {
           minValue = facetMinValue;
           maxValue = facetMaxValue;
         }
@@ -113,11 +129,10 @@ function DataTableSliderFilterContent<TData extends RowData>({
     const bounds = parseRangeBounds(columnFilterValueProp);
     return bounds ? [bounds[0] ?? min, bounds[1] ?? max] : undefined;
   }, [columnFilterValueProp, min, max]);
-  const range = React.useMemo<RangeValue>(() => columnFilterValue ?? [min, max], [
-    columnFilterValue,
-    min,
-    max
-  ]);
+  const range = React.useMemo<RangeValue>(
+    () => columnFilterValue ?? [min, max],
+    [columnFilterValue, min, max],
+  );
 
   const formatValue = React.useCallback((value: number) => {
     return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -130,7 +145,7 @@ function DataTableSliderFilterContent<TData extends RowData>({
         column.setFilterValue([numValue, range[1]]);
       }
     },
-    [column, min, range]
+    [column, min, range],
   );
 
   const onToInputChange = React.useCallback(
@@ -140,7 +155,7 @@ function DataTableSliderFilterContent<TData extends RowData>({
         column.setFilterValue([range[0], numValue]);
       }
     },
-    [column, max, range]
+    [column, max, range],
   );
 
   const onSliderValueChange = React.useCallback(
@@ -149,7 +164,7 @@ function DataTableSliderFilterContent<TData extends RowData>({
         column.setFilterValue(value);
       }
     },
-    [column]
+    [column],
   );
 
   const onReset = React.useCallback(
@@ -157,16 +172,18 @@ function DataTableSliderFilterContent<TData extends RowData>({
       event.stopPropagation();
       column.setFilterValue(undefined);
     },
-    [column]
+    [column],
   );
 
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant='outline' className='border-dashed' />}>
+      <PopoverTrigger
+        render={<Button variant="outline" className="border-dashed" />}
+      >
         {columnFilterValue ? (
           <span
-            aria-hidden='true'
-            className='rounded-sm opacity-70 transition-opacity hover:opacity-100'
+            aria-hidden="true"
+            className="rounded-sm opacity-70 transition-opacity hover:opacity-100"
             onClick={onReset}
           >
             <IconCircleX />
@@ -178,75 +195,76 @@ function DataTableSliderFilterContent<TData extends RowData>({
         {columnFilterValue ? (
           <>
             <Separator
-              orientation='vertical'
-              className='mx-0.5 data-vertical:h-4 data-vertical:self-center'
+              orientation="vertical"
+              className="mx-0.5 data-vertical:h-4 data-vertical:self-center"
             />
-            {formatValue(columnFilterValue[0])} - {formatValue(columnFilterValue[1])}
-            {unit ? ` ${unit}` : ''}
+            {formatValue(columnFilterValue[0])} -{" "}
+            {formatValue(columnFilterValue[1])}
+            {unit ? ` ${unit}` : ""}
           </>
         ) : null}
       </PopoverTrigger>
       <PopoverContent
         aria-label={`${title} filter`}
         dir={dir}
-        align='start'
-        className='flex w-auto flex-col gap-4'
+        align="start"
+        className="flex w-auto flex-col gap-4"
       >
-        <div className='flex flex-col gap-3'>
-          <p className='leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70'>
+        <div className="flex flex-col gap-3">
+          <p className="leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
             {title}
           </p>
-          <div className='flex items-center gap-4'>
-            <Label htmlFor={`${id}-from`} className='sr-only'>
+          <div className="flex items-center gap-4">
+            <Label htmlFor={`${id}-from`} className="sr-only">
               From
             </Label>
-            <div className='relative'>
+            <div className="relative">
               <Input
                 id={`${id}-from`}
-                type='number'
+                type="number"
                 aria-valuemin={min}
                 aria-valuemax={max}
-                inputMode='numeric'
-                pattern='[0-9]*'
+                inputMode="numeric"
+                pattern="[0-9]*"
                 placeholder={min.toString()}
                 min={min}
                 max={max}
                 value={range[0]?.toString()}
                 onChange={onFromInputChange}
-                className={cn('w-24', unit && 'pe-8')}
+                className={cn("w-24", unit && "pe-8")}
               />
               {unit && (
-                <span className='absolute inset-e-0 top-0 bottom-0 flex items-center rounded-e-md bg-accent px-2 text-sm text-muted-foreground'>
+                <span className="absolute inset-e-0 top-0 bottom-0 flex items-center rounded-e-md bg-accent px-2 text-sm text-muted-foreground">
                   {unit}
                 </span>
               )}
             </div>
-            <Label htmlFor={`${id}-to`} className='sr-only'>
+            <Label htmlFor={`${id}-to`} className="sr-only">
               to
             </Label>
-            <div className='relative'>
+            <div className="relative">
               <Input
                 id={`${id}-to`}
-                type='number'
+                type="number"
                 aria-valuemin={min}
                 aria-valuemax={max}
-                inputMode='numeric'
-                pattern='[0-9]*'
+                inputMode="numeric"
+                pattern="[0-9]*"
                 placeholder={max.toString()}
                 min={min}
                 max={max}
                 value={range[1]?.toString()}
                 onChange={onToInputChange}
-                className={cn('w-24', unit && 'pe-8')}
+                className={cn("w-24", unit && "pe-8")}
               />
               {unit && (
-                <span className='absolute inset-e-0 top-0 bottom-0 flex items-center rounded-e-md bg-accent px-2 text-sm text-muted-foreground'>
+                <span className="absolute inset-e-0 top-0 bottom-0 flex items-center rounded-e-md bg-accent px-2 text-sm text-muted-foreground">
                   {unit}
                 </span>
               )}
             </div>
           </div>
-          <Label htmlFor={`${id}-slider`} className='sr-only'>
+          <Label htmlFor={`${id}-slider`} className="sr-only">
             {title} slider
           </Label>
           <Slider
@@ -258,7 +276,11 @@ function DataTableSliderFilterContent<TData extends RowData>({
             onValueChange={onSliderValueChange}
           />
         </div>
-        <Button aria-label={`清空${title}筛选`} variant='outline' onClick={onReset}>
+        <Button
+          aria-label={`清空${title}筛选`}
+          variant="outline"
+          onClick={onReset}
+        >
           清空
         </Button>
       </PopoverContent>

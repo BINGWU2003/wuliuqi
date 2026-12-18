@@ -21,9 +21,7 @@ export function QuickLinks() {
             aria-current={active ? "page" : undefined}
             className={cn(
               "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors hover:text-foreground",
-              active
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground",
+              active ? "bg-accent text-foreground" : "text-muted-foreground",
             )}
             href={item.href}
           >

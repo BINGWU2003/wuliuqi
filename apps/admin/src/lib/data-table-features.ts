@@ -28,21 +28,25 @@ import {
   type TableFeature,
   type TableFeatures,
   tableFeatures,
-  type Updater
-} from '@tanstack/react-table';
+  type Updater,
+} from "@tanstack/react-table";
 
-import type { ColumnFilterItem, DataTableColumnMeta, JoinOperator } from '@/lib/data-table-types';
+import type {
+  ColumnFilterItem,
+  DataTableColumnMeta,
+  JoinOperator,
+} from "@/lib/data-table-types";
 
 import {
   createDataTableFacetedRowModel,
   createDataTableFilteredRowModel,
-  dataTableFilterFn
-} from '@/lib/data-table-filters';
+  dataTableFilterFn,
+} from "@/lib/data-table-filters";
 import {
   getIsPlainFilter,
   getPlainFilterValue,
-  normalizeColumnFilter
-} from '@/lib/data-table-utils';
+  normalizeColumnFilter,
+} from "@/lib/data-table-utils";
 
 interface TableState_DataTableFiltering {
   joinOperator: JoinOperator;
@@ -57,7 +61,7 @@ interface Table_DataTableFiltering {
   addColumnFilter: (filter: ColumnFilterItem) => void;
   updateColumnFilter: (
     filterId: string,
-    updates: Partial<Omit<ColumnFilterItem, 'filterId'>>
+    updates: Partial<Omit<ColumnFilterItem, "filterId">>,
   ) => void;
   removeColumnFilter: (filterId: string) => void;
   getJoinOperator: () => JoinOperator;
@@ -65,7 +69,7 @@ interface Table_DataTableFiltering {
   resetJoinOperator: (defaultState?: boolean) => void;
 }
 
-declare module '@tanstack/react-table' {
+declare module "@tanstack/react-table" {
   interface Plugins {
     dataTableFilteringFeature: TableFeature;
   }
@@ -78,13 +82,16 @@ declare module '@tanstack/react-table' {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     in out TFeatures extends TableFeatures,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    in out TData extends RowData
+    in out TData extends RowData,
   > {
     dataTableFilteringFeature: TableOptions_DataTableFiltering;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface Table_FeatureMap<in out TFeatures extends TableFeatures, in out TData extends RowData> {
+  interface Table_FeatureMap<
+    in out TFeatures extends TableFeatures,
+    in out TData extends RowData,
+  > {
     dataTableFilteringFeature: Table_DataTableFiltering;
   }
 }
@@ -101,32 +108,36 @@ function asDataTable(table: object) {
 
 const dataTableFilteringFeature: TableFeature = {
   getInitialState: (initialState) => ({
-    joinOperator: 'and',
-    ...initialState
+    joinOperator: "and",
+    ...initialState,
   }),
   getDefaultColumnDef: () => ({
     enableColumnFilter: false,
-    filterFn: dataTableFilterFn
+    filterFn: dataTableFilterFn,
   }),
   getDefaultTableOptions: (table) => {
     const options: TableOptions_DataTableFiltering = {
-      onJoinOperatorChange: makeStateUpdater('joinOperator', table)
+      onJoinOperatorChange: makeStateUpdater("joinOperator", table),
     };
     return options;
   },
   assignColumnPrototype: (prototype, table) => {
     const instance = asDataTable(table);
 
-    assignPrototypeAPIs('dataTableFilteringFeature', prototype, table, {
+    assignPrototypeAPIs("dataTableFilteringFeature", prototype, table, {
       column_getFilterValue: {
         fn: (column: { id: string }) =>
-          getPlainFilter(instance, column.id, instance.atoms.columnFilters.get()).value,
-        memoDeps: () => [instance.atoms.columnFilters.get()]
+          getPlainFilter(
+            instance,
+            column.id,
+            instance.atoms.columnFilters.get(),
+          ).value,
+        memoDeps: () => [instance.atoms.columnFilters.get()],
       },
       column_setFilterValue: {
         fn: (column: { id: string }, updater: Updater<unknown>) =>
-          setPlainFilter(instance, column.id, updater)
-      }
+          setPlainFilter(instance, column.id, updater),
+      },
     });
   },
   constructTableAPIs: (table) => {
@@ -134,72 +145,97 @@ const dataTableFilteringFeature: TableFeature = {
     const resolve = (filter: ColumnFilter) =>
       normalizeColumnFilter(
         filter,
-        instance.getColumn(filter.id)?.columnDef.meta?.variant ?? 'text'
+        instance.getColumn(filter.id)?.columnDef.meta?.variant ?? "text",
       );
 
     const setJoinOperator = (updater: Updater<JoinOperator>) =>
-      instance.options.onJoinOperatorChange?.((old) => functionalUpdate(updater, old));
+      instance.options.onJoinOperatorChange?.((old) =>
+        functionalUpdate(updater, old),
+      );
 
-    assignTableAPIs('dataTableFilteringFeature', table, {
+    assignTableAPIs("dataTableFilteringFeature", table, {
       table_setColumnFilters: {
         fn: (updater: Updater<ColumnFilter[]>) =>
-          setStateSlice(table, 'columnFilters', (old: ColumnFilter[]) =>
+          setStateSlice(table, "columnFilters", (old: ColumnFilter[]) =>
             functionalUpdate(updater, old).filter(
-              (filter) => !getShouldRemoveFilter(filter, instance)
-            )
-          )
+              (filter) => !getShouldRemoveFilter(filter, instance),
+            ),
+          ),
       },
       table_getColumnFilterItems: {
         fn: () => instance.atoms.columnFilters.get().map(resolve),
-        memoDeps: () => [instance.atoms.columnFilters.get()]
+        memoDeps: () => [instance.atoms.columnFilters.get()],
       },
       table_addColumnFilter: {
-        fn: (filter: ColumnFilterItem) => instance.setColumnFilters((old) => [...old, filter])
+        fn: (filter: ColumnFilterItem) =>
+          instance.setColumnFilters((old) => [...old, filter]),
       },
       table_updateColumnFilter: {
-        fn: (filterId: string, updates: Partial<Omit<ColumnFilterItem, 'filterId'>>) =>
+        fn: (
+          filterId: string,
+          updates: Partial<Omit<ColumnFilterItem, "filterId">>,
+        ) =>
           instance.setColumnFilters((old) =>
             old.map((filter) => {
               const item = resolve(filter);
-              return item.filterId === filterId ? { ...item, ...updates } : filter;
-            })
-          )
+              return item.filterId === filterId
+                ? { ...item, ...updates }
+                : filter;
+            }),
+          ),
       },
       table_removeColumnFilter: {
         fn: (filterId: string) =>
           instance.setColumnFilters((old) =>
-            old.filter((filter) => resolve(filter).filterId !== filterId)
-          )
+            old.filter((filter) => resolve(filter).filterId !== filterId),
+          ),
       },
       table_getJoinOperator: {
-        fn: () => instance.atoms.joinOperator.get()
+        fn: () => instance.atoms.joinOperator.get(),
       },
       table_setJoinOperator: { fn: setJoinOperator },
       table_resetJoinOperator: {
         fn: (defaultState?: boolean) =>
-          setJoinOperator(defaultState ? 'and' : (instance.initialState.joinOperator ?? 'and'))
-      }
+          setJoinOperator(
+            defaultState
+              ? "and"
+              : (instance.initialState.joinOperator ?? "and"),
+          ),
+      },
     });
-  }
+  },
 };
 
-function getPlainFilter(instance: DataTableInstance, columnId: string, filters: ColumnFilter[]) {
-  const variant = instance.getColumn(columnId)?.columnDef.meta?.variant ?? 'text';
+function getPlainFilter(
+  instance: DataTableInstance,
+  columnId: string,
+  filters: ColumnFilter[],
+) {
+  const variant =
+    instance.getColumn(columnId)?.columnDef.meta?.variant ?? "text";
   const index = filters.findIndex(
-    (filter) => filter.id === columnId && getIsPlainFilter(normalizeColumnFilter(filter, variant))
+    (filter) =>
+      filter.id === columnId &&
+      getIsPlainFilter(normalizeColumnFilter(filter, variant)),
   );
   const filter = filters[index];
-  const value = filter ? getPlainFilterValue(normalizeColumnFilter(filter, variant)) : undefined;
+  const value = filter
+    ? getPlainFilterValue(normalizeColumnFilter(filter, variant))
+    : undefined;
 
   return { index, filter, value };
 }
 
-function setPlainFilter(instance: DataTableInstance, columnId: string, updater: Updater<unknown>) {
+function setPlainFilter(
+  instance: DataTableInstance,
+  columnId: string,
+  updater: Updater<unknown>,
+) {
   instance.setColumnFilters((old) => {
     const {
       index,
       filter: previous,
-      value: previousValue
+      value: previousValue,
     } = getPlainFilter(instance, columnId, old);
     const value = functionalUpdate(updater, previousValue);
     const next: ColumnFilter = previous?.filterId
@@ -207,7 +243,9 @@ function setPlainFilter(instance: DataTableInstance, columnId: string, updater: 
       : { id: columnId, value };
 
     if (index === -1) return [...old, next];
-    return old.map((filter, filterIndex) => (filterIndex === index ? next : filter));
+    return old.map((filter, filterIndex) =>
+      filterIndex === index ? next : filter,
+    );
   });
 }
 
@@ -216,7 +254,10 @@ function setPlainFilter(instance: DataTableInstance, columnId: string, updater: 
  * `operator` are only removed by an `undefined` value, so empty drafts in the
  * filter list survive a column `filterFn` whose `autoRemove` would drop them.
  */
-function getShouldRemoveFilter(filter: ColumnFilter, instance: DataTableInstance) {
+function getShouldRemoveFilter(
+  filter: ColumnFilter,
+  instance: DataTableInstance,
+) {
   if (filter.value === undefined) return true;
   if (filter.operator) return false;
 
@@ -227,7 +268,7 @@ function getShouldRemoveFilter(filter: ColumnFilter, instance: DataTableInstance
   if (filterFn?.autoRemove) {
     return filterFn.autoRemove(filter.value, column);
   }
-  return typeof filter.value === 'string' && !filter.value;
+  return typeof filter.value === "string" && !filter.value;
 }
 
 export const dataTableFeatures = tableFeatures({
@@ -250,9 +291,9 @@ export const dataTableFeatures = tableFeatures({
   sortFns: {
     alphanumeric: sortFn_alphanumeric,
     datetime: sortFn_datetime,
-    text: sortFn_text
+    text: sortFn_text,
   },
-  columnMeta: metaHelper<DataTableColumnMeta>()
+  columnMeta: metaHelper<DataTableColumnMeta>(),
 });
 
 export type DataTableFeatures = typeof dataTableFeatures;

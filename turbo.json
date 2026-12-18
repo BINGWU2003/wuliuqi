@@ -34,9 +34,7 @@
   ],
   "tasks": {
     "admin#build": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
       "passThroughEnv": [
         "VERCEL_ENV",
@@ -45,9 +43,7 @@
       ]
     },
     "shop#build": {
-      "dependsOn": [
-        "^build"
-      ],
+      "dependsOn": ["^build"],
       "cache": false,
       "passThroughEnv": [
         "VERCEL_ENV",
@@ -56,31 +52,16 @@
       ]
     },
     "build": {
-      "dependsOn": [
-        "^build"
-      ],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        ".env*"
-      ],
-      "outputs": [
-        ".next/**",
-        "!.next/cache/**",
-        "!.next/dev/**"
-      ]
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "check-types": {
-      "dependsOn": [
-        "^check-types"
-      ]
+      "dependsOn": ["^check-types"]
     },
     "test": {
-      "env": [
-        "XIANYU_LOCAL_TEST"
-      ],
-      "dependsOn": [
-        "^test"
-      ],
+      "env": ["XIANYU_LOCAL_TEST"],
+      "dependsOn": ["^test"],
       "outputs": []
     },
     "dev": {

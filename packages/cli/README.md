@@ -32,13 +32,30 @@ wlq product delete 42 --version "$VERSION" --json
 新建默认下架，必须绑定后台已有且可用的邮箱。下例为 product.json，按需增加 `attributes` 和 `publishShopIds`。店铺授权编号以字符串传入。
 
 ```json
-{"title":"示例商品","description":"商品详细描述","images":["https://example.com/cover.jpg"],"price":120,"email":"sample@example.com","status":2}
+{
+  "title": "示例商品",
+  "description": "商品详细描述",
+  "images": ["https://example.com/cover.jpg"],
+  "price": 120,
+  "email": "sample@example.com",
+  "status": 2
+}
 ```
 
 patch.json 仅包含需要改变的字段，例如 `{"price":128.5}`。所有文件均为 UTF-8 JSON，可用 `--file -` 从标准输入读取。批量文件含 1 至 20 个不同商品，每项使用自己的最新版本。
 
 ```json
-{"changes":[{"id":42,"version":"2026-01-02T03:04:05.000Z","action":"edit","patch":{"price":128.5}},{"id":43,"version":"2026-01-02T03:04:05.000Z","action":"delete"}]}
+{
+  "changes": [
+    {
+      "id": 42,
+      "version": "2026-01-02T03:04:05.000Z",
+      "action": "edit",
+      "patch": { "price": 128.5 }
+    },
+    { "id": 43, "version": "2026-01-02T03:04:05.000Z", "action": "delete" }
+  ]
+}
 ```
 
 ```sh

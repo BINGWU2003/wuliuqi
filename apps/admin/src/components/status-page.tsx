@@ -4,9 +4,9 @@ import {
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
-  EmptyTitle
-} from '@/components/ui/empty';
-import { cn } from '@/lib/utils';
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { cn } from "@/lib/utils";
 
 /**
  * Full-page state (404, 500, 403, maintenance) built on shadcn's Empty. Pass an HTTP `code`
@@ -20,7 +20,7 @@ export function StatusPage({
   description,
   actions,
   footer,
-  className
+  className,
 }: {
   code?: string;
   icon?: React.ReactNode;
@@ -31,31 +31,33 @@ export function StatusPage({
   className?: string;
 }) {
   return (
-    <Empty className={cn('gap-6 border-0 p-0', className)}>
-      <EmptyHeader className='max-w-md gap-3'>
+    <Empty className={cn("gap-6 border-0 p-0", className)}>
+      <EmptyHeader className="max-w-md gap-3">
         {code ? (
           <p
-            aria-hidden='true'
-            className='from-foreground/80 to-foreground/10 bg-gradient-to-b bg-clip-text font-mono text-7xl font-bold tracking-tighter text-transparent tabular-nums select-none sm:text-8xl'
+            aria-hidden="true"
+            className="from-foreground/80 to-foreground/10 bg-gradient-to-b bg-clip-text font-mono text-7xl font-bold tracking-tighter text-transparent tabular-nums select-none sm:text-8xl"
           >
             {code}
           </p>
         ) : (
           icon && (
-            <EmptyMedia className='bg-muted text-foreground size-12 rounded-xl [&_svg]:size-6'>
+            <EmptyMedia className="bg-muted text-foreground size-12 rounded-xl [&_svg]:size-6">
               {icon}
             </EmptyMedia>
           )
         )}
-        <EmptyTitle className='text-xl font-semibold'>
-          {code && <span className='sr-only'>{code}: </span>}
+        <EmptyTitle className="text-xl font-semibold">
+          {code && <span className="sr-only">{code}: </span>}
           {title}
         </EmptyTitle>
-        <EmptyDescription className='text-sm'>{description}</EmptyDescription>
+        <EmptyDescription className="text-sm">{description}</EmptyDescription>
       </EmptyHeader>
       {(actions || footer) && (
-        <EmptyContent className='gap-4'>
-          {actions && <div className='flex flex-wrap justify-center gap-2'>{actions}</div>}
+        <EmptyContent className="gap-4">
+          {actions && (
+            <div className="flex flex-wrap justify-center gap-2">{actions}</div>
+          )}
           {footer}
         </EmptyContent>
       )}

@@ -28,7 +28,10 @@ export const SHOP_PRICE_RANGES = [
   { label: "¥5000 以上", min: 5001, value: "5000+" },
 ] as const satisfies readonly ShopPriceRangeOption[];
 
-export const SHOP_SORT_OPTIONS: readonly { label: string; value: AccountSort }[] = [
+export const SHOP_SORT_OPTIONS: readonly {
+  label: string;
+  value: AccountSort;
+}[] = [
   { label: "最新上架", value: ACCOUNT_SORT.latest },
   { label: "价格从低到高", value: ACCOUNT_SORT.priceAsc },
   { label: "价格从高到低", value: ACCOUNT_SORT.priceDesc },

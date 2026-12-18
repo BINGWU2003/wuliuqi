@@ -130,9 +130,7 @@ function Calendar({
                 ? ChevronRight
                 : ChevronDown;
 
-          return (
-            <Icon className={cn("size-4", className)} {...chevronProps} />
-          );
+          return <Icon className={cn("size-4", className)} {...chevronProps} />;
         },
         DayButton: (dayButtonProps) => (
           <CalendarDayButton locale={locale} {...dayButtonProps} />

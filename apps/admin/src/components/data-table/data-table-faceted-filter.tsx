@@ -1,14 +1,14 @@
-'use client';
+"use client";
 
-import type * as React from 'react';
+import type * as React from "react";
 
-import { type Column, type RowData, Subscribe } from '@tanstack/react-table';
+import { type Column, type RowData, Subscribe } from "@tanstack/react-table";
 
-import type { DataTableFeatures } from '@/lib/data-table-features';
-import type { FilterOption } from '@/lib/data-table-types';
+import type { DataTableFeatures } from "@/lib/data-table-features";
+import type { FilterOption } from "@/lib/data-table-types";
 
-import { Button } from '@/components/ui/button';
-import { useDirection } from '@/components/ui/direction';
+import { Button } from "@/components/ui/button";
+import { useDirection } from "@/components/ui/direction";
 import {
   Faceted,
   FacetedBadge,
@@ -22,10 +22,10 @@ import {
   FacetedItemIndicator,
   FacetedList,
   FacetedTrigger,
-  FacetedValue
-} from '@/components/ui/faceted';
-import { Separator } from '@/components/ui/separator';
-import { IconCircleX, IconCirclePlus } from '@tabler/icons-react';
+  FacetedValue,
+} from "@/components/ui/faceted";
+import { Separator } from "@/components/ui/separator";
+import { IconCircleX, IconCirclePlus } from "@tabler/icons-react";
 
 interface DataTableFacetedFilterProps<TData extends RowData, TValue> {
   column?: Column<DataTableFeatures, TData, TValue>;
@@ -43,9 +43,16 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
   }
 
   return (
-    <Subscribe source={column.table.atoms.columnFilters} selector={() => column.getFilterValue()}>
+    <Subscribe
+      source={column.table.atoms.columnFilters}
+      selector={() => column.getFilterValue()}
+    >
       {(filterValue) => (
-        <DataTableFacetedFilterContent column={column} columnFilterValue={filterValue} {...props} />
+        <DataTableFacetedFilterContent
+          column={column}
+          columnFilterValue={filterValue}
+          {...props}
+        />
       )}
     </Subscribe>
   );
@@ -53,7 +60,7 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
 
 interface DataTableFacetedFilterContentProps<
   TData extends RowData,
-  TValue
+  TValue,
 > extends DataTableFacetedFilterProps<TData, TValue> {
   columnFilterValue?: unknown;
 }
@@ -63,11 +70,13 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
   title = column?.columnDef.meta?.label ?? column?.id,
   options,
   multiple = false,
-  columnFilterValue
+  columnFilterValue,
 }: DataTableFacetedFilterContentProps<TData, TValue>) {
   const dir = useDirection();
   const selectedValues = Array.isArray(columnFilterValue)
-    ? columnFilterValue.filter((value): value is string => typeof value === 'string')
+    ? columnFilterValue.filter(
+        (value): value is string => typeof value === "string",
+      )
     : [];
   const hasSelection = selectedValues.length > 0;
 
@@ -88,11 +97,13 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
       items={options}
       multiple={multiple}
     >
-      <FacetedTrigger render={<Button variant='outline' className='border-dashed' />}>
+      <FacetedTrigger
+        render={<Button variant="outline" className="border-dashed" />}
+      >
         {hasSelection ? (
           <span
-            aria-hidden='true'
-            className='rounded-sm opacity-70 transition-opacity hover:opacity-100'
+            aria-hidden="true"
+            className="rounded-sm opacity-70 transition-opacity hover:opacity-100"
             onClick={onReset}
           >
             <IconCircleX />
@@ -104,8 +115,8 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
         {hasSelection && (
           <>
             <Separator
-              orientation='vertical'
-              className='mx-0.5 data-vertical:h-4 data-vertical:self-center'
+              orientation="vertical"
+              className="mx-0.5 data-vertical:h-4 data-vertical:self-center"
             />
             <FacetedValue>
               {(selected) => (
@@ -115,7 +126,7 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
                   ) : (
                     selected.map((item) => (
                       <FacetedBadge key={item.value}>
-                        <span className='truncate'>{item.label}</span>
+                        <span className="truncate">{item.label}</span>
                       </FacetedBadge>
                     ))
                   )}
@@ -125,15 +136,15 @@ function DataTableFacetedFilterContent<TData extends RowData, TValue>({
           </>
         )}
       </FacetedTrigger>
-      <FacetedContent aria-label={`${title} 筛选`} dir={dir} className='w-50'>
-        <FacetedInput placeholder={`搜索${title ?? ''}...`} />
-        <FacetedList className='max-h-full'>
+      <FacetedContent aria-label={`${title} 筛选`} dir={dir} className="w-50">
+        <FacetedInput placeholder={`搜索${title ?? ""}...`} />
+        <FacetedList className="max-h-full">
           <FacetedEmpty>无匹配项。</FacetedEmpty>
-          <FacetedGroup className='max-h-75 scroll-py-1 overflow-x-hidden overflow-y-auto'>
+          <FacetedGroup className="max-h-75 scroll-py-1 overflow-x-hidden overflow-y-auto">
             {options.map((option) => (
               <FacetedItem key={option.value} value={option.value}>
                 {option.icon && <option.icon />}
-                <span className='flex-1 truncate'>{option.label}</span>
+                <span className="flex-1 truncate">{option.label}</span>
                 <FacetedItemIndicator>{option.count}</FacetedItemIndicator>
               </FacetedItem>
             ))}

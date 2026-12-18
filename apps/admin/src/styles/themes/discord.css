@@ -1,4 +1,4 @@
-[data-theme='discord'] {
+[data-theme="discord"] {
   --background: oklch(0.994 0 0);
   --foreground: oklch(0 0 0);
   --card: oklch(1 0 180);
@@ -43,17 +43,22 @@
   --shadow-color: #000000;
   --shadow-2xs: 0 8px 12px 2px hsl(0 0% 0% / 0);
   --shadow-xs: 0 8px 12px 2px hsl(0 0% 0% / 0);
-  --shadow-sm: 0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 1px 2px 1px hsl(0 0% 0% / 0.01);
-  --shadow: 0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 1px 2px 1px hsl(0 0% 0% / 0.01);
-  --shadow-md: 0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 2px 4px 1px hsl(0 0% 0% / 0.01);
-  --shadow-lg: 0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 4px 6px 1px hsl(0 0% 0% / 0.01);
-  --shadow-xl: 0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 8px 10px 1px hsl(0 0% 0% / 0.01);
+  --shadow-sm:
+    0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 1px 2px 1px hsl(0 0% 0% / 0.01);
+  --shadow:
+    0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 1px 2px 1px hsl(0 0% 0% / 0.01);
+  --shadow-md:
+    0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 2px 4px 1px hsl(0 0% 0% / 0.01);
+  --shadow-lg:
+    0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 4px 6px 1px hsl(0 0% 0% / 0.01);
+  --shadow-xl:
+    0 8px 12px 2px hsl(0 0% 0% / 0.01), 0 8px 10px 1px hsl(0 0% 0% / 0.01);
   --shadow-2xl: 0 8px 12px 2px hsl(0 0% 0% / 0.01);
   --tracking-normal: 0em;
   --spacing: 0.275rem;
 }
 
-[data-theme='discord'].dark {
+[data-theme="discord"].dark {
   --background: oklch(0.2195 0.0077 285.74);
   --foreground: oklch(0.9881 0 0);
   --card: oklch(0.2624 0.0093 285.74);

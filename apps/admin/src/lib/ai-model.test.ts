@@ -99,7 +99,8 @@ it("OpenAI 默认地址请求原生 JSON Schema 并校验返回值", async () =>
   );
   await expect(call()).rejects.toMatchObject({ code: "AI_ERROR" });
   expect(
-    JSON.parse(await new Response(send.mock.calls[0]![1]?.body).text()).response_format,
+    JSON.parse(await new Response(send.mock.calls[0]![1]?.body).text())
+      .response_format,
   ).toMatchObject({
     type: "json_schema",
     json_schema: {

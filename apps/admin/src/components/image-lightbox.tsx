@@ -1,14 +1,14 @@
-'use client';
+"use client";
 
-import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
-import type { KeyboardEvent, MouseEvent, TouchEvent, WheelEvent } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Icons } from '@/components/icons';
-import { Button } from '@/components/ui/button';
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import type { KeyboardEvent, MouseEvent, TouchEvent, WheelEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icons } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 
 export type ImageLightboxDownloadHandler = (
   image: string,
-  index: number
+  index: number,
 ) => Promise<void> | void;
 
 export interface ImageLightboxLabels {
@@ -26,7 +26,7 @@ export function ImageLightbox({
   labels = {},
   onClose,
   open,
-  startIndex
+  startIndex,
 }: {
   downloadImage?: ImageLightboxDownloadHandler;
   images: string[];
@@ -40,12 +40,12 @@ export function ImageLightbox({
   const touchEndRef = useRef<{ x: number; y: number } | null>(null);
   const ignoreNextClickRef = useRef(false);
 
-  const closeLabel = labels.close ?? '关闭图片预览';
-  const previousLabel = labels.previous ?? '上一张';
-  const nextLabel = labels.next ?? '下一张';
-  const saveCurrentLabel = labels.saveCurrent ?? '保存当前';
-  const saveAllLabel = labels.saveAll ?? '保存全部';
-  const imageAlt = labels.imageAlt ?? '图片预览';
+  const closeLabel = labels.close ?? "关闭图片预览";
+  const previousLabel = labels.previous ?? "上一张";
+  const nextLabel = labels.next ?? "下一张";
+  const saveCurrentLabel = labels.saveCurrent ?? "保存当前";
+  const saveAllLabel = labels.saveAll ?? "保存全部";
+  const imageAlt = labels.imageAlt ?? "图片预览";
 
   const goPrevious = useCallback(() => {
     setIndex((current) => Math.max(0, current - 1));
@@ -57,7 +57,9 @@ export function ImageLightbox({
 
   useEffect(() => {
     if (open) {
-      setIndex(Math.min(Math.max(startIndex, 0), Math.max(images.length - 1, 0)));
+      setIndex(
+        Math.min(Math.max(startIndex, 0), Math.max(images.length - 1, 0)),
+      );
     }
   }, [images.length, open, startIndex]);
 
@@ -109,7 +111,11 @@ export function ImageLightbox({
   function isInteractiveTouchTarget(target: EventTarget | null) {
     return (
       target instanceof Element &&
-      Boolean(target.closest("button,a,input,select,textarea,[role='button'],[role='link']"))
+      Boolean(
+        target.closest(
+          "button,a,input,select,textarea,[role='button'],[role='link']",
+        ),
+      )
     );
   }
 
@@ -150,7 +156,8 @@ export function ImageLightbox({
     }
     const deltaX = end.x - start.x;
     const deltaY = end.y - start.y;
-    const isHorizontalSwipe = Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25;
+    const isHorizontalSwipe =
+      Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY) * 1.25;
     if (!isHorizontalSwipe) return;
     ignoreNextClickRef.current = true;
     if (deltaX > 0) goPrevious();
@@ -158,12 +165,12 @@ export function ImageLightbox({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'ArrowLeft') {
+    if (event.key === "ArrowLeft") {
       event.preventDefault();
       event.stopPropagation();
       goPrevious();
     }
-    if (event.key === 'ArrowRight') {
+    if (event.key === "ArrowRight") {
       event.preventDefault();
       event.stopPropagation();
       goNext();
@@ -178,10 +185,10 @@ export function ImageLightbox({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className='fixed inset-0 z-[70] bg-black/90' />
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-[70] bg-black/90" />
         <DialogPrimitive.Popup
-          data-image-lightbox='true'
-          className='fixed inset-0 z-[71] flex touch-none items-center justify-center bg-black/90 select-none outline-none'
+          data-image-lightbox="true"
+          className="fixed inset-0 z-[71] flex touch-none items-center justify-center bg-black/90 select-none outline-none"
           onClick={handleBackdropClick}
           onKeyDown={handleKeyDown}
           onWheel={stopWheelPropagation}
@@ -189,31 +196,33 @@ export function ImageLightbox({
           onTouchMove={handleTouchMove}
           onTouchStart={handleTouchStart}
         >
-          <DialogPrimitive.Title className='sr-only'>{imageAlt}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">
+            {imageAlt}
+          </DialogPrimitive.Title>
 
           <div
-            className='absolute inset-x-3 top-3 z-10 flex items-center justify-between text-white'
+            className="absolute inset-x-3 top-3 z-10 flex items-center justify-between text-white"
             onClick={stopClickPropagation}
           >
-            <span className='rounded-full bg-white/15 px-3 py-1 text-sm tabular-nums'>
+            <span className="rounded-full bg-white/15 px-3 py-1 text-sm tabular-nums">
               {index + 1} / {images.length}
             </span>
             <Button
               aria-label={closeLabel}
-              className='rounded-full bg-white/15 text-white hover:bg-white/25'
-              size='icon'
-              type='button'
-              variant='ghost'
+              className="rounded-full bg-white/15 text-white hover:bg-white/25"
+              size="icon"
+              type="button"
+              variant="ghost"
               onClick={(event) => runClickAction(event, onClose)}
             >
-              <Icons.close className='size-5' />
+              <Icons.close className="size-5" />
             </Button>
           </div>
 
           {currentImage ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              className='pointer-events-none h-full w-full object-contain'
+              className="pointer-events-none h-full w-full object-contain"
               src={currentImage}
               alt={imageAlt}
               draggable={false}
@@ -223,58 +232,58 @@ export function ImageLightbox({
           {index > 0 ? (
             <Button
               aria-label={previousLabel}
-              className='absolute top-1/2 left-3 z-10 -translate-y-1/2 rounded-full bg-white/15 text-white hover:bg-white/25'
-              size='icon'
-              type='button'
-              variant='ghost'
+              className="absolute top-1/2 left-3 z-10 -translate-y-1/2 rounded-full bg-white/15 text-white hover:bg-white/25"
+              size="icon"
+              type="button"
+              variant="ghost"
               onClick={(event) => runClickAction(event, goPrevious)}
             >
-              <Icons.chevronLeft className='size-6' />
+              <Icons.chevronLeft className="size-6" />
             </Button>
           ) : null}
 
           {index < images.length - 1 ? (
             <Button
               aria-label={nextLabel}
-              className='absolute top-1/2 right-3 z-10 -translate-y-1/2 rounded-full bg-white/15 text-white hover:bg-white/25'
-              size='icon'
-              type='button'
-              variant='ghost'
+              className="absolute top-1/2 right-3 z-10 -translate-y-1/2 rounded-full bg-white/15 text-white hover:bg-white/25"
+              size="icon"
+              type="button"
+              variant="ghost"
               onClick={(event) => runClickAction(event, goNext)}
             >
-              <Icons.chevronRight className='size-6' />
+              <Icons.chevronRight className="size-6" />
             </Button>
           ) : null}
 
           {downloadImage ? (
             <div
-              className='absolute right-3 bottom-5 z-10 flex gap-2'
+              className="absolute right-3 bottom-5 z-10 flex gap-2"
               onClick={stopClickPropagation}
             >
               <Button
-                className='rounded-full bg-white/15 text-white hover:bg-white/25'
-                type='button'
-                variant='ghost'
+                className="rounded-full bg-white/15 text-white hover:bg-white/25"
+                type="button"
+                variant="ghost"
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
                   void saveCurrent();
                 }}
               >
-                <Icons.download className='size-4' />
+                <Icons.download className="size-4" />
                 {saveCurrentLabel}
               </Button>
               <Button
-                className='rounded-full bg-white/15 text-white hover:bg-white/25'
-                type='button'
-                variant='ghost'
+                className="rounded-full bg-white/15 text-white hover:bg-white/25"
+                type="button"
+                variant="ghost"
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
                   void saveAll();
                 }}
               >
-                <Icons.download className='size-4' />
+                <Icons.download className="size-4" />
                 {saveAllLabel}
               </Button>
             </div>
