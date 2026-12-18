@@ -78,15 +78,11 @@ export async function requestJson<T>(
   url: string,
   init: RequestInit & { body?: BodyInit | null } = {},
 ): Promise<T> {
-  return readApi<T>(
-    await fetch(url, {
-      ...init,
-      headers: {
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
-        ...init.headers,
-      },
-    }),
-  );
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  return readApi<T>(await fetch(url, { ...init, headers }));
 }
 
 function paramsFrom(values: Record<string, string | number | undefined>) {

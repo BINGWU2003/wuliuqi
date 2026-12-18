@@ -41,9 +41,8 @@ type HomeCursor = {
 };
 
 function stripShopAccountEmail(account: ShopAccount): PublicShopAccount {
-  const { email, ...publicAccount } = account;
+  const { email: _email, ...publicAccount } = account;
 
-   email;
 
   return publicAccount;
 }

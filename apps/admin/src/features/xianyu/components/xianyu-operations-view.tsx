@@ -420,7 +420,8 @@ export function XianyuOperationsView({
                   className='flex flex-wrap gap-2'
                   onSubmit={(e) => {
                     e.preventDefault();
-                    setQuery(String(new FormData(e.currentTarget).get('q') ?? '').trim());
+                    const query = new FormData(e.currentTarget).get('q');
+                    setQuery(typeof query === 'string' ? query.trim() : '');
                     refresh();
                   }}
                 >

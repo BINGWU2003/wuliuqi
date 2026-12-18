@@ -55,8 +55,7 @@ function composeRefs<T>(...refs: PossibleRef<T>[]): React.RefCallback<T> {
  * Accepts callback refs and RefObject(s)
  */
 function useComposedRefs<T>(...refs: PossibleRef<T>[]): React.RefCallback<T> {
-  // biome-ignore lint/correctness/useExhaustiveDependencies: we want to memoize by all values
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: memoize by all ref values
+  // oxlint-disable-next-line react/use-memo, react/exhaustive-deps -- Each ref is a dependency of the composed callback.
   return React.useCallback(composeRefs(...refs), refs);
 }
 

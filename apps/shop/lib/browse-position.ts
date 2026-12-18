@@ -536,14 +536,6 @@ function writeReturnOrigin(
   }
 }
 
-function clearBrowseReturnOrigin(options?: {
-  storage?: StorageLike | null;
-}): void {
-  const storage =
-    options?.storage !== undefined ? options.storage : getDefaultStorage();
-  writeReturnOrigin(null, storage);
-}
-
 export function recordListToDetailTransition(
   listUrl: string,
   detailUrl: string,

@@ -74,7 +74,7 @@ it("仅传递待补属性和公开文本，忽略虚构证据、未知字段与�
     }),
   );
   expect(await suggest()).toEqual({});
-  const body = JSON.parse(String(send.mock.calls[0]![1]?.body));
+  const body = JSON.parse(await new Response(send.mock.calls[0]![1]?.body).text());
   expect(JSON.parse(body.messages.at(-1).content)).toEqual({
     text: "15把神话，传说皮肤共32把",
     fields: [

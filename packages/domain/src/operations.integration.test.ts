@@ -44,12 +44,12 @@ it.skipIf(process.env.XIANYU_LOCAL_TEST !== "1")(
       };
       let writes = 0;
       const sdk = createXianyuClient("test", "test", async (url, init) => {
-        const path = new URL(String(url)).pathname;
+        const path = new URL(url instanceof Request ? url.url : url).pathname;
         const ok = (data: unknown) => Response.json({ code: 0, data });
         if (path.endsWith("/authorize/list")) return ok({ list: shops });
         if (path.endsWith("/detail")) return ok(d);
         if (path.endsWith("/edit")) {
-          const body = JSON.parse(String(init?.body));
+          const body = JSON.parse(await new Response(init?.body).text());
           for (const r of rows)
             Object.assign(
               r,

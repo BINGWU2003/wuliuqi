@@ -20,7 +20,7 @@ it("只读核对授权、在售商品、发布模板和增量扫描", async () =
     env.APP_KEY,
     env.APP_SECRET,
     async (url, init) => {
-      const target = new URL(String(url));
+      const target = new URL(url instanceof Request ? url.url : url);
       if (
         target.origin !== "https://open.goofish.pro" ||
         !["user/authorize/list", "product/list", "product/detail"].some(
