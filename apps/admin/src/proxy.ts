@@ -74,7 +74,6 @@ function mapLegacyPath(pathname: string, searchParams: URLSearchParams): URL | n
     pathname === '/xianyu/operations' ||
     pathname === '/platform' ||
     pathname === '/attribute-definitions' ||
-    pathname === '/sequence-counters' ||
     pathname.startsWith('/carousels/')
   ) {
     const next = new URL(`http://localhost/dashboard${pathname}`);

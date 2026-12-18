@@ -16,7 +16,6 @@ import type {
   GameAttributeType,
   GameKey,
   EmailBindStatus,
-  SequenceCounter,
   ShopAccount,
 } from "@wuliuqi/types";
 
@@ -81,13 +80,6 @@ type EmailPostfixRecord = {
   sortOrder: number;
   usageCount?: number;
   createdAt: Date;
-  updatedAt: Date;
-};
-
-type SequenceCounterRecord = {
-  id: bigint;
-  counterName: string;
-  currentValue: bigint;
   updatedAt: Date;
 };
 
@@ -375,17 +367,6 @@ export function serializeEmailPostfix(
     usageCount: postfix.usageCount ?? 0,
     createdAt: toIsoString(postfix.createdAt),
     updatedAt: toIsoString(postfix.updatedAt),
-  };
-}
-
-export function serializeSequenceCounter(
-  counter: SequenceCounterRecord,
-): SequenceCounter {
-  return {
-    id: bigintToNumber(counter.id),
-    counterName: counter.counterName,
-    currentValue: bigintToNumber(counter.currentValue),
-    updatedAt: toIsoString(counter.updatedAt),
   };
 }
 

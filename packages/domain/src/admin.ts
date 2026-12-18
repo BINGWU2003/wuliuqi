@@ -22,7 +22,6 @@ import type {
   GameAttributeDefinition,
   GameAttributeOption,
   GameKey,
-  SequenceCounter,
 } from "@wuliuqi/types";
 import type {
   AdminAccountCreateInput,
@@ -37,7 +36,6 @@ import type {
   EmailPostfixUpdateInput,
   GameAttributeDefinitionCreateInput,
   GameAttributeDefinitionUpdateInput,
-  SequenceCounterCreateInput,
 } from "@wuliuqi/validators";
 import { prisma } from "@wuliuqi/db";
 import {
@@ -47,13 +45,11 @@ import {
   serializeEmail,
   serializeEmailPostfix,
   serializeGameAttributeDefinition,
-  serializeSequenceCounter,
 } from "./serializers";
 import type { AccountRecord as SerializedAccountRecord } from "./serializers";
 import {
   accountDelegate,
   emailDelegate,
-  GAME_OPTIONS,
   gameConfig,
   normalizeGameKey,
 } from "./games";
@@ -1934,96 +1930,4 @@ export async function updateCarouselByName(
   });
 
   return serializeCarousel(carousel);
-}
-
-function serializeSequenceCounterWithMetadata(
-  counter: Parameters<typeof serializeSequenceCounter>[0],
-): SequenceCounter {
-  const serialized = serializeSequenceCounter(counter);
-  const game = GAME_OPTIONS.find(
-    (option) => option.accountCounterName === serialized.counterName,
-  );
-
-  if (!game) {
-    return {
-      ...serialized,
-      displayName: serialized.counterName,
-      purpose: "自定义",
-    };
-  }
-
-  return {
-    ...serialized,
-    displayName: `${game.label} 账号编号`,
-    gameKey: game.key,
-    gameLabel: game.label,
-    purpose: "账号编号",
-  };
-}
-
-export async function listSequenceCounters(): Promise<SequenceCounter[]> {
-  const counters = await prisma.sequenceCounter.findMany({
-    orderBy: { counterName: "asc" },
-  });
-
-  return counters.map(serializeSequenceCounterWithMetadata);
-}
-
-export async function createSequenceCounter(
-  input: SequenceCounterCreateInput,
-): Promise<SequenceCounter> {
-  const existingCounter = await prisma.sequenceCounter.findUnique({
-    where: { counterName: input.counterName },
-  });
-
-  if (existingCounter) {
-    throw new DomainError("DUPLICATE_COUNTER", "该计数器名称已存在");
-  }
-
-  const counter = await prisma.sequenceCounter.create({
-    data: {
-      counterName: input.counterName,
-      currentValue: input.currentValue,
-    },
-  });
-
-  return serializeSequenceCounterWithMetadata(counter);
-}
-
-export async function getNextSequenceCounterValue(
-  counterName: string,
-): Promise<{ counterName: string; nextValue: number }> {
-  const counter = await prisma.sequenceCounter
-    .update({
-      where: { counterName },
-      data: { currentValue: { increment: 1 } },
-    })
-    .catch(() => null);
-
-  if (!counter) {
-    throw new DomainError("NOT_FOUND", "序号计数器未找到", 404);
-  }
-
-  return {
-    counterName,
-    nextValue: Number(counter.currentValue),
-  };
-}
-
-export async function resetSequenceCounter(
-  counterName: string,
-  value: number,
-): Promise<SequenceCounter> {
-  const counter = await prisma.sequenceCounter
-    .update({
-      where: { counterName },
-      data: { currentValue: value },
-    })
-    .catch(() => null);
-
-  if (!counter) {
-    throw new DomainError("NOT_FOUND", "序号计数器未找到", 404);
-  }
-
-  return serializeSequenceCounterWithMetadata(counter);
 }

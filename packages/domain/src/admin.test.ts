@@ -48,9 +48,6 @@ const { prismaMock } = vi.hoisted(() => {
       update: vi.fn(),
     },
     sequenceCounter: {
-      create: vi.fn(),
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
       update: vi.fn(),
     },
   };
@@ -77,7 +74,6 @@ import {
   listAdminAccounts,
   listAdminEmails,
   listAdminGameAttributeDefinitions,
-  listSequenceCounters,
   sellAdminAccount,
   updateAdminAccount,
   updateAdminAccountStatus,
@@ -1478,41 +1474,5 @@ describe("后台邮箱后缀", () => {
     expect(prismaMock.gameEmailPostfix.delete).toHaveBeenCalledWith({
       where: { id: 5 },
     });
-  });
-});
-
-describe("后台序号计数器", () => {
-  it("列出计数器时带出游戏和用途说明", async () => {
-    prismaMock.sequenceCounter.findMany.mockResolvedValue([
-      sequenceCounterRecord({
-        id: 1n,
-        counterName: "CODM_ACCOUNT",
-        currentValue: 42n,
-      }),
-      sequenceCounterRecord({
-        id: 3n,
-        counterName: "CUSTOM_COUNTER",
-        currentValue: 3n,
-      }),
-    ]);
-
-    const counters = await listSequenceCounters();
-
-    expect(counters).toMatchObject([
-      {
-        counterName: "CODM_ACCOUNT",
-        currentValue: 42,
-        gameKey: "codm",
-        gameLabel: "CODM",
-        purpose: "账号编号",
-        displayName: "CODM 账号编号",
-      },
-      {
-        counterName: "CUSTOM_COUNTER",
-        currentValue: 3,
-        purpose: "自定义",
-        displayName: "CUSTOM_COUNTER",
-      },
-    ]);
   });
 });

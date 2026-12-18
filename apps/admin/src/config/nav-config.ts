@@ -104,13 +104,6 @@ export const navGroups: NavGroup[] = [
         icon: 'media',
         shortcut: ['g', 'c'],
         items: []
-      },
-      {
-        title: '序号计数器',
-        url: '/dashboard/sequence-counters',
-        icon: 'hash',
-        shortcut: ['g', 's'],
-        items: []
       }
     ]
   }

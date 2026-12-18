@@ -56,10 +56,6 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
   '/dashboard/platform': [
     { title: '工作台', link: '/dashboard/accounts' },
     { title: '开放平台', link: '/dashboard/platform' }
-  ],
-  '/dashboard/sequence-counters': [
-    { title: '工作台', link: '/dashboard/accounts' },
-    { title: '序号计数器', link: '/dashboard/sequence-counters' }
   ]
 };
 

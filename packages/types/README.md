@@ -6,7 +6,7 @@
 
 - 通用 API 响应与分页：`ApiResponse`、`Pagination`。
 - 商城账号与轮播：`ShopAccount`、`Carousel`。
-- 管理后台：账号、邮箱、属性定义、序号计数器、管理员用户。
+- 管理后台：账号、邮箱、属性定义、管理员用户。
 - 上传结果：`UploadResult`、`UploadCredential`。
 
 ## 使用方式

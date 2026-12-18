@@ -131,14 +131,3 @@ export interface AdminAccountStatistics {
   highValueAvailable: AdminAccount[];
   staleListed: AdminAccount[];
 }
-
-export interface SequenceCounter {
-  id: number;
-  counterName: string;
-  currentValue: number;
-  gameKey?: GameKey;
-  gameLabel?: string;
-  purpose?: string;
-  displayName?: string;
-  updatedAt?: string;
-}
