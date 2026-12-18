@@ -17,18 +17,11 @@ export const navGroups: NavGroup[] = [
     label: "核心业务",
     items: [
       {
-        title: "账号管理",
-        url: "#",
-        icon: "package",
-        isActive: true,
-        items: [
-          {
-            title: "全部账号",
-            url: "/dashboard/accounts",
-            icon: "product",
-            shortcut: ["g", "a"],
-          },
-        ],
+        title: "商品管理",
+        url: "/dashboard/accounts",
+        icon: "product",
+        shortcut: ["g", "a"],
+        items: [],
       },
       {
         title: "闲鱼运营",
@@ -37,20 +30,15 @@ export const navGroups: NavGroup[] = [
         isActive: true,
         items: [
           {
-            title: "待审核商品",
-            url: "/dashboard/xianyu",
-            icon: "forms",
+            title: "店铺管理",
+            url: "/dashboard/xianyu/shops",
+            icon: "store",
             shortcut: ["g", "x"],
           },
           {
             title: "同步日志",
             url: "/dashboard/xianyu/sync",
             icon: "refresh",
-          },
-          {
-            title: "店铺管理",
-            url: "/dashboard/xianyu/shops",
-            icon: "store",
           },
         ],
       },

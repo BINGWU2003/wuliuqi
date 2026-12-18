@@ -1,15 +1,12 @@
 import { z } from "zod";
-import { after, type NextRequest } from "next/server";
-import {
-  productHistory,
-  restoreFields,
-  processPublication,
-  unreadAlerts,
-} from "@wuliuqi/domain";
-import { requireAdminSession } from "@/lib/session";
+import { type NextRequest } from "next/server";
+import { productHistory, restoreFields, unreadAlerts } from "@wuliuqi/domain";
+import { fail, handleError, ok } from "@/lib/api-response";
 import { platformOrigin } from "@/lib/platform-origin";
-import { ok, fail, handleError } from "@/lib/api-response";
+import { requireAdminSession } from "@/lib/session";
+
 export const maxDuration = 120;
+
 const command = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("restore"),
@@ -18,6 +15,7 @@ const command = z.discriminatedUnion("action", [
     eventId: z.uuid(),
   }),
 ]);
+
 export async function GET(request: NextRequest) {
   try {
     await requireAdminSession();
@@ -38,6 +36,7 @@ export async function GET(request: NextRequest) {
     return handleError(e, "读取记录失败");
   }
 }
+
 export async function POST(request: NextRequest) {
   try {
     const actor = (await requireAdminSession()).id;
@@ -49,10 +48,7 @@ export async function POST(request: NextRequest) {
     const d = command.parse(await request.json());
     if (d.action === "restore") {
       await restoreFields(actor, d.accountId, d.eventId, d.version);
-      after(async () => {
-        await processPublication(d.accountId);
-      });
-      return ok({ message: "已恢复公开字段，请核对同步日志" });
+      return ok({ message: "已恢复公开字段并同步至闲鱼" });
     }
     return fail("BAD_REQUEST", "未知操作", 400);
   } catch (e) {

@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: wuliuqi-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wuliuqi
+      POSTGRES_PASSWORD: wuliuqi
+      POSTGRES_DB: wuliuqi
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - wuliuqi_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wuliuqi -d wuliuqi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  wuliuqi_pgdata:

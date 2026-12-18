@@ -1,10 +1,10 @@
-import { adminWrite } from "@wuliuqi/domain";
-import { finishAdminWrite } from "@/lib/xianyu";
-import { updateAdminAccountStatus } from "@wuliuqi/domain";
+import { updateXianyuProductStatus } from "@wuliuqi/domain";
 import { accountStatusSchema } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
 import { fail, handleError, ok, parseId } from "@/lib/api-response";
 import { requireAdminSession } from "@/lib/session";
+
+export const maxDuration = 60;
 
 type Params = Promise<{ id: string }>;
 
@@ -18,21 +18,21 @@ export async function PATCH(
     const id = parseId(rawId);
 
     if (!id) {
-      return fail("BAD_REQUEST", "无效的账号ID", 400);
+      return fail("BAD_REQUEST", "无效的商品ID", 400);
     }
 
-    const { status } = accountStatusSchema.parse(await request.json());
-    const account = await adminWrite(actor, "修改上下架状态", id, (tx) =>
-      updateAdminAccountStatus(
-        id,
-        status,
-        request.nextUrl.searchParams.get("game_key") ?? undefined,
-        tx,
-      ),
+    const { status, expectedRemoteUpdateTime } = accountStatusSchema.parse(
+      await request.json(),
+    );
+    const product = await updateXianyuProductStatus(
+      id,
+      status,
+      expectedRemoteUpdateTime,
+      actor,
     );
 
-    return ok(await finishAdminWrite(account));
+    return ok(product);
   } catch (error) {
-    return handleError(error, "更新账号状态失败");
+    return handleError(error, "更新闲鱼上下架状态失败");
   }
 }

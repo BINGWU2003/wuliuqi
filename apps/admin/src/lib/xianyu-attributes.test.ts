@@ -1,109 +1,76 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { suggestAttributes } from "./xianyu-attributes";
+import { describe, expect, it, vi } from "vitest";
 
-const staged = vi.hoisted(() => vi.fn());
-vi.mock("@wuliuqi/domain", async (original) => ({
-  ...(await original<typeof import("@wuliuqi/domain")>()),
-  stagedAttributeInput: staged,
+const { generateJson, listAdminGameAttributeDefinitions } = vi.hoisted(() => ({
+  generateJson: vi.fn(),
+  listAdminGameAttributeDefinitions: vi.fn(),
 }));
 
-const fields = ["神话皮肤", "传说皮肤"].map((label, i) => ({
-  label,
-  attrKey: i ? "legendary_skins" : "mythic_skins",
-  enabled: true,
-  type: "number",
-  options: [],
-  internal: "private",
+vi.mock("./ai-model", () => ({ generateJson }));
+vi.mock("@wuliuqi/domain", async (actual) => ({
+  ...(await actual<typeof import("@wuliuqi/domain")>()),
+  listAdminGameAttributeDefinitions,
 }));
-const send = vi.fn<typeof fetch>();
-const suggest = () => suggestAttributes("90001", "v1");
-beforeEach(() => {
-  send.mockReset();
-  vi.stubGlobal("fetch", send);
-  staged.mockResolvedValue({
-    text: "15把神话，传说皮肤共32把",
-    definitions: fields,
-  });
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
 
-it("模型只补充规则未识别的字段", async () => {
-  vi.stubEnv("AI_PROVIDER", "openai");
-  vi.stubEnv("AI_MODEL", "test");
-  vi.stubEnv("AI_API_KEY", "test");
-  vi.stubEnv("AI_BASE_URL", "https://example.invalid/v1");
-  send.mockResolvedValueOnce(
-    Response.json({
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            role: "assistant",
-            content: JSON.stringify({
-              suggestions: [
-                {
-                  key: "legendary_skins",
-                  value: 32,
-                  evidence: "传说皮肤共32把",
-                },
-              ],
-            }),
-          },
-        },
-      ],
-    }),
-  );
-  expect(await suggest()).toEqual({ legendary_skins: 32 });
-});
-it("规则已覆盖全部字段时无需配置模型", async () => {
-  staged.mockResolvedValue({ text: "15把神话，32把传说", definitions: fields });
-  expect(await suggest()).toEqual({});
-  expect(send).not.toHaveBeenCalled();
-});
-it("仅传递待补属性和公开文本，忽略虚构证据、未知字段与覆盖规则的建议", async () => {
-  vi.stubEnv("AI_PROVIDER", "openai");
-  vi.stubEnv("AI_MODEL", "test");
-  vi.stubEnv("AI_API_KEY", "test");
-  vi.stubEnv("AI_BASE_URL", "https://example.invalid/v1");
-  send.mockResolvedValueOnce(
-    Response.json({
-      choices: [
-        {
-          finish_reason: "stop",
-          message: {
-            role: "assistant",
-            content: JSON.stringify({
-              suggestions: [
-                { key: "mythic_skins", value: 32, evidence: "传说皮肤共32把" },
-                {
-                  key: "legendary_skins",
-                  value: 33,
-                  evidence: "传说皮肤共33把",
-                },
-                { key: "price", value: 15, evidence: "15把神话" },
-              ],
-            }),
-          },
-        },
-      ],
-    }),
-  );
-  expect(await suggest()).toEqual({});
-  const body = JSON.parse(
-    await new Response(send.mock.calls[0]![1]?.body).text(),
-  );
-  expect(JSON.parse(body.messages.at(-1).content)).toEqual({
-    text: "15把神话，传说皮肤共32把",
-    fields: [
-      {
-        label: "传说皮肤",
-        attrKey: "legendary_skins",
-        type: "number",
-        options: [],
-      },
+import { suggestAttributesForText } from "./xianyu-attributes";
+
+const definitions = [
+  {
+    id: 1,
+    gameKey: "codm",
+    attrKey: "mythic_skins",
+    label: "神话皮肤",
+    type: "number" as const,
+    unit: "个",
+    options: [],
+    enabled: true,
+    sortOrder: 0,
+  },
+  {
+    id: 2,
+    gameKey: "codm",
+    attrKey: "server",
+    label: "大区",
+    type: "select" as const,
+    options: [
+      { label: "QQ区", value: "qq" },
+      { label: "微信区", value: "wx" },
     ],
+    enabled: true,
+    sortOrder: 1,
+  },
+];
+
+describe("suggestAttributesForText", () => {
+  it("规则已全部提取时不调用 AI 模型", async () => {
+    listAdminGameAttributeDefinitions.mockResolvedValue(definitions);
+
+    const result = await suggestAttributesForText(
+      "8神话皮肤 QQ区成品号",
+      "便宜出",
+      true,
+    );
+
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(result.merged).toEqual({ mythic_skins: 8, server: "qq" });
+  });
+
+  it("规则缺失字段时调用 AI 补充并校验原文证据", async () => {
+    listAdminGameAttributeDefinitions.mockResolvedValue(definitions);
+    generateJson.mockResolvedValue({
+      suggestions: [
+        { key: "mythic_skins", value: 5, evidence: "神话满级枪共有 5 支" },
+      ],
+    });
+
+    const result = await suggestAttributesForText(
+      "微信区成品号",
+      "神话满级枪共有 5 支，可二次",
+      true,
+    );
+
+    expect(generateJson).toHaveBeenCalledOnce();
+    expect(result.rules).toEqual({ server: "wx" });
+    expect(result.ai).toEqual({ mythic_skins: 5 });
+    expect(result.merged).toEqual({ mythic_skins: 5, server: "wx" });
   });
 });

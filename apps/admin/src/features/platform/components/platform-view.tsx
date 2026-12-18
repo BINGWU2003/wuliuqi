@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
+import { SyncResultBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,8 +29,14 @@ import {
 } from "@/components/ui/empty";
 import { PermissionPicker } from "./permission-picker";
 import { defaultPermissions, type Permission } from "@wuliuqi/validators";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { useAppForm } from "@/lib/form";
@@ -324,465 +331,490 @@ export function PlatformView({
           >
             {consentCard}
             {!request ? (
-              <Tabs value={tab} onValueChange={setTab}>
-                <TabsList className="flex-wrap">
-                  <TabsTrigger value="approvals">
-                    网页确认
-                    <Badge
-                      variant="secondary"
-                      className="ml-1.5 h-4 px-1.5 text-[10px]"
-                    >
-                      {data.approvals.length}
-                    </Badge>
-                  </TabsTrigger>
-                  <TabsTrigger value="devices">授权设备</TabsTrigger>
-                  <TabsTrigger value="audit">操作审计</TabsTrigger>
-                  <TabsTrigger value="members">成员管理</TabsTrigger>
-                  <TabsTrigger value="guide">接入指南</TabsTrigger>
-                </TabsList>
+              <div className="space-y-4">
+                <Select
+                  items={[
+                    {
+                      value: "approvals",
+                      label: `网页确认 (${data.approvals.length})`,
+                    },
+                    { value: "devices", label: "授权设备" },
+                    { value: "audit", label: "操作审计" },
+                    { value: "members", label: "成员管理" },
+                    { value: "guide", label: "接入指南" },
+                  ]}
+                  value={tab}
+                  onValueChange={(val) => setTab(val ?? "approvals")}
+                >
+                  <SelectTrigger className="w-44">
+                    <SelectValue placeholder="切换模块" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="approvals">
+                      网页确认 ({data.approvals.length})
+                    </SelectItem>
+                    <SelectItem value="devices">授权设备</SelectItem>
+                    <SelectItem value="audit">操作审计</SelectItem>
+                    <SelectItem value="members">成员管理</SelectItem>
+                    <SelectItem value="guide">接入指南</SelectItem>
+                  </SelectContent>
+                </Select>
 
-                <TabsContent value="approvals" className="mt-4 space-y-4">
-                  {approval ? (
-                    <Link
-                      className="text-primary inline-block text-sm underline underline-offset-4"
-                      href="/dashboard/platform"
-                    >
-                      查看全部确认请求
-                    </Link>
-                  ) : null}
-                  {pendingApprovals.length === 0 ? (
-                    <Empty className="border">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <Icons.checks />
-                        </EmptyMedia>
-                        <EmptyTitle>
-                          {approval ? "确认请求不可用" : "暂无待确认操作"}
-                        </EmptyTitle>
-                        <EmptyDescription>
-                          {approval
-                            ? "该请求已处理、已过期或不属于当前管理员账号。"
-                            : "所有 CLI 敏感操作请求均已处理完成。"}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  ) : (
-                    pendingApprovals.map((a) => (
-                      <Card key={a.id} className="shadow-none">
+                {tab === "approvals" ? (
+                  <div className="space-y-4">
+                    {approval ? (
+                      <Link
+                        className="text-primary inline-block text-sm underline underline-offset-4"
+                        href="/dashboard/platform"
+                      >
+                        查看全部确认请求
+                      </Link>
+                    ) : null}
+                    {pendingApprovals.length === 0 ? (
+                      <Empty className="border">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <Icons.checks />
+                          </EmptyMedia>
+                          <EmptyTitle>
+                            {approval ? "确认请求不可用" : "暂无待确认操作"}
+                          </EmptyTitle>
+                          <EmptyDescription>
+                            {approval
+                              ? "该请求已处理、已过期或不属于当前管理员账号。"
+                              : "所有 CLI 敏感操作请求均已处理完成。"}
+                          </EmptyDescription>
+                        </EmptyHeader>
+                      </Empty>
+                    ) : (
+                      pendingApprovals.map((a) => (
+                        <Card key={a.id} className="shadow-none">
+                          <CardHeader>
+                            <CardTitle className="text-base">
+                              设备：{a.device.name}
+                            </CardTitle>
+                            <CardDescription>
+                              截止时间：{formatTime(a.expiresAt)}
+                            </CardDescription>
+                          </CardHeader>
+                          <CardContent className="space-y-4">
+                            <ChangePreview value={a.changes} />
+                            <div className="flex gap-2">
+                              <Button
+                                disabled={busy}
+                                onClick={() =>
+                                  void run({
+                                    action: "decide",
+                                    id: a.id,
+                                    allow: true,
+                                  })
+                                }
+                              >
+                                确认并执行以上操作
+                              </Button>
+                              <Button
+                                disabled={busy}
+                                variant="outline"
+                                onClick={() =>
+                                  void run({
+                                    action: "decide",
+                                    id: a.id,
+                                    allow: false,
+                                  })
+                                }
+                              >
+                                拒绝
+                              </Button>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      ))
+                    )}
+                  </div>
+                ) : null}
+
+                {tab === "devices" ? (
+                  <div className="space-y-4">
+                    {!name ? (
+                      <Card className="shadow-none">
                         <CardHeader>
                           <CardTitle className="text-base">
-                            设备：{a.device.name}
+                            远程设备登录
                           </CardTitle>
                           <CardDescription>
-                            截止时间：{formatTime(a.expiresAt)}
+                            输入终端显示的设备码以核对并授权。
                           </CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-4">
-                          <ChangePreview value={a.changes} />
-                          <div className="flex gap-2">
-                            <Button
-                              disabled={busy}
-                              onClick={() =>
-                                void run({
-                                  action: "decide",
-                                  id: a.id,
-                                  allow: true,
-                                })
-                              }
-                            >
-                              确认并执行以上操作
-                            </Button>
-                            <Button
-                              disabled={busy}
-                              variant="outline"
-                              onClick={() =>
-                                void run({
-                                  action: "decide",
-                                  id: a.id,
-                                  allow: false,
-                                })
-                              }
-                            >
-                              拒绝
-                            </Button>
-                          </div>
+                        <CardContent>
+                          <form
+                            className="flex flex-wrap items-start gap-3"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void deviceForm.handleSubmit();
+                            }}
+                          >
+                            <div className="w-64">
+                              <deviceForm.AppField name="code">
+                                {(field) => (
+                                  <field.TextField
+                                    label="设备码"
+                                    required
+                                    className="font-mono"
+                                    placeholder="XXXX-XXXX-XXXX"
+                                    maxLength={20}
+                                    disabled={busy}
+                                  />
+                                )}
+                              </deviceForm.AppField>
+                            </div>
+                            <div className="pt-6">
+                              <deviceForm.AppForm>
+                                <deviceForm.SubmitButton disabled={busy}>
+                                  核对设备码
+                                </deviceForm.SubmitButton>
+                              </deviceForm.AppForm>
+                            </div>
+                          </form>
                         </CardContent>
                       </Card>
-                    ))
-                  )}
-                </TabsContent>
+                    ) : null}
 
-                <TabsContent value="devices" className="mt-4 space-y-4">
-                  {!name ? (
                     <Card className="shadow-none">
                       <CardHeader>
                         <CardTitle className="text-base">
-                          远程设备登录
+                          我的授权设备 · {data.authorized.length}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="divide-border divide-y">
+                        {data.authorized.length === 0 ? (
+                          <Empty className="border-0 py-8">
+                            <EmptyHeader>
+                              <EmptyMedia variant="icon">
+                                <Icons.device />
+                              </EmptyMedia>
+                              <EmptyTitle>暂无已授权设备</EmptyTitle>
+                              <EmptyDescription>
+                                在终端运行五六七 CLI
+                                登录或输入上方设备码即可完成授权。
+                              </EmptyDescription>
+                            </EmptyHeader>
+                          </Empty>
+                        ) : (
+                          data.authorized.map((d) => (
+                            <div
+                              key={d.id}
+                              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                            >
+                              <div className="min-w-0 space-y-0.5 break-all">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium">{d.name}</span>
+                                  <Badge variant="secondary">
+                                    {d.permissions.length} 项权限
+                                  </Badge>
+                                </div>
+                                <div className="text-muted-foreground font-mono text-xs">
+                                  {d.id.slice(0, 8)} · {formatTime(d.expiresAt)}{" "}
+                                  到期
+                                </div>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  setEditing({
+                                    id: d.id,
+                                    permissions: d.permissions,
+                                  })
+                                }
+                              >
+                                编辑权限
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  setConfirmState({
+                                    title: "撤销设备授权",
+                                    description: `撤销「${d.name}」后，此设备需要重新登录，所有待确认请求将立即失效。`,
+                                    body: { action: "revoke", id: d.id },
+                                    destructive: true,
+                                  })
+                                }
+                              >
+                                撤销
+                              </Button>
+                              {editing?.id === d.id && (
+                                <div className="w-full space-y-3">
+                                  <PermissionPicker
+                                    value={editing.permissions}
+                                    onChange={(permissions) =>
+                                      setEditing({ ...editing, permissions })
+                                    }
+                                    disabled={busy}
+                                  />
+                                  <p className="text-xs text-muted-foreground">
+                                    保存后立即生效，此设备待审批的操作将失效。
+                                  </p>
+                                  <Button
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(
+                                        { action: "permissions", ...editing },
+                                        () => setEditing(undefined),
+                                      )
+                                    }
+                                  >
+                                    保存权限
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={busy}
+                                    onClick={() => setEditing(undefined)}
+                                  >
+                                    取消
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+                ) : null}
+
+                {tab === "audit" ? (
+                  <div>
+                    <Card className="shadow-none">
+                      <CardHeader>
+                        <CardTitle className="text-base">
+                          操作审计 · 最近 100 条
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="divide-border divide-y">
+                        {data.logs.length === 0 ? (
+                          <Empty className="border-0 py-8">
+                            <EmptyHeader>
+                              <EmptyMedia variant="icon">
+                                <Icons.history />
+                              </EmptyMedia>
+                              <EmptyTitle>暂无操作审计记录</EmptyTitle>
+                              <EmptyDescription>
+                                通过开放平台或 CLI 产生的操作将记录在此处。
+                              </EmptyDescription>
+                            </EmptyHeader>
+                          </Empty>
+                        ) : (
+                          data.logs.map((l) => (
+                            <div
+                              key={l.id}
+                              className="space-y-1 py-3 first:pt-0 last:pb-0"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-medium">{l.action}</span>
+                                <SyncResultBadge
+                                  result={l.result}
+                                  label={l.result}
+                                />
+                                {l.productId ? (
+                                  <span className="text-muted-foreground font-mono text-xs">
+                                    商品 #{l.productId}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="text-muted-foreground text-xs">
+                                {formatTime(l.createdAt)} ·{" "}
+                                {data.members.find((m) => m.id === l.actor)
+                                  ?.name ??
+                                  (l.actor ? `#${l.actor}` : "系统")}{" "}
+                                ·{" "}
+                                {l.deviceId?.slice(0, 8) ??
+                                  (l.source === "sync"
+                                    ? "闲鱼同步"
+                                    : l.source === "admin"
+                                      ? "管理网页"
+                                      : "开放平台")}
+                              </p>
+                              {l.detail !== null ? (
+                                <details className="text-xs">
+                                  <summary className="text-muted-foreground cursor-pointer">
+                                    查看操作详情
+                                  </summary>
+                                  <pre className="bg-muted mt-1.5 overflow-auto rounded-md p-2 whitespace-pre-wrap break-all">
+                                    {JSON.stringify(l.detail, null, 2)}
+                                  </pre>
+                                </details>
+                              ) : null}
+                            </div>
+                          ))
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+                ) : null}
+
+                {tab === "members" ? (
+                  <div className="space-y-4">
+                    <Card className="shadow-none">
+                      <CardHeader>
+                        <CardTitle className="text-base">
+                          新增管理员成员
                         </CardTitle>
                         <CardDescription>
-                          输入终端显示的设备码以核对并授权。
+                          全部成员均具备超级管理员权限。
                         </CardDescription>
                       </CardHeader>
                       <CardContent>
                         <form
-                          className="flex flex-wrap items-start gap-3"
+                          className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
                           onSubmit={(e) => {
                             e.preventDefault();
-                            void deviceForm.handleSubmit();
+                            void memberForm.handleSubmit();
                           }}
                         >
-                          <div className="w-64">
-                            <deviceForm.AppField name="code">
-                              {(field) => (
-                                <field.TextField
-                                  label="设备码"
-                                  required
-                                  className="font-mono"
-                                  placeholder="XXXX-XXXX-XXXX"
-                                  maxLength={20}
-                                  disabled={busy}
-                                />
-                              )}
-                            </deviceForm.AppField>
-                          </div>
-                          <div className="pt-6">
-                            <deviceForm.AppForm>
-                              <deviceForm.SubmitButton disabled={busy}>
-                                核对设备码
-                              </deviceForm.SubmitButton>
-                            </deviceForm.AppForm>
+                          <memberForm.AppField name="name">
+                            {(field) => (
+                              <field.TextField
+                                label="姓名"
+                                required
+                                placeholder="姓名"
+                              />
+                            )}
+                          </memberForm.AppField>
+                          <memberForm.AppField name="email">
+                            {(field) => (
+                              <field.TextField
+                                label="邮箱"
+                                required
+                                type="email"
+                                placeholder="邮箱"
+                              />
+                            )}
+                          </memberForm.AppField>
+                          <memberForm.AppField name="password">
+                            {(field) => (
+                              <field.TextField
+                                label="密码"
+                                required
+                                type="password"
+                                autoComplete="new-password"
+                                placeholder="至少 12 位"
+                              />
+                            )}
+                          </memberForm.AppField>
+                          <div className="sm:pt-6">
+                            <memberForm.AppForm>
+                              <memberForm.SubmitButton
+                                disabled={busy}
+                                className="w-full sm:w-auto"
+                              >
+                                新增成员
+                              </memberForm.SubmitButton>
+                            </memberForm.AppForm>
                           </div>
                         </form>
                       </CardContent>
                     </Card>
-                  ) : null}
 
-                  <Card className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        我的授权设备 · {data.authorized.length}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="divide-border divide-y">
-                      {data.authorized.length === 0 ? (
-                        <Empty className="border-0 py-8">
-                          <EmptyHeader>
-                            <EmptyMedia variant="icon">
-                              <Icons.device />
-                            </EmptyMedia>
-                            <EmptyTitle>暂无已授权设备</EmptyTitle>
-                            <EmptyDescription>
-                              在终端运行五六七 CLI
-                              登录或输入上方设备码即可完成授权。
-                            </EmptyDescription>
-                          </EmptyHeader>
-                        </Empty>
-                      ) : (
-                        data.authorized.map((d) => (
+                    <Card className="shadow-none">
+                      <CardHeader>
+                        <CardTitle className="text-base">
+                          成员列表 · {data.members.length}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="divide-border divide-y">
+                        {data.members.map((m) => (
                           <div
-                            key={d.id}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                            className="flex items-center justify-between py-3 first:pt-0 last:pb-0"
+                            key={m.id}
                           >
-                            <div className="min-w-0 space-y-0.5 break-all">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{d.name}</span>
-                                <Badge variant="secondary">
-                                  {d.permissions.length} 项权限
+                            <div>
+                              <span className="font-medium">{m.name}</span>
+                              <span className="text-muted-foreground ml-2 text-xs">
+                                {m.email}
+                              </span>
+                              {m.id === data.actor ? (
+                                <Badge variant="secondary" className="ml-2">
+                                  当前账号
                                 </Badge>
-                              </div>
-                              <div className="text-muted-foreground font-mono text-xs">
-                                {d.id.slice(0, 8)} · {formatTime(d.expiresAt)}{" "}
-                                到期
-                              </div>
-                            </div>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                setEditing({
-                                  id: d.id,
-                                  permissions: d.permissions,
-                                })
-                              }
-                            >
-                              编辑权限
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                setConfirmState({
-                                  title: "撤销设备授权",
-                                  description: `撤销「${d.name}」后，此设备需要重新登录，所有待确认请求将立即失效。`,
-                                  body: { action: "revoke", id: d.id },
-                                  destructive: true,
-                                })
-                              }
-                            >
-                              撤销
-                            </Button>
-                            {editing?.id === d.id && (
-                              <div className="w-full space-y-3">
-                                <PermissionPicker
-                                  value={editing.permissions}
-                                  onChange={(permissions) =>
-                                    setEditing({ ...editing, permissions })
-                                  }
-                                  disabled={busy}
-                                />
-                                <p className="text-xs text-muted-foreground">
-                                  保存后立即生效，此设备待审批的操作将失效。
-                                </p>
-                                <Button
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void run(
-                                      { action: "permissions", ...editing },
-                                      () => setEditing(undefined),
-                                    )
-                                  }
-                                >
-                                  保存权限
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy}
-                                  onClick={() => setEditing(undefined)}
-                                >
-                                  取消
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="audit" className="mt-4">
-                  <Card className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        操作审计 · 最近 100 条
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="divide-border divide-y">
-                      {data.logs.length === 0 ? (
-                        <Empty className="border-0 py-8">
-                          <EmptyHeader>
-                            <EmptyMedia variant="icon">
-                              <Icons.history />
-                            </EmptyMedia>
-                            <EmptyTitle>暂无操作审计记录</EmptyTitle>
-                            <EmptyDescription>
-                              通过开放平台或 CLI 产生的操作将记录在此处。
-                            </EmptyDescription>
-                          </EmptyHeader>
-                        </Empty>
-                      ) : (
-                        data.logs.map((l) => (
-                          <div
-                            key={l.id}
-                            className="space-y-1 py-3 first:pt-0 last:pb-0"
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-medium">{l.action}</span>
-                              <Badge variant="outline">{l.result}</Badge>
-                              {l.productId ? (
-                                <span className="text-muted-foreground font-mono text-xs">
-                                  商品 #{l.productId}
-                                </span>
                               ) : null}
                             </div>
-                            <p className="text-muted-foreground text-xs">
-                              {formatTime(l.createdAt)} ·{" "}
-                              {data.members.find((m) => m.id === l.actor)
-                                ?.name ??
-                                (l.actor ? `#${l.actor}` : "系统")}{" "}
-                              ·{" "}
-                              {l.deviceId?.slice(0, 8) ??
-                                (l.source === "sync"
-                                  ? "闲鱼同步"
-                                  : l.source === "admin"
-                                    ? "管理网页"
-                                    : "开放平台")}
-                            </p>
-                            {l.detail !== null ? (
-                              <details className="text-xs">
-                                <summary className="text-muted-foreground cursor-pointer">
-                                  查看操作详情
-                                </summary>
-                                <pre className="bg-muted mt-1.5 overflow-auto rounded-md p-2 whitespace-pre-wrap break-all">
-                                  {JSON.stringify(l.detail, null, 2)}
-                                </pre>
-                              </details>
+                            {m.id !== data.actor ? (
+                              <Button
+                                size="sm"
+                                disabled={busy}
+                                variant="outline"
+                                onClick={() =>
+                                  setConfirmState({
+                                    title: "移除管理员成员",
+                                    description: `确认移除 ${m.email}？该成员的登录会话与设备授权将立即失效。`,
+                                    body: { action: "remove", id: m.id },
+                                    destructive: true,
+                                  })
+                                }
+                              >
+                                移除
+                              </Button>
                             ) : null}
                           </div>
-                        ))
-                      )}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  </div>
+                ) : null}
 
-                <TabsContent value="members" className="mt-4 space-y-4">
-                  <Card className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        新增管理员成员
-                      </CardTitle>
-                      <CardDescription>
-                        全部成员均具备超级管理员权限。
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      <form
-                        className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void memberForm.handleSubmit();
-                        }}
-                      >
-                        <memberForm.AppField name="name">
-                          {(field) => (
-                            <field.TextField
-                              label="姓名"
-                              required
-                              placeholder="姓名"
-                            />
-                          )}
-                        </memberForm.AppField>
-                        <memberForm.AppField name="email">
-                          {(field) => (
-                            <field.TextField
-                              label="邮箱"
-                              required
-                              type="email"
-                              placeholder="邮箱"
-                            />
-                          )}
-                        </memberForm.AppField>
-                        <memberForm.AppField name="password">
-                          {(field) => (
-                            <field.TextField
-                              label="密码"
-                              required
-                              type="password"
-                              autoComplete="new-password"
-                              placeholder="至少 12 位"
-                            />
-                          )}
-                        </memberForm.AppField>
-                        <div className="sm:pt-6">
-                          <memberForm.AppForm>
-                            <memberForm.SubmitButton
-                              disabled={busy}
-                              className="w-full sm:w-auto"
-                            >
-                              新增成员
-                            </memberForm.SubmitButton>
-                          </memberForm.AppForm>
-                        </div>
-                      </form>
-                    </CardContent>
-                  </Card>
-
-                  <Card className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        成员列表 · {data.members.length}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="divide-border divide-y">
-                      {data.members.map((m) => (
-                        <div
-                          className="flex items-center justify-between py-3 first:pt-0 last:pb-0"
-                          key={m.id}
+                {tab === "guide" ? (
+                  <div>
+                    <Card className="shadow-none">
+                      <CardHeader>
+                        <CardTitle className="text-base">
+                          CLI 与 OpenAPI 接入指南
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-4">
+                        <p>
+                          安装五六七 CLI
+                          后，在终端执行下方命令。请在浏览器核对设备名与当前管理员账号。
+                        </p>
+                        <pre className="bg-muted overflow-auto rounded-lg p-3 font-mono text-xs">
+                          wlq login --server{" "}
+                          {typeof window === "undefined"
+                            ? ""
+                            : window.location.origin}
+                        </pre>
+                        <p className="text-muted-foreground">
+                          远程终端加上{" "}
+                          <code className="bg-muted rounded px-1 py-0.5">
+                            --device
+                          </code>
+                          ，在「授权设备」页输入终端显示的设备码。登录后可用{" "}
+                          <code className="bg-muted rounded px-1 py-0.5">
+                            wlq product list --json
+                          </code>{" "}
+                          查询商品。
+                        </p>
+                        <p className="text-muted-foreground">
+                          商品修改需携带最新版本。收到 HTTP 202
+                          时，打开返回的确认链接，核对改动并确认。设备丢失时请立即撤销。
+                        </p>
+                        <a
+                          className="text-primary inline-flex items-center gap-1 underline underline-offset-4"
+                          href="/api/v1/openapi.json"
+                          target="_blank"
+                          rel="noreferrer"
                         >
-                          <div>
-                            <span className="font-medium">{m.name}</span>
-                            <span className="text-muted-foreground ml-2 text-xs">
-                              {m.email}
-                            </span>
-                            {m.id === data.actor ? (
-                              <Badge variant="secondary" className="ml-2">
-                                当前账号
-                              </Badge>
-                            ) : null}
-                          </div>
-                          {m.id !== data.actor ? (
-                            <Button
-                              size="sm"
-                              disabled={busy}
-                              variant="outline"
-                              onClick={() =>
-                                setConfirmState({
-                                  title: "移除管理员成员",
-                                  description: `确认移除 ${m.email}？该成员的登录会话与设备授权将立即失效。`,
-                                  body: { action: "remove", id: m.id },
-                                  destructive: true,
-                                })
-                              }
-                            >
-                              移除
-                            </Button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-
-                <TabsContent value="guide" className="mt-4">
-                  <Card className="shadow-none">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        CLI 与 OpenAPI 接入指南
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <p>
-                        安装五六七 CLI
-                        后，在终端执行下方命令。请在浏览器核对设备名与当前管理员账号。
-                      </p>
-                      <pre className="bg-muted overflow-auto rounded-lg p-3 font-mono text-xs">
-                        wlq login --server{" "}
-                        {typeof window === "undefined"
-                          ? ""
-                          : window.location.origin}
-                      </pre>
-                      <p className="text-muted-foreground">
-                        远程终端加上{" "}
-                        <code className="bg-muted rounded px-1 py-0.5">
-                          --device
-                        </code>
-                        ，在「授权设备」页输入终端显示的设备码。登录后可用{" "}
-                        <code className="bg-muted rounded px-1 py-0.5">
-                          wlq product list --json
-                        </code>{" "}
-                        查询商品。
-                      </p>
-                      <p className="text-muted-foreground">
-                        商品修改需携带最新版本。收到 HTTP 202
-                        时，打开返回的确认链接，核对改动并确认。设备丢失时请立即撤销。
-                      </p>
-                      <a
-                        className="text-primary inline-flex items-center gap-1 underline underline-offset-4"
-                        href="/api/v1/openapi.json"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        查看 OpenAPI 3.1 规范
-                        <Icons.externalLink className="size-3.5" />
-                      </a>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
-              </Tabs>
+                          查看 OpenAPI 3.1 规范
+                          <Icons.externalLink className="size-3.5" />
+                        </a>
+                      </CardContent>
+                    </Card>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ) : null}

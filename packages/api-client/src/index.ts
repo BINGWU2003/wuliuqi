@@ -15,12 +15,20 @@ import type {
 export type Product = {
   id: number;
   version: string;
-  serialNumber: string;
+  productId: string;
+  itemId: string | null;
+  shopId: string;
+  shopName: string;
+  serialNumber: string | null;
   title: string;
   description: string;
   images: string[];
   price: number;
   status: 1 | 2 | 3;
+  remoteStatus: number;
+  syncState: string;
+  showInShop: boolean;
+  ignored: boolean;
   attributes: AccountAttributes;
   xianyuUrl: string;
   email?: string;
@@ -170,7 +178,9 @@ export function createClient(
     sync: () =>
       request<{
         enabled: boolean;
+        writeEnabled?: boolean;
         queued: number;
+        verifyingCount?: number;
         fullDay: string;
         cursor: number;
         errors: { productId: string | null; message: string | null }[];

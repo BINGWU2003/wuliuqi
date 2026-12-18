@@ -26,7 +26,7 @@ export function ThemeModeToggle() {
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
-        e.key.toLowerCase() !== "d" ||
+        (e.key !== "d" && e.key !== "D") ||
         !e.shiftKey ||
         !(e.metaKey || e.ctrlKey)
       )

@@ -1,12 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { publicationOptions } from "@wuliuqi/domain";
 import {
   ACCOUNT_STATUS,
-  ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
+  XIANYU_REMOTE_STATUS,
   type AccountAttributePrimitive,
   type AccountAttributes,
   type AccountWritableStatus,
@@ -15,16 +14,18 @@ import {
 } from "@wuliuqi/types";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
 import { Icons } from "@/components/icons";
 import { ImageUploader } from "@/components/image-uploader";
-import { RichTextEditor } from "@/components/rich-text-editor";
-import { EmailStatusBadge } from "@/components/status-badge";
+import {
+  EmailStatusBadge,
+  StatusBadge,
+  SyncResultBadge,
+  XianyuRemoteStatusBadge,
+} from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-
 import {
   Dialog,
   DialogContent,
@@ -33,8 +34,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { LoadingButton } from "@/components/ui/loading-button";
 import {
   Select,
   SelectContent,
@@ -43,853 +45,936 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   createAccount,
   fetchAccount,
   fetchAttributeDefinitions,
   fetchEmails,
-  requestJson,
+  fetchPublishOptions,
+  suggestProductAttributes,
   updateAccount,
+  type UpdateProductPayload,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
-import { useAppForm } from "@/lib/form";
 import { formatDate, formatPrice } from "@/lib/format";
 
 const EMPTY_SELECT_VALUE = "__empty";
 
-const accountFormSchema = z.object({
-  serialNumber: z.string(),
-  images: z.array(z.string()),
-  attributes: z.record(z.string(), z.union([z.string(), z.number()])),
-  price: z.number({ error: "请输入标价" }).min(0, "标价不能小于 0"),
-  costPrice: z.number({ error: "请输入成本价" }).min(0, "成本价不能小于 0"),
-  title: z.string().trim().min(1, "请输入账号标题"),
-  description: z.string(),
-  xianyuUrl: z.string(),
-  email: z.string().trim().min(1, "请输入或选择绑定邮箱"),
-  status: z.string().min(1, "请选择账号状态"),
-});
+function xianyuByteLength(text: string) {
+  return Array.from(text).reduce(
+    (sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 2 : 1),
+    0,
+  );
+}
 
-type AccountFormValues = {
-  serialNumber: string;
-  images: string[];
-  attributes: AccountAttributes;
-  price: number | undefined;
-  costPrice: number | undefined;
+type FormState = {
+  shopId: string;
   title: string;
   description: string;
-  xianyuUrl: string;
+  images: string[];
+  price: string;
+  publishNow: boolean;
+  status: AccountWritableStatus;
+  showInShop: boolean;
+  ignored: boolean;
+  attributes: AccountAttributes;
+  costPrice: string;
+  soldPrice: string;
   email: string;
-  status: string;
 };
 
-const EMPTY_VALUES: AccountFormValues = {
-  serialNumber: "",
-  images: [],
-  attributes: {},
-  price: 0,
-  costPrice: 0,
+const INITIAL_STATE: FormState = {
+  shopId: "",
   title: "",
   description: "",
-  xianyuUrl: "",
+  images: [],
+  price: "",
+  publishNow: false,
+  status: ACCOUNT_STATUS.listed,
+  showInShop: false,
+  ignored: false,
+  attributes: {},
+  costPrice: "0",
+  soldPrice: "",
   email: "",
-  status: String(ACCOUNT_STATUS.listed),
 };
 
 export function AccountDialog({
   open,
   accountId,
   mode = "edit",
-  review,
   onClose,
 }: {
   open: boolean;
   accountId?: number;
   mode?: "edit" | "view";
-  review?: {
-    itemId: string;
-    version: string;
-    shop: string;
-    values: AccountFormValues;
-    remote: {
-      title: string;
-      description: string;
-      priceCents: number;
-      images: string[];
-      status: number;
-    };
-  };
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
-  const gameKey = DEFAULT_GAME_KEY;
+  const isEdit = Boolean(accountId);
+  const isView = mode === "view";
 
-  const [shop, setShop] = useState<string>();
+  const [form, setForm] = useState<FormState>(INITIAL_STATE);
+  const [imageUploading, setImageUploading] = useState(false);
   const [emailKeyword, setEmailKeyword] = useState("");
   const [emailOptions, setEmailOptions] = useState<AdminEmail[]>([]);
   const [searchingEmails, setSearchingEmails] = useState(false);
-  const [imageUploading, setImageUploading] = useState(false);
 
   const accountQuery = useQuery({
     queryKey: ["accounts", "detail", accountId],
-    queryFn: () => fetchAccount(accountId!, gameKey),
-    enabled: open && Boolean(accountId),
+    queryFn: () => fetchAccount(accountId!, DEFAULT_GAME_KEY),
+    enabled: open && isEdit,
   });
 
   const definitionsQuery = useQuery({
-    queryKey: ["attribute-definitions", gameKey],
-    queryFn: () => fetchAttributeDefinitions(gameKey),
+    queryKey: ["attribute-definitions", DEFAULT_GAME_KEY],
+    queryFn: () => fetchAttributeDefinitions(DEFAULT_GAME_KEY),
     enabled: open,
   });
 
-  const pubOptionsQuery = useQuery({
-    queryKey: ["xianyu", "options", accountId ?? "new"],
-    queryFn: () =>
-      requestJson<Awaited<ReturnType<typeof publicationOptions>>>(
-        `/api/xianyu?view=options${accountId ? `&accountId=${accountId}` : ""}`,
-      ),
-    enabled: open && !review,
-    refetchOnWindowFocus: false,
-    retry: false,
+  const optionsQuery = useQuery({
+    queryKey: ["xianyu", "options"],
+    queryFn: fetchPublishOptions,
+    enabled: open,
+    staleTime: 30_000,
+  });
+
+  const product = accountQuery.data;
+  const isSold = product?.status === ACCOUNT_STATUS.sold;
+  const isDeleted = product?.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
+  const remoteEditable = !isView && !isSold && !isDeleted;
+
+  useEffect(() => {
+    if (!open) {
+      setEmailKeyword("");
+      setEmailOptions([]);
+      return;
+    }
+    if (!isEdit) {
+      const defaultShop =
+        optionsQuery.data?.shops.find((s) => s.valid && s.hasTemplate)?.id ??
+        optionsQuery.data?.shops.find((s) => s.valid)?.id ??
+        "";
+      setForm({ ...INITIAL_STATE, shopId: defaultShop });
+      return;
+    }
+    if (product) {
+      setForm({
+        shopId: product.shopId,
+        title: product.title,
+        description: product.description,
+        images: product.images,
+        price: String(product.price),
+        publishNow: product.remoteStatus === XIANYU_REMOTE_STATUS.listed,
+        status:
+          product.remoteStatus === XIANYU_REMOTE_STATUS.listed
+            ? ACCOUNT_STATUS.listed
+            : ACCOUNT_STATUS.unlisted,
+        showInShop: product.showInShop,
+        ignored: product.ignored,
+        attributes: product.attributes,
+        costPrice: String(product.costPrice),
+        soldPrice:
+          product.soldPrice !== undefined ? String(product.soldPrice) : "",
+        email: product.email || "",
+      });
+    }
+  }, [open, isEdit, product, optionsQuery.data?.shops]);
+
+  const xianyuDirty = (() => {
+    if (!isEdit || !product) return true;
+    const priceNum = Number(form.price);
+    const currentStatus: AccountWritableStatus =
+      product.remoteStatus === XIANYU_REMOTE_STATUS.listed
+        ? ACCOUNT_STATUS.listed
+        : ACCOUNT_STATUS.unlisted;
+    return (
+      form.title.trim() !== product.title ||
+      form.description.trim() !== product.description ||
+      JSON.stringify(form.images) !== JSON.stringify(product.images) ||
+      (!Number.isNaN(priceNum) &&
+        Math.round(priceNum * 100) !== Math.round(product.price * 100)) ||
+      form.status !== currentStatus
+    );
+  })();
+
+  const suggestMutation = useMutation({
+    mutationFn: () =>
+      suggestProductAttributes(form.title, form.description, true),
+    onSuccess: (res) => {
+      const count = Object.keys(res.merged).length;
+      if (count === 0) {
+        toast.info("未从标题和描述中识别出可填充的游戏属性");
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        attributes: { ...prev.attributes, ...res.merged },
+      }));
+      toast.success(`已识别并填充 ${count} 项属性建议，请核对后保存`);
+    },
+    onError: (err) => toast.error(errorMessage(err, "属性识别失败")),
   });
 
   const saveMutation = useMutation({
-    mutationFn: async (values: AccountFormValues) => {
-      const writableStatus: AccountWritableStatus =
-        values.status === String(ACCOUNT_STATUS.unlisted)
-          ? ACCOUNT_STATUS.unlisted
-          : ACCOUNT_STATUS.listed;
-      const options = pubOptionsQuery.data;
-      const payload = {
-        gameKey,
-        publishShopId: options?.locked
-          ? undefined
-          : shop === undefined
-            ? undefined
-            : shop || null,
-        serialNumber: values.serialNumber.trim() || undefined,
-        images: values.images,
-        attributes: values.attributes,
-        price: values.price ?? 0,
-        costPrice: values.costPrice ?? 0,
-        title: values.title.trim(),
-        description: values.description,
-        email: values.email.trim() || undefined,
-        status: writableStatus,
-        xianyuUrl: values.xianyuUrl.trim() || undefined,
+    mutationFn: async () => {
+      const priceNum = Number(form.price);
+      const costNum = Number(form.costPrice || "0");
+
+      if (!Number.isFinite(costNum) || costNum < 0) {
+        throw new Error("成本价不能为负数");
+      }
+
+      if (!isEdit) {
+        if (!form.shopId) throw new Error("请选择目标授权店铺");
+        if (!form.title.trim()) throw new Error("请输入商品标题");
+        if (form.description.trim().length < 5)
+          throw new Error("闲鱼商品描述至少 5 个字符");
+        if (form.images.length === 0)
+          throw new Error("请至少上传 1 张商品图片");
+        if (!Number.isFinite(priceNum) || priceNum <= 0)
+          throw new Error("请输入有效的闲鱼售价（大于 0）");
+
+        return createAccount({
+          shopId: form.shopId,
+          title: form.title.trim(),
+          description: form.description.trim(),
+          images: form.images,
+          price: priceNum,
+          publishNow: form.publishNow,
+          showInShop: form.publishNow && form.showInShop,
+          attributes: form.attributes,
+          costPrice: costNum,
+          email: form.email.trim() || null,
+        });
+      }
+
+      if (!product) throw new Error("商品详情尚未加载");
+
+      const payload: UpdateProductPayload = {
+        showInShop: form.showInShop,
+        ignored: form.ignored,
+        attributes: form.attributes,
+        costPrice: costNum,
+        email: form.email.trim() || null,
       };
 
-      if (review)
-        return requestJson<Awaited<ReturnType<typeof createAccount>>>(
-          "/api/xianyu",
-          {
-            method: "POST",
-            body: JSON.stringify({
-              action: "review",
-              mode: "approve",
-              itemId: review.itemId,
-              version: review.version,
-              form: payload,
-            }),
-          },
-        );
-      return accountId
-        ? updateAccount(accountId, payload)
-        : createAccount(payload);
+      if (isSold && form.soldPrice.trim() !== "") {
+        const soldNum = Number(form.soldPrice);
+        if (!Number.isFinite(soldNum) || soldNum < 0) {
+          throw new Error("实际成交价不能为负数");
+        }
+        payload.soldPrice = soldNum;
+      }
+
+      if (xianyuDirty && remoteEditable) {
+        if (!form.title.trim()) throw new Error("请输入商品标题");
+        if (form.description.trim().length < 5)
+          throw new Error("闲鱼商品描述至少 5 个字符");
+        if (form.images.length === 0)
+          throw new Error("请至少上传 1 张商品图片");
+        if (!Number.isFinite(priceNum) || priceNum <= 0)
+          throw new Error("请输入有效的闲鱼售价（大于 0）");
+
+        payload.title = form.title.trim();
+        payload.description = form.description.trim();
+        payload.images = form.images;
+        payload.price = priceNum;
+        payload.status = form.status;
+        payload.expectedRemoteUpdateTime = product.remoteUpdateTime;
+      }
+
+      return updateAccount(product.id, payload);
     },
     onSuccess: (saved) => {
-      if (
-        saved.xianyuSync &&
-        !["cancelled", "confirmed"].includes(saved.xianyuSync)
-      ) {
-        toast.warning("账号已保存，闲鱼尚未确认，请查看闲鱼管理中的同步日志");
-      } else {
-        toast.success(accountId ? "账号已保存" : "账号已创建");
-      }
+      toast.success(
+        !isEdit
+          ? form.publishNow
+            ? "已提交闲鱼发布，等待远端确认"
+            : "已创建闲管家草稿"
+          : xianyuDirty
+            ? saved.syncState === "verifying"
+              ? "已提交闲鱼更新，正在异步确认生效"
+              : "已保存并同步闲鱼"
+            : "本地扩展信息已保存",
+      );
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      void queryClient.invalidateQueries({ queryKey: ["statistics"] });
-      void queryClient.invalidateQueries({ queryKey: ["emails"] });
       void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
+      void queryClient.invalidateQueries({ queryKey: ["emails"] });
       onClose();
     },
-    onError: (err) => {
-      toast.error(errorMessage(err, "保存失败"));
-    },
+    onError: (err) => toast.error(errorMessage(err, "保存失败")),
   });
 
-  const isSoldAccount = accountQuery.data?.status === ACCOUNT_STATUS.sold;
-  const isReadOnly = mode === "view" || isSoldAccount;
-
-  const form = useAppForm({
-    defaultValues: EMPTY_VALUES,
-    validators: {
-      onSubmit: accountFormSchema,
-    },
-    onSubmit: async ({ value }) => {
-      if (isReadOnly || imageUploading) return;
-      await saveMutation.mutateAsync(value);
-    },
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    setShop(undefined);
-    setEmailKeyword("");
-    setEmailOptions([]);
-    if (!accountId) {
-      form.reset(review?.values ?? EMPTY_VALUES);
-    }
-  }, [open, accountId, form, review]);
-
-  useEffect(() => {
-    if (!open || !accountId || !accountQuery.data) return;
-    const acc = accountQuery.data;
-    form.reset({
-      serialNumber: acc.serialNumber,
-      images: acc.images,
-      attributes: acc.attributes,
-      price: acc.price,
-      costPrice: acc.costPrice,
-      title: acc.title,
-      description: acc.description,
-      xianyuUrl: acc.xianyuUrl,
-      email: acc.email,
-      status: String(acc.status),
-    });
-  }, [open, accountId, accountQuery.data, form]);
-
-  const dialogTitle = isReadOnly
-    ? "查看 CODM 账号"
-    : accountId
-      ? "编辑 CODM 账号"
-      : "新建 CODM 账号";
-
-  const isBusy = saveMutation.isPending || imageUploading;
-  const isLoading = Boolean(accountId) && accountQuery.isLoading;
-  const loadFailed = Boolean(accountId) && accountQuery.isError;
-
-  const statusOptions = [
-    { value: String(ACCOUNT_STATUS.listed), label: "上架" },
-    { value: String(ACCOUNT_STATUS.unlisted), label: "下架" },
-    ...(isSoldAccount
-      ? [
-          {
-            value: String(ACCOUNT_STATUS.sold),
-            label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
-          },
-        ]
-      : []),
-  ];
-
-  async function searchEmails() {
-    if (searchingEmails) return;
+  async function handleSearchEmails() {
     setSearchingEmails(true);
     try {
-      const result = await fetchEmails({
-        game_key: gameKey,
-        keyword: emailKeyword,
-        limit: 20,
+      const res = await fetchEmails({
+        game_key: DEFAULT_GAME_KEY,
+        keyword: emailKeyword.trim() || undefined,
+        bind_status: EMAIL_BIND_STATUS.unbound,
         page: 1,
+        limit: 20,
       });
-      setEmailOptions(result.list);
-    } catch (searchError) {
-      toast.error(errorMessage(searchError, "搜索失败"));
+      setEmailOptions(res.list);
+    } catch (err) {
+      toast.error(errorMessage(err, "查询可用邮箱失败"));
     } finally {
       setSearchingEmails(false);
     }
   }
 
+  function updateAttribute(key: string, value: AccountAttributePrimitive) {
+    setForm((prev) => {
+      const next = { ...prev.attributes };
+      if (value === "" || value === undefined) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+      return { ...prev, attributes: next };
+    });
+  }
+
+  const visibleDefinitions: GameAttributeDefinition[] = (
+    definitionsQuery.data ?? []
+  ).filter(
+    (def) =>
+      def.enabled ||
+      (form.attributes[def.attrKey] !== undefined &&
+        form.attributes[def.attrKey] !== ""),
+  );
+
+  const canEnableShop =
+    !form.ignored &&
+    !isSold &&
+    !isDeleted &&
+    (isEdit ? form.status === ACCOUNT_STATUS.listed : form.publishNow);
+
+  const titleBytes = xianyuByteLength(form.title.trim());
+  const descBytes = xianyuByteLength(form.description.trim());
+
   return (
     <Dialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen && !isBusy) {
-          onClose();
-        }
-      }}
+      onOpenChange={(next) => (!next ? onClose() : undefined)}
     >
-      <DialogContent
-        showCloseButton={!isBusy}
-        className="flex h-[92dvh] max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
-      >
-        <DialogHeader className="shrink-0 border-b px-6 py-4 pr-12">
-          <div className="flex items-center gap-2">
-            <DialogTitle>{dialogTitle}</DialogTitle>
-            {isReadOnly ? <Badge variant="secondary">只读</Badge> : null}
+      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="border-border border-b px-6 py-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogTitle>
+              {isView
+                ? "商品详情"
+                : isEdit
+                  ? "编辑闲鱼商品与前台扩展"
+                  : "新建闲鱼商品"}
+            </DialogTitle>
+            {product ? (
+              <>
+                <Badge variant="outline">{product.shopName}</Badge>
+                <XianyuRemoteStatusBadge status={product.remoteStatus} />
+                <SyncResultBadge result={product.syncState} />
+              </>
+            ) : null}
           </div>
           <DialogDescription>
-            {accountId
-              ? "维护账号基础信息、图片素材、属性配置、绑定邮箱与详细描述。"
-              : "填写并发布新的 CODM 账号，序列号留空将自动递增生成。"}
+            {isEdit
+              ? product
+                ? `管家编号 ${product.productId}${product.itemId ? ` · 闲鱼ID ${product.itemId}` : ""}${product.serialNumber ? ` · 序列号 ${product.serialNumber}` : " · 尚未分配序列号"}`
+                : "正在加载商品详情…"
+              : "创建商品后将直接写入所选授权闲鱼店铺（草稿或立即上架），同时可配置前台网站展示扩展字段。"}
           </DialogDescription>
         </DialogHeader>
 
-        <form
-          id="account-editor-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void form.handleSubmit();
-          }}
-          className="min-h-0 flex-1 overflow-y-auto px-6 py-5"
-        >
-          {isLoading ? (
-            <AccountFormSkeleton />
-          ) : loadFailed ? (
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {isEdit && accountQuery.isLoading ? (
+            <div className="space-y-4">
+              <Skeleton className="h-32 w-full rounded-lg" />
+              <Skeleton className="h-44 w-full rounded-lg" />
+            </div>
+          ) : isEdit && accountQuery.isError ? (
             <Alert variant="destructive">
               <Icons.alertCircle className="size-4" />
               <AlertDescription>
-                {errorMessage(accountQuery.error, "加载账号详情失败")}
+                {errorMessage(accountQuery.error, "加载商品详情失败")}
               </AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-              <div className="order-2 space-y-5 lg:order-1">
-                <Card className="shadow-none">
-                  <CardHeader className="border-b py-3">
-                    <CardTitle className="text-sm font-semibold">
-                      商品图片
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    <form.Field name="images">
-                      {(field) => (
-                        <ImageUploader
-                          disabled={isReadOnly}
-                          folder={`${gameKey}-accounts/`}
-                          images={field.state.value}
-                          maxCount={10}
-                          onUploadingChange={setImageUploading}
-                          onChange={(images) => field.handleChange(images)}
-                        />
-                      )}
-                    </form.Field>
-                  </CardContent>
-                </Card>
+            <>
+              {product?.syncMessage ? (
+                <Alert
+                  variant={
+                    product.syncState === "failed" ? "destructive" : "default"
+                  }
+                >
+                  <Icons.alertCircle className="size-4" />
+                  <AlertDescription>{product.syncMessage}</AlertDescription>
+                </Alert>
+              ) : null}
 
-                <Card className="shadow-none">
-                  <CardHeader className="border-b py-3">
-                    <CardTitle className="text-sm font-semibold">
-                      账号描述
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-4">
-                    <form.Field name="description">
-                      {(field) => (
-                        <RichTextEditor
-                          readOnly={isReadOnly}
-                          value={field.state.value}
-                          onChange={(description) =>
-                            field.handleChange(description)
-                          }
-                        />
-                      )}
-                    </form.Field>
-                  </CardContent>
-                </Card>
-              </div>
+              {!optionsQuery.data?.writeEnabled && !isView ? (
+                <Alert>
+                  <Icons.info className="size-4" />
+                  <AlertDescription>
+                    当前环境未开启闲鱼写入（XIANYU_WRITE_ENABLED）。你仍可自由修改下方「前台与内部扩展」字段，闲鱼公开字段改动将被阻止。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-              <Card className="order-1 h-fit shadow-none lg:order-2">
-                <CardHeader className="border-b py-3">
-                  <CardTitle className="text-sm font-semibold">
-                    基础信息
-                  </CardTitle>
+              {/* SECTION 1: XIANYU SYNC FIELDS */}
+              <Card className="shadow-none">
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Icons.store className="size-4" />
+                      闲鱼同步信息
+                    </CardTitle>
+                    <StatusBadge
+                      tone={
+                        !isEdit
+                          ? "info"
+                          : isSold || isDeleted
+                            ? "neutral"
+                            : xianyuDirty
+                              ? "warning"
+                              : "neutral"
+                      }
+                    >
+                      {!isEdit
+                        ? "提交时写入闲管家"
+                        : isSold || isDeleted
+                          ? "已终结 · 只读"
+                          : xianyuDirty
+                            ? "已修改 · 保存将同步至闲鱼"
+                            : "未改动 · 不调用闲鱼接口"}
+                    </StatusBadge>
+                  </div>
                 </CardHeader>
-                <CardContent className="pt-4">
-                  <FieldGroup className="gap-3.5">
-                    <form.AppField name="serialNumber">
-                      {(field) => (
-                        <field.TextField
-                          label="序列号"
-                          disabled={isReadOnly}
-                          placeholder="留空自动生成"
-                        />
-                      )}
-                    </form.AppField>
+                <CardContent className="space-y-4">
+                  {!isEdit ? (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel>目标授权店铺 *</FieldLabel>
+                        <Select
+                          value={form.shopId}
+                          onValueChange={(value) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              shopId: value ?? "",
+                            }))
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="请选择授权闲鱼店铺" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(optionsQuery.data?.shops ?? []).map((shop) => (
+                              <SelectItem
+                                key={shop.id}
+                                value={shop.id}
+                                disabled={!shop.valid || !shop.hasTemplate}
+                              >
+                                {shop.name}
+                                {!shop.valid
+                                  ? "（授权失效）"
+                                  : !shop.hasTemplate
+                                    ? "（缺少发布模板）"
+                                    : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
 
-                    <form.AppField name="title">
-                      {(field) => (
-                        <field.TextField
-                          label="标题"
-                          required
-                          disabled={isReadOnly}
-                          placeholder="请输入账号标题"
-                        />
-                      )}
-                    </form.AppField>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <form.AppField name="price">
-                        {(field) => (
-                          <field.TextField
-                            label="标价（元）"
-                            required
-                            disabled={isReadOnly}
-                            min={0}
-                            step="0.01"
-                            type="number"
+                      <Field>
+                        <FieldLabel>创建后动作</FieldLabel>
+                        <div className="border-border flex h-9 items-center justify-between rounded-md border px-3">
+                          <span className="text-sm">
+                            {form.publishNow
+                              ? "立即发布上架到闲鱼 App"
+                              : "仅保存为闲管家草稿"}
+                          </span>
+                          <Switch
+                            checked={form.publishNow}
+                            onCheckedChange={(checked) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                publishNow: checked,
+                                showInShop: checked ? prev.showInShop : false,
+                              }))
+                            }
                           />
-                        )}
-                      </form.AppField>
-                      <form.AppField name="costPrice">
-                        {(field) => (
-                          <field.TextField
-                            label="成本价（元）"
-                            required
-                            disabled={isReadOnly}
-                            min={0}
-                            step="0.01"
-                            type="number"
-                          />
-                        )}
-                      </form.AppField>
+                        </div>
+                      </Field>
                     </div>
+                  ) : null}
 
-                    {review && (
-                      <details className="text-sm">
-                        <summary>
-                          对照闲鱼原商品 · ¥{review.remote.priceCents / 100}
-                        </summary>
-                        <b>{review.remote.title}</b>
-                        <p className="whitespace-pre-wrap">
-                          {review.remote.description}
-                        </p>
-                        {review.remote.images.map((url, i) => (
-                          <a
-                            key={url}
-                            className="mr-2 underline"
-                            target="_blank"
-                            rel="noreferrer"
-                            href={url}
-                          >
-                            原图 {i + 1}
-                          </a>
-                        ))}
-                      </details>
-                    )}
-                    <form.AppField name="status">
-                      {(field) => (
-                        <field.SelectField
-                          label="状态"
-                          disabled={isReadOnly}
-                          options={statusOptions}
-                        />
-                      )}
-                    </form.AppField>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Field className="sm:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <FieldLabel>商品标题 *</FieldLabel>
+                        <span
+                          className={`text-xs tabular-nums ${titleBytes > 60 ? "text-destructive font-medium" : "text-muted-foreground"}`}
+                        >
+                          {titleBytes} / 60 字节
+                        </span>
+                      </div>
+                      <Input
+                        value={form.title}
+                        disabled={!remoteEditable}
+                        placeholder="输入闲鱼商品标题（中文按 2 字节计，最多 60 字节）"
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            title: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
 
                     <Field>
-                      <FieldLabel>发布店铺</FieldLabel>
-                      {review ? (
-                        <span>{review.shop} · 原商品</span>
-                      ) : pubOptionsQuery.data?.locked ? (
-                        <span>
-                          {pubOptionsQuery.data.shops[0]?.name ?? "待核对"} ·
-                          已锁定
-                        </span>
-                      ) : (
-                        <select
-                          className="bg-background w-full rounded-md border p-2 text-sm"
-                          disabled={
-                            isReadOnly ||
-                            saveMutation.isPending ||
-                            !pubOptionsQuery.data?.enabled
-                          }
-                          value={shop ?? accountQuery.data?.publishShopId ?? ""}
-                          onChange={(e) => setShop(e.target.value)}
-                        >
-                          <option value="">仅商城销售</option>
-                          {accountQuery.data?.publishShopId &&
-                            !pubOptionsQuery.data?.shops.some(
-                              (s) => s.id === accountQuery.data?.publishShopId,
-                            ) && (
-                              <option
-                                disabled
-                                value={accountQuery.data.publishShopId}
-                              >
-                                原店铺 · 授权待核实
-                              </option>
-                            )}
-                          {pubOptionsQuery.data?.shops.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.name}
-                              {!s.template ? "（缺少发布模板）" : ""}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                      {pubOptionsQuery.error && (
-                        <p className="text-destructive text-xs">
-                          店铺加载失败，已保留原选择
-                        </p>
-                      )}
+                      <FieldLabel>闲鱼售价（元）*</FieldLabel>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={form.price}
+                        disabled={!remoteEditable}
+                        placeholder="0.00"
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            price: e.target.value,
+                          }))
+                        }
+                      />
                     </Field>
-                    {isSoldAccount && accountQuery.data ? (
-                      <div className="border-border grid grid-cols-2 gap-3 border-t pt-3">
-                        <Field>
-                          <FieldLabel>成交价</FieldLabel>
-                          <Input
-                            disabled
-                            value={formatPrice(
-                              accountQuery.data.soldPrice ?? 0,
-                            )}
-                          />
-                        </Field>
-                        <Field>
-                          <FieldLabel>毛利润</FieldLabel>
-                          <Input
-                            disabled
-                            value={formatPrice(
-                              (accountQuery.data.soldPrice ?? 0) -
-                                accountQuery.data.costPrice,
-                            )}
-                          />
-                        </Field>
-                        <Field className="col-span-2">
-                          <FieldLabel>售出时间</FieldLabel>
-                          <Input
-                            disabled
-                            value={
-                              accountQuery.data.soldAt
-                                ? formatDate(accountQuery.data.soldAt)
-                                : "-"
-                            }
-                          />
-                        </Field>
-                      </div>
-                    ) : null}
+                  </div>
 
-                    {definitionsQuery.isLoading ? (
-                      <div className="border-border space-y-2 border-t pt-3">
-                        <Skeleton className="h-4 w-20" />
-                        <Skeleton className="h-9 w-full" />
-                      </div>
-                    ) : (
-                      <form.Field name="attributes">
-                        {(field) => {
-                          const visibleDefs = (
-                            definitionsQuery.data ?? []
-                          ).filter((def) => {
-                            if (def.enabled) return true;
-                            if (!accountId) return false;
-                            const val = field.state.value[def.attrKey];
-                            return val !== undefined && val !== "";
-                          });
-                          if (visibleDefs.length === 0) return null;
-
-                          return (
-                            <div className="border-border space-y-3 border-t pt-3">
-                              <div className="text-sm font-medium">
-                                自定义属性
-                              </div>
-                              {visibleDefs.map((definition) => (
-                                <AttributeField
-                                  key={definition.attrKey}
-                                  definition={definition}
-                                  value={field.state.value[definition.attrKey]}
-                                  disabled={isReadOnly}
-                                  onChange={(val) => {
-                                    const next = { ...field.state.value };
-                                    if (val === undefined || val === "") {
-                                      delete next[definition.attrKey];
-                                    } else {
-                                      next[definition.attrKey] = val;
-                                    }
-                                    field.handleChange(next);
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          );
-                        }}
-                      </form.Field>
-                    )}
-
-                    <form.AppField name="xianyuUrl">
-                      {(field) => (
-                        <field.TextField
-                          label="闲鱼链接"
-                          disabled
-                          placeholder="https://..."
-                        />
-                      )}
-                    </form.AppField>
-
-                    <div className="space-y-2">
-                      <form.AppField name="email">
-                        {(field) => (
-                          <field.TextField
-                            label="绑定邮箱"
-                            required
-                            disabled={isReadOnly}
-                            placeholder="请输入或搜索选择邮箱"
-                          />
-                        )}
-                      </form.AppField>
-
-                      {!isReadOnly ? (
-                        <div className="flex gap-2">
-                          <Input
-                            className="min-w-0"
-                            placeholder="按关键字搜索邮箱..."
-                            value={emailKeyword}
-                            onChange={(event) =>
-                              setEmailKeyword(event.target.value)
-                            }
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
-                                event.preventDefault();
-                                void searchEmails();
-                              }
-                            }}
-                          />
-                          <Button
-                            disabled={searchingEmails}
-                            aria-label="搜索邮箱"
-                            type="button"
-                            variant="secondary"
-                            onClick={() => void searchEmails()}
-                          >
-                            {searchingEmails ? (
-                              <Icons.spinner className="size-4 animate-spin" />
-                            ) : (
-                              <Icons.search className="size-4" />
-                            )}
-                          </Button>
-                        </div>
-                      ) : null}
-
-                      {!isReadOnly && emailOptions.length > 0 ? (
-                        <div className="border-border max-h-48 overflow-y-auto rounded-lg border">
-                          {emailOptions.map((item) => (
-                            <button
-                              key={item.id}
-                              className="border-border hover:bg-accent flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left text-sm last:border-b-0 disabled:cursor-not-allowed disabled:opacity-50"
-                              disabled={
-                                item.bindStatus === EMAIL_BIND_STATUS.bound
-                              }
-                              type="button"
-                              onClick={() =>
-                                form.setFieldValue("email", item.email)
-                              }
-                            >
-                              <span className="min-w-0 truncate">
-                                {item.email}
-                              </span>
-                              <EmailStatusBadge status={item.bindStatus} />
-                            </button>
-                          ))}
-                        </div>
-                      ) : !isReadOnly ? (
+                  {isEdit && !isSold && !isDeleted ? (
+                    <div className="border-border bg-muted/30 flex items-center justify-between rounded-lg border px-3.5 py-2.5">
+                      <div>
+                        <div className="text-sm font-medium">闲鱼销售状态</div>
                         <p className="text-muted-foreground text-xs">
-                          可直接输入邮箱，也可搜索后点选未绑定邮箱。
+                          切换将直接向闲管家发送上架或下架请求，下架时前台展示将自动关闭。
                         </p>
-                      ) : null}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium">
+                          {form.status === ACCOUNT_STATUS.listed
+                            ? "在售"
+                            : "下架"}
+                        </span>
+                        <Switch
+                          disabled={isView}
+                          checked={form.status === ACCOUNT_STATUS.listed}
+                          onCheckedChange={(checked) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              status: checked
+                                ? ACCOUNT_STATUS.listed
+                                : ACCOUNT_STATUS.unlisted,
+                              showInShop: checked ? prev.showInShop : false,
+                            }))
+                          }
+                        />
+                      </div>
                     </div>
-                  </FieldGroup>
+                  ) : null}
+
+                  <Field>
+                    <div className="flex items-center justify-between">
+                      <FieldLabel>商品描述（纯文本，与闲鱼一致）*</FieldLabel>
+                      <span
+                        className={`text-xs tabular-nums ${descBytes > 5000 ? "text-destructive font-medium" : "text-muted-foreground"}`}
+                      >
+                        {descBytes} / 5000 字节
+                      </span>
+                    </div>
+                    <Textarea
+                      rows={5}
+                      value={form.description}
+                      disabled={!remoteEditable}
+                      placeholder="输入纯文本商品描述（5~5000 字节，前后台与闲鱼保持一致）"
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          description: e.target.value,
+                        }))
+                      }
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldLabel>
+                      商品图片（{form.images.length} / 9 张，新上传自动传腾讯云
+                      COS）*
+                    </FieldLabel>
+                    <ImageUploader
+                      images={form.images}
+                      disabled={!remoteEditable}
+                      folder="accounts"
+                      maxCount={9}
+                      onUploadingChange={setImageUploading}
+                      onChange={(images) =>
+                        setForm((prev) => ({ ...prev, images }))
+                      }
+                    />
+                  </Field>
+
+                  {product?.xianyuUrl ? (
+                    <div className="text-muted-foreground flex items-center justify-between text-xs">
+                      <span>最近同步：{formatDate(product.lastSyncedAt)}</span>
+                      <a
+                        href={product.xianyuUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-primary inline-flex items-center gap-1 underline underline-offset-2"
+                      >
+                        打开闲鱼原商品页
+                        <Icons.externalLink className="size-3.5" />
+                      </a>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
-            </div>
-          )}
-        </form>
 
-        <DialogFooter className="mx-0 mb-0 shrink-0 border-t px-6 py-4">
-          <Button
-            variant="outline"
-            type="button"
-            disabled={isBusy}
-            onClick={onClose}
-          >
-            {isReadOnly ? "关闭" : "取消"}
-          </Button>
-          {review && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isBusy}
-              onClick={async () => {
-                try {
-                  await requestJson("/api/xianyu", {
-                    method: "POST",
-                    body: JSON.stringify({
-                      action: "review",
-                      mode: "save",
-                      itemId: review.itemId,
-                      version: review.version,
-                      form: form.state.values,
-                    }),
-                  });
-                  toast.success("已暂存，尚未写回闲鱼");
-                  onClose();
-                } catch (e) {
-                  toast.error(errorMessage(e, "暂存失败"));
-                }
-              }}
-            >
-              暂存
-            </Button>
+              {/* SECTION 2: LOCAL STOREFRONT & INTERNAL EXTENSIONS */}
+              <Card className="shadow-none">
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Icons.adjustments className="size-4" />
+                      前台网站与内部扩展字段
+                    </CardTitle>
+                    <Badge variant="outline">仅改本地 · 不推闲鱼</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="border-border flex items-center justify-between rounded-lg border p-3">
+                      <div className="pr-3">
+                        <div className="text-sm font-medium">前台网站展示</div>
+                        <p className="text-muted-foreground text-xs">
+                          {product?.serialNumber
+                            ? `序列号 ${product.serialNumber}`
+                            : "首次开启时自动分配序列号"}
+                        </p>
+                      </div>
+                      <Switch
+                        disabled={isView || !canEnableShop}
+                        checked={form.showInShop}
+                        onCheckedChange={(checked) =>
+                          setForm((prev) => ({ ...prev, showInShop: checked }))
+                        }
+                      />
+                    </div>
+
+                    {isEdit ? (
+                      <div className="border-border flex items-center justify-between rounded-lg border p-3">
+                        <div className="pr-3">
+                          <div className="text-sm font-medium">
+                            忽略/隐藏杂项
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            移入「已忽略」列表且不展示在前台，不影响闲鱼端
+                          </p>
+                        </div>
+                        <Switch
+                          disabled={isView}
+                          checked={form.ignored}
+                          onCheckedChange={(checked) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              ignored: checked,
+                              showInShop: checked ? false : prev.showInShop,
+                            }))
+                          }
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* Game Attributes + AI Extract */}
+                  <div className="border-border space-y-3 rounded-lg border p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-medium">
+                          前台游戏属性（筛选与高亮标签）
+                        </div>
+                        <p className="text-muted-foreground text-xs">
+                          用于前台网站按神话/传说数量筛选与详情展示
+                        </p>
+                      </div>
+                      {!isView ? (
+                        <LoadingButton
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          loading={suggestMutation.isPending}
+                          loadingLabel="识别中…"
+                          disabled={
+                            !form.title.trim() && !form.description.trim()
+                          }
+                          onClick={() => suggestMutation.mutate()}
+                        >
+                          <Icons.sparkles className="size-3.5" />
+                          规则 + AI 提取属性
+                        </LoadingButton>
+                      ) : null}
+                    </div>
+
+                    {visibleDefinitions.length === 0 ? (
+                      <p className="text-muted-foreground text-xs">
+                        暂无已启用的属性定义，可在「属性定义」页面配置。
+                      </p>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {visibleDefinitions.map((def) => {
+                          const currentVal = form.attributes[def.attrKey];
+                          return (
+                            <Field key={def.attrKey}>
+                              <FieldLabel>
+                                {def.label}
+                                {def.unit ? `（${def.unit}）` : ""}
+                              </FieldLabel>
+                              {def.type === "select" ? (
+                                <Select
+                                  disabled={isView}
+                                  value={
+                                    currentVal !== undefined &&
+                                    currentVal !== ""
+                                      ? String(currentVal)
+                                      : EMPTY_SELECT_VALUE
+                                  }
+                                  onValueChange={(val) =>
+                                    updateAttribute(
+                                      def.attrKey,
+                                      !val || val === EMPTY_SELECT_VALUE
+                                        ? ""
+                                        : val,
+                                    )
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue
+                                      placeholder={`选择${def.label}`}
+                                    />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value={EMPTY_SELECT_VALUE}>
+                                      未设置
+                                    </SelectItem>
+                                    {def.options.map((opt) => (
+                                      <SelectItem
+                                        key={opt.value}
+                                        value={opt.value}
+                                      >
+                                        {opt.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : (
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  disabled={isView}
+                                  value={
+                                    currentVal !== undefined
+                                      ? String(currentVal)
+                                      : ""
+                                  }
+                                  placeholder="留空"
+                                  onChange={(e) => {
+                                    const v = e.target.value.trim();
+                                    updateAttribute(
+                                      def.attrKey,
+                                      v === "" ? "" : Number(v),
+                                    );
+                                  }}
+                                />
+                              )}
+                            </Field>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cost, Sold Price & Optional Email */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel>成本价（元，仅后台利润核算）</FieldLabel>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        disabled={isView}
+                        value={form.costPrice}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            costPrice: e.target.value,
+                          }))
+                        }
+                      />
+                    </Field>
+
+                    {isSold ? (
+                      <Field>
+                        <FieldLabel>
+                          实际成交价（元）
+                          {product?.needsSoldPrice ? (
+                            <span className="text-destructive ml-1 text-xs">
+                              待补录
+                            </span>
+                          ) : null}
+                        </FieldLabel>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          disabled={isView}
+                          value={form.soldPrice}
+                          placeholder="输入实际成交金额"
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              soldPrice: e.target.value,
+                            }))
+                          }
+                        />
+                      </Field>
+                    ) : null}
+                  </div>
+
+                  <Field>
+                    <div className="flex items-center justify-between">
+                      <FieldLabel>绑定邮箱（可选，售出时自动释放）</FieldLabel>
+                      {form.email && !isView && !isSold ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-xs"
+                          onClick={() =>
+                            setForm((prev) => ({ ...prev, email: "" }))
+                          }
+                        >
+                          解除绑定
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="flex gap-2">
+                      <Input
+                        value={form.email}
+                        disabled={isView || isSold}
+                        placeholder="留空不绑定，或输入/下方搜索邮箱池"
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            email: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    {!isView && !isSold ? (
+                      <div className="mt-2 space-y-2">
+                        <div className="flex gap-2">
+                          <Input
+                            className="h-8 text-xs"
+                            value={emailKeyword}
+                            placeholder="搜索空闲邮箱前缀或后缀…"
+                            onChange={(e) => setEmailKeyword(e.target.value)}
+                          />
+                          <LoadingButton
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8"
+                            loading={searchingEmails}
+                            onClick={() => void handleSearchEmails()}
+                          >
+                            查空闲邮箱
+                          </LoadingButton>
+                        </div>
+                        {emailOptions.length > 0 ? (
+                          <div className="border-border max-h-32 space-y-1 overflow-y-auto rounded-md border p-2">
+                            {emailOptions.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className="hover:bg-muted flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs"
+                                onClick={() =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    email: item.email,
+                                  }))
+                                }
+                              >
+                                <span className="font-mono">{item.email}</span>
+                                <EmailStatusBadge status={item.bindStatus} />
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </Field>
+
+                  {product && isSold ? (
+                    <div className="bg-muted/40 flex flex-wrap gap-4 rounded-lg p-3 text-xs">
+                      <span>成本：{formatPrice(product.costPrice)}</span>
+                      <span>
+                        成交价：
+                        {product.soldPrice !== undefined
+                          ? formatPrice(product.soldPrice)
+                          : "待补录"}
+                      </span>
+                      <span>
+                        利润：
+                        {product.profit !== undefined
+                          ? formatPrice(product.profit)
+                          : "—"}
+                      </span>
+                      {product.soldAt ? (
+                        <span>售出时间：{formatDate(product.soldAt)}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </>
           )}
-          {!isReadOnly ? (
-            <form.AppForm>
-              <form.SubmitButton
-                form="account-editor-form"
-                disabled={imageUploading || loadFailed || isLoading}
-              >
-                {review ? (
-                  <form.Subscribe selector={(s) => s.values.status}>
-                    {(status) => (status === "1" ? "保存并上架" : "保存为下架")}
-                  </form.Subscribe>
-                ) : (
-                  "保存账号"
-                )}
-              </form.SubmitButton>
-            </form.AppForm>
+        </div>
+
+        <DialogFooter className="border-border bg-popover mx-0 mb-0 shrink-0 border-t px-6 py-4">
+          <Button type="button" variant="outline" onClick={onClose}>
+            {isView ? "关闭" : "取消"}
+          </Button>
+          {!isView ? (
+            <LoadingButton
+              type="button"
+              loading={saveMutation.isPending}
+              loadingLabel={xianyuDirty ? "正在同步闲鱼…" : "保存中…"}
+              disabled={imageUploading || (isEdit && accountQuery.isLoading)}
+              onClick={() => saveMutation.mutate()}
+            >
+              {!isEdit
+                ? form.publishNow
+                  ? "创建并发布到闲鱼"
+                  : "创建闲鱼草稿"
+                : xianyuDirty
+                  ? "保存并同步到闲鱼"
+                  : "保存扩展信息"}
+            </LoadingButton>
           ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function AttributeField({
-  disabled = false,
-  definition,
-  onChange,
-  value,
-}: {
-  disabled?: boolean;
-  definition: GameAttributeDefinition;
-  onChange: (value: AccountAttributePrimitive | undefined) => void;
-  value: AccountAttributePrimitive | undefined;
-}) {
-  if (definition.type === "select") {
-    const selectValue = typeof value === "string" ? value : EMPTY_SELECT_VALUE;
-    const currentValueOption =
-      typeof value === "string" &&
-      value &&
-      !definition.options.some((option) => option.value === value)
-        ? { label: `当前值：${value}`, value }
-        : null;
-
-    const items = [
-      { value: EMPTY_SELECT_VALUE, label: "未选择" },
-      ...(currentValueOption ? [currentValueOption] : []),
-      ...definition.options,
-    ];
-
-    return (
-      <Field>
-        <FieldLabel className="flex items-center gap-2">
-          <span>{definition.label}</span>
-          {!definition.enabled ? (
-            <Badge variant="secondary">已停用</Badge>
-          ) : null}
-        </FieldLabel>
-        <Select
-          disabled={disabled}
-          items={items}
-          value={selectValue}
-          onValueChange={(nextValue) =>
-            onChange(
-              !nextValue || nextValue === EMPTY_SELECT_VALUE
-                ? undefined
-                : nextValue,
-            )
-          }
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-    );
-  }
-
-  return (
-    <Field>
-      <FieldLabel className="flex items-center gap-2">
-        <span>
-          {definition.label}
-          {definition.unit ? `（${definition.unit}）` : ""}
-        </span>
-        {!definition.enabled ? <Badge variant="secondary">已停用</Badge> : null}
-      </FieldLabel>
-      <Input
-        disabled={disabled}
-        min={0}
-        step={1}
-        type="number"
-        value={typeof value === "number" ? value : ""}
-        onChange={(event) => {
-          const nextValue = event.target.value;
-          onChange(nextValue ? Number(nextValue) : undefined);
-        }}
-      />
-    </Field>
-  );
-}
-
-function AccountFormSkeleton() {
-  return (
-    <div
-      role="status"
-      aria-label="账号表单加载中"
-      className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]"
-    >
-      <div className="space-y-4">
-        <Card className="shadow-none">
-          <CardHeader className="pb-3">
-            <Skeleton className="h-5 w-24" />
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-9 w-full" />
-            </div>
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-28 w-full rounded-lg" />
-            </div>
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-20" />
-              <Skeleton className="h-36 w-full rounded-lg" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="shadow-none">
-          <CardHeader className="pb-3">
-            <Skeleton className="h-5 w-24" />
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-      <div className="space-y-4">
-        <Card className="shadow-none">
-          <CardHeader className="pb-3">
-            <Skeleton className="h-5 w-24" />
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="space-y-2">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
   );
 }

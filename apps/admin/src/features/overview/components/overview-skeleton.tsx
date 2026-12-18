@@ -8,7 +8,6 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { BarGraphSkeleton } from "./bar-graph-skeleton";
 import { PieGraphSkeleton } from "./pie-graph-skeleton";
-import { RecentSalesSkeleton } from "./recent-sales-skeleton";
 
 export function OverviewSkeleton() {
   return (
@@ -45,12 +44,6 @@ export function OverviewSkeleton() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
         <BarGraphSkeleton className="lg:col-span-4" />
         <PieGraphSkeleton className="lg:col-span-3" />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, index) => (
-          <RecentSalesSkeleton key={index} />
-        ))}
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ import {
   type RowData,
   Subscribe,
 } from "@tanstack/react-table";
-import { cn } from "@/lib/utils";
+import { cn, scrollPageToTop } from "@/lib/utils";
 import * as React from "react";
 
 import type { DataTableFeatures } from "@/lib/data-table-features";
@@ -49,6 +49,7 @@ interface DataTableProps<
   emptyState?: React.ReactNode;
   showPagination?: boolean;
   pageSizeOptions?: number[];
+  totalCount?: number;
 }
 
 export function DataTable<TData extends RowData>({
@@ -57,6 +58,7 @@ export function DataTable<TData extends RowData>({
   emptyState,
   showPagination = true,
   pageSizeOptions,
+  totalCount,
   children,
   className,
   "aria-label": ariaLabel,
@@ -64,6 +66,7 @@ export function DataTable<TData extends RowData>({
   ...props
 }: DataTableProps<TData>) {
   const dir = useDirection();
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
 
   return (
     <div
@@ -72,10 +75,14 @@ export function DataTable<TData extends RowData>({
       className={cn("flex flex-1 flex-col space-y-4", className)}
       {...props}
     >
+      <DataTableScrollReset table={table} containerRef={scrollContainerRef} />
       {children}
       {/* Local layout patch: table fills the remaining page height and scrolls on both axes */}
       <div className="relative flex flex-1">
-        <div className="absolute inset-0 isolate flex overflow-hidden rounded-lg border">
+        <div
+          ref={scrollContainerRef}
+          className="absolute inset-0 isolate flex overflow-hidden rounded-lg border"
+        >
           {/* ui/table's overflow-x wrapper would trap the sticky header; let ScrollArea own both axes */}
           <ScrollArea className="h-full w-full [&_[data-slot=table-container]]:overflow-visible">
             <DataTableLayout
@@ -96,6 +103,7 @@ export function DataTable<TData extends RowData>({
             <DataTablePagination
               table={table}
               pageSizeOptions={pageSizeOptions}
+              totalCount={totalCount}
             />
           ) : null}
           {actionBar ? (
@@ -324,6 +332,62 @@ function DataTableActionBar<TData extends RowData>({
       {(hasVisibleSelectedRows) => (hasVisibleSelectedRows ? actionBar : null)}
     </table.Subscribe>
   );
+}
+
+function DataTableScrollReset<TData extends RowData>({
+  table,
+  containerRef,
+}: {
+  table: ReactTable<DataTableFeatures, TData, unknown>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <table.Subscribe
+      selector={(state) => ({
+        pageIndex: state.pagination.pageIndex,
+        pageSize: state.pagination.pageSize,
+      })}
+    >
+      {({ pageIndex, pageSize }) => (
+        <DataTableScrollResetEffect
+          pageIndex={pageIndex}
+          pageSize={pageSize}
+          containerRef={containerRef}
+        />
+      )}
+    </table.Subscribe>
+  );
+}
+
+function DataTableScrollResetEffect({
+  pageIndex,
+  pageSize,
+  containerRef,
+}: {
+  pageIndex: number;
+  pageSize: number;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const prevRef = React.useRef({ pageIndex, pageSize });
+
+  React.useEffect(() => {
+    if (
+      prevRef.current.pageIndex === pageIndex &&
+      prevRef.current.pageSize === pageSize
+    ) {
+      return;
+    }
+    prevRef.current = { pageIndex, pageSize };
+    const viewport = containerRef.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (viewport && viewport.scrollTop > 0) {
+      viewport.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    scrollPageToTop();
+  }, [pageIndex, pageSize, containerRef]);
+
+  return null;
 }
 
 function getCellClassName(pinned: ColumnPinningPosition) {

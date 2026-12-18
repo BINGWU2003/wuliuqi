@@ -1,4 +1,4 @@
-import { after, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { permissionList, authorizeInput } from "@wuliuqi/validators";
 import { hashPassword } from "@wuliuqi/auth";
@@ -10,7 +10,6 @@ import {
   reviewDevice,
   revokeDevice,
   decideChanges,
-  processPublication,
   manageMember,
   audit,
   DomainError,
@@ -120,17 +119,11 @@ export async function POST(r: NextRequest) {
         await revokeDevice(actor, d.id);
         break;
       case "decide": {
-        const ids = await decideChanges(actor, d.id, d.allow).catch(
-          async (e) => {
-            await audit({ actor }, "网页确认", "失败", undefined, undefined, {
-              id: d.id,
-            });
-            throw e;
-          },
-        );
-        after(async () => {
-          for (const id of ids)
-            await processPublication(id).catch(() => undefined);
+        await decideChanges(actor, d.id, d.allow).catch(async (e) => {
+          await audit({ actor }, "网页确认", "失败", undefined, undefined, {
+            id: d.id,
+          });
+          throw e;
         });
         break;
       }

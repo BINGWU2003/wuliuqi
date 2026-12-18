@@ -10,8 +10,8 @@ import { DataTableSkeleton } from "@/components/data-table/data-table-skeleton";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { AlertModal } from "@/components/modal/alert-modal";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { EnabledStatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -229,11 +229,7 @@ export function EmailPostfixesView() {
                         {postfix.postfix}
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={postfix.enabled ? "default" : "secondary"}
-                        >
-                          {postfix.enabled ? "启用" : "停用"}
-                        </Badge>
+                        <EnabledStatusBadge enabled={postfix.enabled} />
                       </TableCell>
                       <TableCell className="tabular-nums">
                         {postfix.usageCount}
@@ -242,18 +238,28 @@ export function EmailPostfixesView() {
                         {postfix.sortOrder}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
+                        <div className="flex items-center justify-end gap-3">
+                          <button
+                            type="button"
+                            className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                             disabled={busy}
                             onClick={() => toggleMutation.mutate(postfix)}
                           >
-                            {postfix.enabled ? "停用" : "启用"}
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
+                            {postfix.enabled ? (
+                              <>
+                                <Icons.ban className="size-3.5" />
+                                停用
+                              </>
+                            ) : (
+                              <>
+                                <Icons.circleCheck className="size-3.5" />
+                                启用
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-destructive hover:text-destructive/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                             aria-label={`删除邮箱后缀 ${postfix.postfix}`}
                             title={
                               postfix.usageCount > 0
@@ -263,8 +269,9 @@ export function EmailPostfixesView() {
                             disabled={busy || postfix.usageCount > 0}
                             onClick={() => setDeleteTarget(postfix)}
                           >
-                            <Icons.trash className="text-destructive size-4" />
-                          </Button>
+                            <Icons.trash className="size-3.5" />
+                            删除
+                          </button>
                         </div>
                       </TableCell>
                     </TableRow>

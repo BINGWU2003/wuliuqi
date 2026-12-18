@@ -12,18 +12,20 @@ export default function AccountsLoading() {
         <Skeleton className="h-9 w-24 rounded-md" />
       </div>
       <DataTableSkeleton
-        columnCount={8}
+        columnCount={10}
         rowCount={10}
         filterCount={4}
         cellWidths={[
-          "44px",
-          "104px",
-          "220px",
+          "260px",
           "96px",
           "104px",
-          "112px",
-          "128px",
-          "88px",
+          "96px",
+          "108px",
+          "116px",
+          "160px",
+          "160px",
+          "120px",
+          "148px",
         ]}
       />
     </div>

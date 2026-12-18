@@ -59,7 +59,7 @@ import { deleteEmail, fetchEmails } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
 import { formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, scrollPageToTop } from "@/lib/utils";
 import { EmailSheet } from "./email-sheet";
 
 const BIND_STATUS_OPTIONS = [
@@ -194,34 +194,29 @@ export function EmailsView() {
       {
         id: "actions",
         header: () => <div className="text-right">操作</div>,
-        size: 130,
+        size: 132,
         enableHiding: false,
         cell: ({ row }) => {
           const email = row.original;
           const linked = isEmailLinked(email);
           return (
-            <div className="flex items-center justify-end gap-1">
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-8 px-2"
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                 onClick={() => void setParams({ edit: email.id, create: null })}
               >
-                <Icons.edit className="size-4" />
+                <Icons.edit className="size-3.5" />
                 编辑
-              </Button>
+              </button>
               <DropdownMenu>
                 <DropdownMenuTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="更多操作"
-                    >
-                      <Icons.moreHorizontal className="size-4" />
-                    </Button>
-                  }
-                />
+                  aria-label="更多操作"
+                  className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
+                >
+                  <Icons.moreHorizontal className="size-3.5" />
+                  更多
+                </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-40">
                   <DropdownMenuItem
                     disabled={deleteMutation.isPending || linked}
@@ -427,6 +422,7 @@ export function EmailsView() {
             <DataTable
               table={table}
               emptyState={emailsEmptyState}
+              totalCount={total}
               aria-busy={
                 emailsQuery.isPlaceholderData ||
                 emailsQuery.isFetching ||
@@ -505,25 +501,26 @@ export function EmailsView() {
                       </span>
                       <span>{formatDate(email.updatedAt)}</span>
                     </div>
-                    <div className="border-border flex items-center gap-2 border-t pt-2.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1"
+                    <div className="border-border flex items-center justify-end gap-4 border-t pt-2.5">
+                      <button
+                        type="button"
+                        className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
                         onClick={() =>
                           void setParams({ edit: email.id, create: null })
                         }
                       >
+                        <Icons.edit className="size-3.5" />
                         编辑
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
+                      </button>
+                      <button
+                        type="button"
+                        className="text-destructive hover:text-destructive/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline disabled:pointer-events-none disabled:opacity-40"
                         disabled={deleteMutation.isPending || linked}
                         onClick={() => setDeleteTarget(email)}
                       >
-                        <Icons.trash className="text-destructive size-4" />
-                      </Button>
+                        <Icons.trash className="size-3.5" />
+                        删除
+                      </button>
                     </div>
                   </CardContent>
                 </Card>
@@ -537,9 +534,10 @@ export function EmailsView() {
                 size="sm"
                 variant="outline"
                 disabled={params.page <= 1}
-                onClick={() =>
-                  void setParams({ page: Math.max(1, params.page - 1) })
-                }
+                onClick={() => {
+                  void setParams({ page: Math.max(1, params.page - 1) });
+                  scrollPageToTop();
+                }}
               >
                 上一页
               </Button>
@@ -550,11 +548,12 @@ export function EmailsView() {
                 size="sm"
                 variant="outline"
                 disabled={params.page >= totalPages}
-                onClick={() =>
+                onClick={() => {
                   void setParams({
                     page: Math.min(totalPages, params.page + 1),
-                  })
-                }
+                  });
+                  scrollPageToTop();
+                }}
               >
                 下一页
               </Button>

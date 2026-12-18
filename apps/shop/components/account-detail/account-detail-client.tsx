@@ -222,10 +222,9 @@ export function AccountDetailClient({
             <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               账号说明
             </h2>
-            <div
-              className="rounded-xl bg-muted/50 p-4 text-sm leading-7 text-foreground/90 break-words"
-              dangerouslySetInnerHTML={{ __html: account.description || "-" }}
-            />
+            <div className="rounded-xl bg-muted/50 p-4 text-sm leading-7 text-foreground/90 whitespace-pre-wrap break-words">
+              {account.description || "-"}
+            </div>
           </section>
 
           <div className="grid grid-cols-2 gap-2.5">

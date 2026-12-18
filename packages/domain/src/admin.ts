@@ -1,5 +1,3 @@
-import { detach } from "./remove";
-import { queuePublication } from "./publication";
 import type { Prisma } from "@prisma/client";
 import {
   ACCOUNT_SORT,
@@ -8,27 +6,27 @@ import {
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
   GAME_KEY,
+  PRODUCT_VIEW_TAB,
+  XIANYU_REMOTE_STATUS,
 } from "@wuliuqi/types";
 import type {
-  AccountWritableStatus,
   AccountAttributes,
   AdminAccount,
   AdminAccountListResult,
   AdminAccountStatistics,
+  AdminAccountTabCounts,
   AdminEmail,
-  AdminEmailPostfix,
   AdminEmailListResult,
-  EmailBindStatus,
+  AdminEmailPostfix,
   Carousel,
+  EmailBindStatus,
   GameAttributeDefinition,
   GameAttributeOption,
   GameKey,
+  ProductViewTab,
 } from "@wuliuqi/types";
 import type {
-  AdminAccountCreateInput,
   AdminAccountListQuery,
-  AdminAccountSellInput,
-  AdminAccountUpdateInput,
   AdminEmailCreateInput,
   AdminEmailListQuery,
   AdminEmailUpdateInput,
@@ -40,20 +38,14 @@ import type {
 } from "@wuliuqi/validators";
 import { prisma } from "@wuliuqi/db";
 import {
-  normalizeAccountAttributes,
-  serializeAccount,
+  deriveAccountStatus,
+  serializeAdminProduct,
   serializeCarousel,
   serializeEmail,
   serializeEmailPostfix,
   serializeGameAttributeDefinition,
 } from "./serializers";
-import type { AccountRecord as SerializedAccountRecord } from "./serializers";
-import {
-  accountDelegate,
-  emailDelegate,
-  gameConfig,
-  normalizeGameKey,
-} from "./games";
+import { emailDelegate, gameConfig, normalizeGameKey } from "./games";
 
 type TransactionClient = Prisma.TransactionClient;
 type AttributeDefinitionClient = Pick<
@@ -61,9 +53,10 @@ type AttributeDefinitionClient = Pick<
   "gameAttributeDefinition"
 >;
 type RawQueryClient = Pick<TransactionClient, "$executeRaw" | "$queryRaw">;
-type LinkedEmailAccount = {
+type LinkedEmailProduct = {
   id: bigint;
-  serialNumber: string;
+  serialNumber: string | null;
+  productId: string;
 };
 type EmailRecord = {
   id: bigint;
@@ -84,39 +77,12 @@ type EmailPostfixRecord = {
 };
 
 const CODM_GAME_KEY: GameKey = DEFAULT_GAME_KEY;
-const ACCOUNT_LISTED_STATUS = ACCOUNT_STATUS.listed;
-const ACCOUNT_UNLISTED_STATUS = ACCOUNT_STATUS.unlisted;
-const ACCOUNT_SOLD_STATUS = ACCOUNT_STATUS.sold;
 const EMAIL_BOUND_STATUS = EMAIL_BIND_STATUS.bound;
 const EMAIL_UNBOUND_STATUS = EMAIL_BIND_STATUS.unbound;
 const TRANSACTION_OPTIONS = {
   maxWait: 10_000,
   timeout: 20_000,
 } as const;
-const ACCOUNT_STATUSES = [
-  {
-    status: ACCOUNT_LISTED_STATUS,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_LISTED_STATUS],
-  },
-  {
-    status: ACCOUNT_UNLISTED_STATUS,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_UNLISTED_STATUS],
-  },
-  {
-    status: ACCOUNT_SOLD_STATUS,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_SOLD_STATUS],
-  },
-] as const;
-
-function serializeAdminAccount(
-  account: SerializedAccountRecord,
-  attributeDefinitions: GameAttributeDefinition[],
-  gameKey: GameKey,
-) {
-  return serializeAccount(account, attributeDefinitions, gameKey, {
-    includeFinancials: true,
-  });
-}
 
 export class DomainError extends Error {
   constructor(
@@ -129,7 +95,7 @@ export class DomainError extends Error {
   }
 }
 
-function parseEmailAddress(
+export function parseEmailAddress(
   email?: string | null,
 ): { prefix: string; postfix: string } | null {
   if (!email) {
@@ -146,22 +112,6 @@ function parseEmailAddress(
   const postfix = email.slice(separatorIndex + 1);
 
   return { prefix, postfix: `@${postfix}` };
-}
-
-function numberFromDb(value: unknown) {
-  return value === null || value === undefined ? 0 : Number(value);
-}
-
-function assertValidOptionalUrl(url?: string): void {
-  if (!url) {
-    return;
-  }
-
-  try {
-    new URL(url);
-  } catch {
-    throw new DomainError("BAD_REQUEST", "无效的闲鱼链接格式");
-  }
 }
 
 function composeEmailAddress(prefix: string, postfix: string): string {
@@ -251,10 +201,10 @@ function hasAccountAttributeValue(
   return value !== undefined && value !== "";
 }
 
-async function listAttributeDefinitionsForAccountUpdate(
+export async function listAttributeDefinitionsForUpdate(
   client: AttributeDefinitionClient,
   existingAttributes: AccountAttributes,
-  gameKey: GameKey,
+  gameKey: GameKey = CODM_GAME_KEY,
 ) {
   const definitions = await listAttributeDefinitionsForGame(client, gameKey);
 
@@ -273,8 +223,8 @@ async function countGameAttributeUsage(
   normalizeGameKey(gameKey);
   const [row] = await client.$queryRaw<Array<{ usageCount: bigint }>>`
     SELECT count(*)::bigint AS "usageCount"
-    FROM "codm_accounts"
-    WHERE "deleted_at" IS NULL AND "attributes" ? ${attrKey}
+    FROM "xianyu_products"
+    WHERE "attributes" ? ${attrKey}
       AND "attributes" ->> ${attrKey} <> ''
   `;
 
@@ -288,11 +238,11 @@ async function listGameAttributeUsageCounts(gameKey: string) {
   >`
     SELECT
       definitions."id",
-      count(accounts."id")::bigint AS "usageCount"
+      count(products."id")::bigint AS "usageCount"
     FROM "game_attribute_definitions" definitions
-    LEFT JOIN "codm_accounts" accounts
-      ON accounts."deleted_at" IS NULL AND accounts."attributes" ? definitions."attr_key"
-      AND accounts."attributes" ->> definitions."attr_key" <> ''
+    LEFT JOIN "xianyu_products" products
+      ON products."attributes" ? definitions."attr_key"
+      AND products."attributes" ->> definitions."attr_key" <> ''
     WHERE definitions."game_key" = ${normalizedGameKey}
       AND definitions."deleted_at" IS NULL
     GROUP BY definitions."id"
@@ -372,66 +322,69 @@ function assertEmailPrefixMutation(
   }
 }
 
+const ACTIVE_EMAIL_PRODUCT_WHERE: Prisma.XianyuProductWhereInput = {
+  soldAt: null,
+  remoteStatus: { not: XIANYU_REMOTE_STATUS.sold },
+};
+
 async function getExpectedEmailBindStatus(
   tx: TransactionClient,
   email?: string | null,
-  gameKey: GameKey = CODM_GAME_KEY,
 ): Promise<EmailBindStatus> {
   if (!email) {
     return EMAIL_UNBOUND_STATUS;
   }
 
-  const accounts = accountDelegate(tx, gameKey);
-  const activeAccount = await accounts.findFirst({
+  const activeProduct = await tx.xianyuProduct.findFirst({
     where: {
       email,
-      status: { not: ACCOUNT_SOLD_STATUS },
+      ...ACTIVE_EMAIL_PRODUCT_WHERE,
     },
     select: { id: true },
   });
 
-  return activeAccount ? EMAIL_BOUND_STATUS : EMAIL_UNBOUND_STATUS;
+  return activeProduct ? EMAIL_BOUND_STATUS : EMAIL_UNBOUND_STATUS;
 }
 
-async function findLinkedAccountByEmail(
-  client: unknown,
+async function findLinkedProductByEmail(
+  client: Pick<TransactionClient, "xianyuProduct">,
   email?: string | null,
-  gameKey: GameKey = CODM_GAME_KEY,
-): Promise<LinkedEmailAccount | null> {
+): Promise<LinkedEmailProduct | null> {
   if (!email) {
     return null;
   }
 
-  return accountDelegate(client, gameKey).findFirst({
+  return client.xianyuProduct.findFirst({
     where: {
       email,
-      status: { not: ACCOUNT_SOLD_STATUS },
+      ...ACTIVE_EMAIL_PRODUCT_WHERE,
     },
-    orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+    orderBy: [{ updatedAt: "desc" }],
     select: {
       id: true,
       serialNumber: true,
+      productId: true,
     },
-  }) as Promise<LinkedEmailAccount | null>;
+  });
 }
 
 async function assertEmailAddressNotLinked(
   tx: TransactionClient,
   email: string,
   action: string,
-  gameKey: GameKey = CODM_GAME_KEY,
 ) {
-  const linkedAccount = await findLinkedAccountByEmail(tx, email, gameKey);
+  const linked = await findLinkedProductByEmail(tx, email);
 
-  if (linkedAccount) {
+  if (linked) {
+    const label = linked.serialNumber ?? linked.productId;
     throw new DomainError(
       "EMAIL_LINKED",
-      `该邮箱已关联账号 ${linkedAccount.serialNumber}，无法${action}`,
+      `该邮箱已关联商品 ${label}，无法${action}`,
     );
   }
 }
 
-export async function syncEmailBindStatusFromAccounts(
+export async function syncEmailBindStatusFromProducts(
   tx: TransactionClient,
   email?: string | null,
   gameKey: GameKey = CODM_GAME_KEY,
@@ -442,7 +395,7 @@ export async function syncEmailBindStatusFromAccounts(
     return;
   }
 
-  const bindStatus = await getExpectedEmailBindStatus(tx, email, gameKey);
+  const bindStatus = await getExpectedEmailBindStatus(tx, email);
 
   await emailDelegate(tx, gameKey).updateMany({
     where: {
@@ -454,51 +407,22 @@ export async function syncEmailBindStatusFromAccounts(
   });
 }
 
-async function assertListedAccountCanUseEmail(
+export async function assertOptionalEmailForWrite(
   tx: TransactionClient,
   email?: string | null,
-  currentAccountId?: number,
+  currentProductId?: bigint,
   gameKey: GameKey = CODM_GAME_KEY,
-) {
+): Promise<EmailRecord | null> {
   if (!email) {
-    throw new DomainError("EMAIL_REQUIRED", "账号必须绑定邮箱");
+    return null;
   }
 
-  const boundAccount = await accountDelegate(tx, gameKey).findFirst({
-    where: {
-      email,
-      status: { not: ACCOUNT_SOLD_STATUS },
-      ...(currentAccountId === undefined
-        ? {}
-        : { NOT: { id: currentAccountId } }),
-    },
-    select: {
-      serialNumber: true,
-    },
-  });
-
-  const linkedAccount = boundAccount as { serialNumber: string } | null;
-
-  if (linkedAccount) {
-    throw new DomainError(
-      "EMAIL_BOUND",
-      `该邮箱已被账号 ${linkedAccount.serialNumber} 绑定，无法使用`,
-    );
-  }
-}
-
-async function getEmailRecordByAddress(
-  tx: TransactionClient,
-  email: string,
-  gameKey: GameKey = CODM_GAME_KEY,
-): Promise<EmailRecord> {
   const parts = parseEmailAddress(email);
-
   if (!parts) {
     throw new DomainError("BAD_REQUEST", "邮箱格式无效");
   }
 
-  const emailRecord = await emailDelegate(tx, gameKey).findFirst({
+  const emailRecord = (await emailDelegate(tx, gameKey).findFirst({
     where: {
       prefix: parts.prefix,
       postfix: parts.postfix,
@@ -508,46 +432,42 @@ async function getEmailRecordByAddress(
       prefix: true,
       postfix: true,
       bindStatus: true,
+      createdAt: true,
+      updatedAt: true,
     },
-  });
+  })) as EmailRecord | null;
 
   if (!emailRecord) {
     throw new DomainError("EMAIL_NOT_FOUND", "绑定邮箱不存在");
   }
 
-  return emailRecord as EmailRecord;
-}
+  const boundProduct = await tx.xianyuProduct.findFirst({
+    where: {
+      email,
+      ...ACTIVE_EMAIL_PRODUCT_WHERE,
+      ...(currentProductId === undefined
+        ? {}
+        : { NOT: { id: currentProductId } }),
+    },
+    select: {
+      serialNumber: true,
+      productId: true,
+    },
+  });
 
-export async function assertAccountEmailForWrite(
-  tx: TransactionClient,
-  email?: string | null,
-  currentAccountId?: number,
-  gameKey: GameKey = CODM_GAME_KEY,
-): Promise<EmailRecord> {
-  if (!email) {
-    throw new DomainError("EMAIL_REQUIRED", "账号必须绑定邮箱");
+  if (boundProduct) {
+    const label = boundProduct.serialNumber ?? boundProduct.productId;
+    throw new DomainError(
+      "EMAIL_BOUND",
+      `该邮箱已被商品 ${label} 绑定，无法重复使用`,
+      409,
+    );
   }
-
-  const emailRecord = await getEmailRecordByAddress(tx, email, gameKey);
-
-  await assertListedAccountCanUseEmail(tx, email, currentAccountId, gameKey);
 
   return emailRecord;
 }
 
-async function markEmailBindStatus(
-  tx: TransactionClient,
-  emailRecord: Pick<EmailRecord, "id">,
-  bindStatus: EmailBindStatus,
-  gameKey: GameKey = CODM_GAME_KEY,
-) {
-  await emailDelegate(tx, gameKey).update({
-    where: { id: emailRecord.id },
-    data: { bindStatus },
-  });
-}
-
-async function releaseEmailBindStatus(
+export async function releaseEmailBindStatus(
   tx: TransactionClient,
   email?: string | null,
   gameKey: GameKey = CODM_GAME_KEY,
@@ -601,281 +521,239 @@ export async function nextCodmSerial(tx: TransactionClient) {
   return `${game.serialPrefix}${value}`;
 }
 
-function accountWriteData(
-  input: AdminAccountUpdateInput,
-  attributes?: AccountAttributes,
-) {
-  return {
-    serialNumber: input.serialNumber,
-    publishShopId: input.publishShopId,
-    images: input.images,
-    attributes,
-    price: input.price,
-    costPrice: input.costPrice,
-    title: input.title,
-    describe: input.description,
-    xianyuUrl: input.xianyuUrl,
-    email: input.email,
-    status: input.status,
-  };
+function tabWhere(tab: ProductViewTab): Prisma.XianyuProductWhereInput {
+  switch (tab) {
+    case PRODUCT_VIEW_TAB.listed:
+      return {
+        ignored: false,
+        soldAt: null,
+        remoteStatus: XIANYU_REMOTE_STATUS.listed,
+      };
+    case PRODUCT_VIEW_TAB.shop:
+      return {
+        ignored: false,
+        soldAt: null,
+        remoteStatus: XIANYU_REMOTE_STATUS.listed,
+        showInShop: true,
+      };
+    case PRODUCT_VIEW_TAB.pendingShop:
+      return {
+        ignored: false,
+        soldAt: null,
+        remoteStatus: XIANYU_REMOTE_STATUS.listed,
+        showInShop: false,
+      };
+    case PRODUCT_VIEW_TAB.offline:
+      return {
+        ignored: false,
+        soldAt: null,
+        remoteStatus: {
+          notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
+        },
+      };
+    case PRODUCT_VIEW_TAB.sold:
+      return {
+        ignored: false,
+        OR: [
+          { remoteStatus: XIANYU_REMOTE_STATUS.sold },
+          { soldAt: { not: null } },
+        ],
+      };
+    case PRODUCT_VIEW_TAB.ignored:
+      return { ignored: true };
+    case PRODUCT_VIEW_TAB.all:
+    default:
+      return { ignored: false };
+  }
 }
 
 export async function listAdminAccounts(
   query: AdminAccountListQuery,
   searchEmail = true,
-  channel = false,
 ): Promise<AdminAccountListResult> {
   const gameKey = normalizeGameKey(query.game_key);
-  const accountsDelegate = accountDelegate(prisma, gameKey);
-  const where: Prisma.CodmAccountWhereInput = { deletedAt: null };
+  const andConditions: Prisma.XianyuProductWhereInput[] = [];
+
+  if (query.tab !== undefined) {
+    andConditions.push(tabWhere(query.tab));
+  } else if (query.ignored === "true") {
+    andConditions.push({ ignored: true });
+  } else if (query.ignored !== "all") {
+    andConditions.push({ ignored: false });
+  }
+
+  if (query.remote_status !== undefined) {
+    andConditions.push({ remoteStatus: query.remote_status });
+  }
+
+  if (query.show_in_shop !== undefined) {
+    andConditions.push({ showInShop: query.show_in_shop });
+  }
+
+  if (query.sold === true) {
+    andConditions.push({
+      OR: [
+        { remoteStatus: XIANYU_REMOTE_STATUS.sold },
+        { soldAt: { not: null } },
+      ],
+    });
+  } else if (query.sold === false) {
+    andConditions.push({
+      soldAt: null,
+      remoteStatus: { not: XIANYU_REMOTE_STATUS.sold },
+    });
+  }
 
   if (query.status !== undefined) {
-    where.status = query.status;
+    if (query.status === ACCOUNT_STATUS.listed) {
+      andConditions.push({
+        soldAt: null,
+        remoteStatus: XIANYU_REMOTE_STATUS.listed,
+      });
+    } else if (query.status === ACCOUNT_STATUS.sold) {
+      andConditions.push({
+        OR: [
+          { remoteStatus: XIANYU_REMOTE_STATUS.sold },
+          { soldAt: { not: null } },
+        ],
+      });
+    } else {
+      andConditions.push({
+        soldAt: null,
+        remoteStatus: {
+          notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
+        },
+      });
+    }
+  }
+
+  if (query.shop_id) {
+    andConditions.push({ shopId: query.shop_id });
+  }
+
+  if (query.sync_state) {
+    andConditions.push({ syncState: query.sync_state });
   }
 
   if (query.min_price !== undefined || query.max_price !== undefined) {
-    where.price = {
-      gte: query.min_price,
-      lte: query.max_price,
-    };
+    andConditions.push({
+      price: {
+        gte: query.min_price,
+        lte: query.max_price,
+      },
+    });
   }
 
   if (query.updated_from !== undefined || query.updated_to !== undefined) {
-    where.updatedAt = {
-      gte: query.updated_from,
-      lte: query.updated_to,
-    };
+    andConditions.push({
+      updatedAt: {
+        gte: query.updated_from,
+        lte: query.updated_to,
+      },
+    });
   }
 
   if (query.keyword) {
-    where.OR = [
-      { title: { contains: query.keyword } },
-      { serialNumber: { contains: query.keyword } },
-      { describe: { contains: query.keyword } },
-      ...(searchEmail ? [{ email: { contains: query.keyword } }] : []),
-    ];
+    andConditions.push({
+      OR: [
+        { title: { contains: query.keyword } },
+        { description: { contains: query.keyword } },
+        { serialNumber: { contains: query.keyword } },
+        { productId: { contains: query.keyword } },
+        { itemId: { contains: query.keyword } },
+        ...(searchEmail ? [{ email: { contains: query.keyword } }] : []),
+      ],
+    });
   }
 
-  const orderBy: Prisma.CodmAccountOrderByWithRelationInput =
+  const where: Prisma.XianyuProductWhereInput = { AND: andConditions };
+  const orderBy: Prisma.XianyuProductOrderByWithRelationInput =
     query.sort === ACCOUNT_SORT.priceAsc
       ? { price: "asc" }
       : query.sort === ACCOUNT_SORT.priceDesc
         ? { price: "desc" }
         : { updatedAt: "desc" };
 
-  const [total, accounts, attributeDefinitions] = await Promise.all([
-    accountsDelegate.count({ where }),
-    accountsDelegate.findMany({
+  const baseShopFilter: Prisma.XianyuProductWhereInput = query.shop_id
+    ? { shopId: query.shop_id }
+    : {};
+
+  const [
+    total,
+    products,
+    attributeDefinitions,
+    allCount,
+    listedCount,
+    shopCount,
+    pendingShopCount,
+    offlineCount,
+    soldCount,
+    ignoredCount,
+  ] = await Promise.all([
+    prisma.xianyuProduct.count({ where }),
+    prisma.xianyuProduct.findMany({
       where,
+      include: { shop: true },
       orderBy,
-      ...(channel
-        ? {
-            include: {
-              publication: { select: { state: true } },
-              xianyuMappings: {
-                select: { state: true, shop: { select: { name: true } } },
-              },
-            },
-          }
-        : {}),
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     }),
     listAttributeDefinitionsForGame(prisma, gameKey),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.all)] },
+    }),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.listed)] },
+    }),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.shop)] },
+    }),
+    prisma.xianyuProduct.count({
+      where: {
+        AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.pendingShop)],
+      },
+    }),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.offline)] },
+    }),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.sold)] },
+    }),
+    prisma.xianyuProduct.count({
+      where: { AND: [baseShopFilter, tabWhere(PRODUCT_VIEW_TAB.ignored)] },
+    }),
   ]);
 
+  const tabCounts: AdminAccountTabCounts = {
+    all: allCount,
+    listed: listedCount,
+    shop: shopCount,
+    pendingShop: pendingShopCount,
+    offline: offlineCount,
+    sold: soldCount,
+    ignored: ignoredCount,
+  };
+
   return {
-    list: (
-      accounts as (SerializedAccountRecord & {
-        publication?: { state: string };
-        xianyuMappings?: { state: string; shop: { name: string } }[];
-      })[]
-    ).map((account) => {
-      const row = serializeAdminAccount(account, attributeDefinitions, gameKey);
-      if (channel) {
-        const mappings = account.xianyuMappings ?? [];
-        const job = account.publication?.state;
-        row.xianyuLinked = !!mappings.length;
-        row.publishShopName =
-          mappings[0]?.shop.name ?? account.publishShopId ?? undefined;
-        row.xianyuSync = mappings.some((l) => l.state === "conflict")
-          ? "conflict"
-          : job && job !== "cancelled"
-            ? job
-            : mappings.length
-              ? "confirmed"
-              : undefined;
-      }
-      return row;
-    }),
+    list: products.map((product) =>
+      serializeAdminProduct(product, attributeDefinitions, gameKey),
+    ),
     pagination: {
       page: query.page,
       limit: query.limit,
       total,
       totalPages: Math.ceil(total / query.limit),
     },
-    keyword: query.keyword,
+    tabCounts,
     gameKey,
+    keyword: query.keyword,
     priceRange:
       query.min_price !== undefined || query.max_price !== undefined
-        ? { minPrice: query.min_price, maxPrice: query.max_price }
+        ? {
+            minPrice: query.min_price,
+            maxPrice: query.max_price,
+          }
         : undefined,
-  };
-}
-
-export async function getAdminAccountStatistics(
-  gameKeyInput: string | null = CODM_GAME_KEY,
-): Promise<AdminAccountStatistics> {
-  const gameKey = normalizeGameKey(gameKeyInput);
-  const accountsDelegate = accountDelegate(prisma, gameKey);
-  const [
-    totalAggregate,
-    statusGroups,
-    pendingSales,
-    recentSold,
-    highValueAvailable,
-    staleListed,
-    attributeDefinitions,
-  ] = await Promise.all([
-    accountsDelegate.aggregate({
-      where: { OR: [{ deletedAt: null }, { status: ACCOUNT_SOLD_STATUS }] },
-      _count: { _all: true },
-      _sum: { price: true, costPrice: true, soldPrice: true },
-    }),
-    accountsDelegate.groupBy({
-      where: { OR: [{ deletedAt: null }, { status: ACCOUNT_SOLD_STATUS }] },
-      by: ["status"],
-      _count: { _all: true },
-      _sum: { price: true, costPrice: true, soldPrice: true },
-    }),
-    accountsDelegate.aggregate({
-      where: { status: ACCOUNT_SOLD_STATUS, soldPrice: null },
-      _sum: { costPrice: true },
-    }),
-    accountsDelegate.findMany({
-      where: { deletedAt: null, status: ACCOUNT_SOLD_STATUS },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-    }),
-    accountsDelegate.findMany({
-      where: {
-        deletedAt: null,
-        status: { in: [ACCOUNT_LISTED_STATUS, ACCOUNT_UNLISTED_STATUS] },
-      },
-      orderBy: [{ price: "desc" }, { updatedAt: "desc" }],
-      take: 5,
-    }),
-    accountsDelegate.findMany({
-      where: { status: ACCOUNT_LISTED_STATUS },
-      orderBy: { updatedAt: "asc" },
-      take: 5,
-    }),
-    listAttributeDefinitionsForGame(prisma, gameKey),
-  ]);
-  const statusMap = new Map(
-    (
-      statusGroups as Array<{
-        status: number;
-        _count: { _all: number };
-        _sum: { price: unknown; costPrice: unknown; soldPrice: unknown };
-      }>
-    ).map((group) => [
-      group.status,
-      {
-        count: group._count._all,
-        priceValue: numberFromDb(group._sum.price),
-        totalCost: numberFromDb(group._sum.costPrice),
-        totalRevenue: numberFromDb(group._sum.soldPrice),
-      },
-    ]),
-  );
-  const statusBreakdown = ACCOUNT_STATUSES.map(({ label, status }) => ({
-    status,
-    label,
-    count: statusMap.get(status)?.count ?? 0,
-    totalValue:
-      status === ACCOUNT_SOLD_STATUS
-        ? (statusMap.get(status)?.totalRevenue ?? 0)
-        : (statusMap.get(status)?.priceValue ?? 0),
-    totalCost: statusMap.get(status)?.totalCost ?? 0,
-    totalRevenue: statusMap.get(status)?.totalRevenue ?? 0,
-  }));
-  const listed = statusBreakdown.find(
-    (item) => item.status === ACCOUNT_LISTED_STATUS,
-  ) ?? {
-    count: 0,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_LISTED_STATUS],
-    status: ACCOUNT_LISTED_STATUS,
-    totalCost: 0,
-    totalRevenue: 0,
-    totalValue: 0,
-  };
-  const unlisted = statusBreakdown.find(
-    (item) => item.status === ACCOUNT_UNLISTED_STATUS,
-  ) ?? {
-    count: 0,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_UNLISTED_STATUS],
-    status: ACCOUNT_UNLISTED_STATUS,
-    totalCost: 0,
-    totalRevenue: 0,
-    totalValue: 0,
-  };
-  const sold = statusBreakdown.find(
-    (item) => item.status === ACCOUNT_SOLD_STATUS,
-  ) ?? {
-    count: 0,
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_SOLD_STATUS],
-    status: ACCOUNT_SOLD_STATUS,
-    totalCost: 0,
-    totalRevenue: 0,
-    totalValue: 0,
-  };
-  const total = totalAggregate as {
-    _count: { _all: number };
-    _sum: { price: unknown; costPrice: unknown; soldPrice: unknown };
-  };
-  const soldRevenue = sold.totalRevenue;
-  const soldCost =
-    sold.totalCost -
-    numberFromDb(
-      (pendingSales as { _sum: { costPrice: unknown } })._sum.costPrice,
-    );
-  const availableCost = listed.totalCost + unlisted.totalCost;
-  const availableValue = listed.totalValue + unlisted.totalValue;
-
-  return {
-    summary: {
-      totalCount: total._count._all,
-      listedCount: listed.count,
-      unlistedCount: unlisted.count,
-      soldCount: sold.count,
-      totalValue: numberFromDb(total._sum.price),
-      totalCost: numberFromDb(total._sum.costPrice),
-      listedValue: listed.totalValue,
-      listedCost: listed.totalCost,
-      unlistedValue: unlisted.totalValue,
-      unlistedCost: unlisted.totalCost,
-      soldValue: soldRevenue,
-      soldRevenue,
-      soldCost,
-      soldProfit: Number((soldRevenue - soldCost).toFixed(2)),
-      availableValue,
-      availableCost,
-      availableEstimatedProfit: Number(
-        (availableValue - availableCost).toFixed(2),
-      ),
-    },
-    statusBreakdown,
-    recentSold: (recentSold as SerializedAccountRecord[]).map((account) =>
-      serializeAdminAccount(account, attributeDefinitions, gameKey),
-    ),
-    highValueAvailable: (highValueAvailable as SerializedAccountRecord[]).map(
-      (account) =>
-        serializeAdminAccount(account, attributeDefinitions, gameKey),
-    ),
-    staleListed: (staleListed as SerializedAccountRecord[]).map((account) =>
-      serializeAdminAccount(account, attributeDefinitions, gameKey),
-    ),
   };
 }
 
@@ -884,364 +762,158 @@ export async function getAdminAccountById(
   gameKeyInput: string | null = CODM_GAME_KEY,
 ): Promise<AdminAccount | null> {
   const gameKey = normalizeGameKey(gameKeyInput);
-  const [account, attributeDefinitions] = await Promise.all([
-    accountDelegate(prisma, gameKey).findUnique({
-      where: { id, deletedAt: null },
+  const [product, attributeDefinitions] = await Promise.all([
+    prisma.xianyuProduct.findUnique({
+      where: { id },
+      include: { shop: true },
     }),
     listAttributeDefinitionsForGame(prisma, gameKey),
   ]);
 
-  return account
-    ? serializeAdminAccount(
-        account as SerializedAccountRecord,
-        attributeDefinitions,
-        gameKey,
-      )
+  return product
+    ? serializeAdminProduct(product, attributeDefinitions, gameKey)
     : null;
 }
 
-// API approvals commit the product writes, audit and single-use decision together.
-function accountTransaction<T>(
-  outer: TransactionClient | undefined,
-  run: (tx: TransactionClient) => Promise<T>,
-  options: typeof TRANSACTION_OPTIONS & { isolationLevel?: "Serializable" },
-) {
-  return outer ? run(outer) : prisma.$transaction(run, options);
-}
-export async function createAdminAccount(
-  input: AdminAccountCreateInput,
-  outer?: TransactionClient,
-): Promise<AdminAccount> {
-  assertValidOptionalUrl(input.xianyuUrl);
-  const game = gameConfig(input.gameKey);
-  const attributeDefinitions = await listAttributeDefinitionsForGame(
-    outer ?? prisma,
-    game.key,
-    true,
-  );
-  const attributes = normalizeAccountAttributesForWrite(
-    input.attributes,
-    attributeDefinitions,
-  );
-
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const accounts = accountDelegate(tx, game.key);
-
-      const emailRecord = await assertAccountEmailForWrite(
-        tx,
-        input.email,
-        undefined,
-        game.key,
-      );
-
-      const serialNumber = input.serialNumber ?? (await nextCodmSerial(tx));
-
-      const existingAccount = await accounts.findUnique({
-        where: { serialNumber },
-      });
-
-      if (existingAccount) {
-        throw new DomainError("DUPLICATE_SERIAL", "该序列号已存在");
-      }
-
-      const account = await accounts.create({
-        data: {
-          serialNumber,
-          publishShopId: input.publishShopId,
-          images: input.images,
-          attributes,
-          price: input.price,
-          costPrice: input.costPrice,
-          title: input.title,
-          describe: input.description,
-          xianyuUrl: input.xianyuUrl,
-          email: input.email,
-          status: input.status,
-        },
-      });
-
-      await markEmailBindStatus(tx, emailRecord, EMAIL_BOUND_STATUS, game.key);
-
-      return serializeAdminAccount(
-        await queuePublication(
-          tx,
-          account as SerializedAccountRecord,
-          "save",
-          input.publishShopId,
-        ),
-        attributeDefinitions,
-        game.key,
-      );
-    },
-    TRANSACTION_OPTIONS,
-  );
-}
-
-export async function updateAdminAccount(
-  id: number,
-  input: AdminAccountUpdateInput,
+export async function getAdminAccountStatistics(
   gameKeyInput: string | null = CODM_GAME_KEY,
-  outer?: TransactionClient,
-): Promise<AdminAccount> {
-  assertValidOptionalUrl(input.xianyuUrl);
-  const gameKey = normalizeGameKey(gameKeyInput);
-
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const accounts = accountDelegate(tx, gameKey);
-      const existingAccount = (await accounts.findUnique({
-        where: { id, deletedAt: null },
-      })) as SerializedAccountRecord | null;
-
-      if (!existingAccount) {
-        throw new DomainError("NOT_FOUND", "账号未找到", 404);
-      }
-
-      if (existingAccount.status === ACCOUNT_SOLD_STATUS) {
-        throw new DomainError("ACCOUNT_SOLD", "已出售账号不可编辑", 409);
-      }
-
-      const existingAttributes = normalizeAccountAttributes(
-        existingAccount.attributes,
-      );
-      const attributeDefinitions =
-        await listAttributeDefinitionsForAccountUpdate(
-          tx,
-          existingAttributes,
-          gameKey,
-        );
-
-      if (
-        input.serialNumber &&
-        input.serialNumber !== existingAccount.serialNumber
-      ) {
-        const serialAccount = (await accounts.findUnique({
-          where: { serialNumber: input.serialNumber },
-        })) as SerializedAccountRecord | null;
-
-        if (serialAccount && serialAccount.id !== existingAccount.id) {
-          throw new DomainError("DUPLICATE_SERIAL", "该序列号已被其他账号使用");
-        }
-      }
-
-      const nextEmail =
-        input.email !== undefined ? input.email : existingAccount.email;
-      const emailChanged = nextEmail !== existingAccount.email;
-
-      const nextEmailRecord = await assertAccountEmailForWrite(
-        tx,
-        nextEmail,
-        id,
-        gameKey,
-      );
-
-      const attributes =
-        input.attributes === undefined
-          ? undefined
-          : normalizeAccountAttributesForWrite(
-              input.attributes,
-              attributeDefinitions,
-              existingAttributes,
-            );
-
-      const account = await accounts.update({
-        where: { id, deletedAt: null },
-        data: accountWriteData(input, attributes),
-      });
-
-      if (emailChanged) {
-        await releaseEmailBindStatus(tx, existingAccount.email, gameKey);
-        await markEmailBindStatus(
-          tx,
-          nextEmailRecord,
-          EMAIL_BOUND_STATUS,
-          gameKey,
-        );
-      }
-
-      return serializeAdminAccount(
-        await queuePublication(
-          tx,
-          account as SerializedAccountRecord,
-          "save",
-          input.publishShopId,
-        ),
-        attributeDefinitions,
-        gameKey,
-      );
+): Promise<AdminAccountStatistics> {
+  normalizeGameKey(gameKeyInput);
+  const products = await prisma.xianyuProduct.findMany({
+    where: { ignored: false },
+    select: {
+      remoteStatus: true,
+      soldAt: true,
+      price: true,
+      costPrice: true,
+      soldPrice: true,
+      showInShop: true,
+      ignored: true,
     },
-    TRANSACTION_OPTIONS,
-  );
-}
+  });
 
-export async function deleteAdminAccount(
-  id: number,
-  gameKeyInput: string | null = CODM_GAME_KEY,
-  outer?: TransactionClient,
-) {
-  const gameKey = normalizeGameKey(gameKeyInput);
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const account = await tx.codmAccount.findUnique({
-        where: { id, deletedAt: null },
-      });
-      if (!account)
-        throw new DomainError("NOT_FOUND", "账号不存在或已删除", 404);
-      await detach(id, tx);
-      await tx.codmAccount.update({
-        where: { id, status: ACCOUNT_UNLISTED_STATUS, deletedAt: null },
-        data: { deletedAt: new Date(), email: null, archivedEmail: null },
-      });
-      await syncEmailBindStatusFromAccounts(tx, account.email, gameKey);
-      await tx.xianyuSyncLog.create({
-        data: {
-          direction: "system",
-          action: "删除账号",
-          accountId: String(id),
-          serialNumber: account.serialNumber,
-          shopId: account.publishShopId,
-          source: "admin",
-          result: "done",
-        },
-      });
-      return { deleted: true };
+  const statusMap = new Map<
+    number,
+    {
+      count: number;
+      totalValue: number;
+      totalCost: number;
+      totalRevenue: number;
+    }
+  >([
+    [
+      ACCOUNT_STATUS.listed,
+      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
+    ],
+    [
+      ACCOUNT_STATUS.unlisted,
+      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
+    ],
+    [
+      ACCOUNT_STATUS.sold,
+      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
+    ],
+  ]);
+
+  let shopVisibleCount = 0;
+  let pendingSoldPriceCount = 0;
+  let soldWithPriceCost = 0;
+
+  for (const product of products) {
+    const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
+    const bucket = statusMap.get(status)!;
+    const price = Number(product.price);
+    const cost = Number(product.costPrice);
+    const revenue = product.soldPrice == null ? 0 : Number(product.soldPrice);
+
+    bucket.count += 1;
+    bucket.totalValue += price;
+    bucket.totalCost += cost;
+    bucket.totalRevenue += revenue;
+
+    if (
+      status === ACCOUNT_STATUS.listed &&
+      product.showInShop &&
+      !product.ignored
+    ) {
+      shopVisibleCount += 1;
+    }
+
+    if (status === ACCOUNT_STATUS.sold) {
+      if (product.soldPrice == null) {
+        pendingSoldPriceCount += 1;
+      } else {
+        soldWithPriceCost += cost;
+      }
+    }
+  }
+
+  const listed = statusMap.get(ACCOUNT_STATUS.listed)!;
+  const unlisted = statusMap.get(ACCOUNT_STATUS.unlisted)!;
+  const sold = statusMap.get(ACCOUNT_STATUS.sold)!;
+
+  const round2 = (n: number) => Number(n.toFixed(2));
+  const totalCount = listed.count + unlisted.count + sold.count;
+  const totalValue = round2(
+    listed.totalValue + unlisted.totalValue + sold.totalValue,
+  );
+  const totalCost = round2(
+    listed.totalCost + unlisted.totalCost + sold.totalCost,
+  );
+  const availableValue = round2(listed.totalValue + unlisted.totalValue);
+  const availableCost = round2(listed.totalCost + unlisted.totalCost);
+  const soldRevenue = round2(sold.totalRevenue);
+  const soldProfit = round2(soldRevenue - soldWithPriceCost);
+
+  return {
+    summary: {
+      totalCount,
+      listedCount: listed.count,
+      unlistedCount: unlisted.count,
+      soldCount: sold.count,
+      shopVisibleCount,
+      pendingSoldPriceCount,
+      totalValue,
+      totalCost,
+      listedValue: round2(listed.totalValue),
+      listedCost: round2(listed.totalCost),
+      unlistedValue: round2(unlisted.totalValue),
+      unlistedCost: round2(unlisted.totalCost),
+      soldValue: round2(sold.totalValue),
+      soldRevenue,
+      soldCost: round2(sold.totalCost),
+      soldProfit,
+      availableValue,
+      availableCost,
+      availableEstimatedProfit: round2(availableValue - availableCost),
     },
-    { ...TRANSACTION_OPTIONS, isolationLevel: "Serializable" },
-  );
-}
-
-export async function updateAdminAccountStatus(
-  id: number,
-  status: AccountWritableStatus,
-  gameKeyInput: string | null = CODM_GAME_KEY,
-  outer?: TransactionClient,
-): Promise<AdminAccount> {
-  const gameKey = normalizeGameKey(gameKeyInput);
-
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const accounts = accountDelegate(tx, gameKey);
-      const existingAccount = (await accounts.findUnique({
-        where: { id, deletedAt: null },
-      })) as SerializedAccountRecord | null;
-
-      if (!existingAccount) {
-        throw new DomainError("NOT_FOUND", "账号未找到", 404);
-      }
-
-      if (existingAccount.status === ACCOUNT_SOLD_STATUS) {
-        throw new DomainError(
-          "ACCOUNT_SOLD",
-          "已出售账号不可变更上下架状态",
-          409,
-        );
-      }
-
-      await assertAccountEmailForWrite(tx, existingAccount.email, id, gameKey);
-
-      const account = await accounts.update({
-        where: { id, deletedAt: null },
-        data: { status },
-      });
-
-      const attributeDefinitions = await listAttributeDefinitionsForGame(
-        tx,
-        gameKey,
-      );
-
-      return serializeAdminAccount(
-        await queuePublication(
-          tx,
-          account as SerializedAccountRecord,
-          "status",
-        ),
-        attributeDefinitions,
-        gameKey,
-      );
-    },
-    TRANSACTION_OPTIONS,
-  );
-}
-
-export async function sellAdminAccount(
-  id: number,
-  input: AdminAccountSellInput,
-  gameKeyInput: string | null = CODM_GAME_KEY,
-  outer?: TransactionClient,
-): Promise<AdminAccount> {
-  const gameKey = normalizeGameKey(gameKeyInput);
-
-  return accountTransaction(
-    outer,
-    async (tx) => {
-      const accounts = accountDelegate(tx, gameKey);
-      const existingAccount = (await accounts.findUnique({
-        where: { id, deletedAt: null },
-      })) as SerializedAccountRecord | null;
-
-      if (!existingAccount) {
-        throw new DomainError("NOT_FOUND", "账号未找到", 404);
-      }
-
-      if (existingAccount.status === ACCOUNT_SOLD_STATUS) {
-        if (existingAccount.soldPrice == null) {
-          await tx.xianyuAlert.deleteMany({ where: { key: "sale/" + id } });
-          const completed = await tx.codmAccount.update({
-            where: { id, soldPrice: null, status: ACCOUNT_SOLD_STATUS },
-            data: {
-              soldPrice: input.soldPrice,
-              soldAt: existingAccount.soldAt ?? new Date(),
-            },
-          });
-          return serializeAdminAccount(
-            completed,
-            await listAttributeDefinitionsForGame(tx, gameKey),
-            gameKey,
-          );
-        }
-        throw new DomainError("ACCOUNT_SOLD", "账号已出售，不能重复出售", 409);
-      }
-
-      if (!existingAccount.email) {
-        throw new DomainError("EMAIL_REQUIRED", "出售前账号必须绑定邮箱");
-      }
-
-      const emailRecord = await getEmailRecordByAddress(
-        tx,
-        existingAccount.email,
-        gameKey,
-      );
-
-      const account = await accounts.update({
-        where: { id, deletedAt: null },
-        data: {
-          email: null,
-          soldAt: new Date(),
-          soldPrice: input.soldPrice,
-          status: ACCOUNT_SOLD_STATUS,
-        },
-      });
-
-      await markEmailBindStatus(tx, emailRecord, EMAIL_UNBOUND_STATUS, gameKey);
-
-      const attributeDefinitions = await listAttributeDefinitionsForGame(
-        tx,
-        gameKey,
-      );
-
-      return serializeAdminAccount(
-        await queuePublication(tx, account as SerializedAccountRecord, "sell"),
-        attributeDefinitions,
-        gameKey,
-      );
-    },
-    TRANSACTION_OPTIONS,
-  );
+    statusBreakdown: [
+      {
+        status: ACCOUNT_STATUS.listed,
+        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.listed],
+        count: listed.count,
+        totalValue: round2(listed.totalValue),
+        totalCost: round2(listed.totalCost),
+        totalRevenue: 0,
+      },
+      {
+        status: ACCOUNT_STATUS.unlisted,
+        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
+        count: unlisted.count,
+        totalValue: round2(unlisted.totalValue),
+        totalCost: round2(unlisted.totalCost),
+        totalRevenue: 0,
+      },
+      {
+        status: ACCOUNT_STATUS.sold,
+        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
+        count: sold.count,
+        totalValue: round2(sold.totalValue),
+        totalCost: round2(sold.totalCost),
+        totalRevenue: soldRevenue,
+      },
+    ],
+  };
 }
 
 export async function listAdminEmailPostfixes(): Promise<AdminEmailPostfix[]> {
@@ -1360,7 +1032,6 @@ export async function listAdminEmails(
 ): Promise<AdminEmailListResult> {
   const gameKey = normalizeGameKey(query.game_key);
   const emailsDelegate = emailDelegate(prisma, gameKey);
-  const accounts = accountDelegate(prisma, gameKey);
   const where: Prisma.CodmEmailWhereInput = {};
 
   if (query.bind_status !== undefined) {
@@ -1384,39 +1055,39 @@ export async function listAdminEmails(
   const emailAddresses = emails.map(
     (email) => `${email.prefix}${email.postfix}`,
   );
-  const boundAccounts =
+  const boundProducts =
     emailAddresses.length > 0
-      ? ((await accounts.findMany({
+      ? await prisma.xianyuProduct.findMany({
           where: {
             email: { in: emailAddresses },
+            ...ACTIVE_EMAIL_PRODUCT_WHERE,
           },
-          orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
+          orderBy: [{ updatedAt: "desc" }],
           select: {
             email: true,
             id: true,
             serialNumber: true,
+            productId: true,
           },
-        })) as Array<LinkedEmailAccount & { email: string | null }>)
+        })
       : [];
-  const accountByEmail = new Map<string, LinkedEmailAccount>();
+  const productByEmail = new Map<string, LinkedEmailProduct>();
 
-  for (const account of boundAccounts) {
-    if (account.email && !accountByEmail.has(account.email)) {
-      accountByEmail.set(account.email, account);
+  for (const product of boundProducts) {
+    if (product.email && !productByEmail.has(product.email)) {
+      productByEmail.set(product.email, product);
     }
   }
 
   return {
     list: emails.map((email) => {
-      const boundAccount = accountByEmail.get(
-        `${email.prefix}${email.postfix}`,
-      );
+      const bound = productByEmail.get(`${email.prefix}${email.postfix}`);
 
       return serializeEmail(
         {
           ...email,
-          boundAccountId: boundAccount?.id,
-          boundAccountSerialNumber: boundAccount?.serialNumber,
+          boundAccountId: bound?.id,
+          boundAccountSerialNumber: bound?.serialNumber ?? bound?.productId,
         },
         gameKey,
       );
@@ -1439,23 +1110,22 @@ export async function getAdminEmailById(
   const gameKey = normalizeGameKey(gameKeyInput);
   const email = (await emailDelegate(prisma, gameKey).findUnique({
     where: { id },
-  })) as (EmailRecord & { createdAt: Date; updatedAt: Date }) | null;
+  })) as EmailRecord | null;
 
   if (!email) {
     return null;
   }
 
-  const linkedAccount = await findLinkedAccountByEmail(
+  const linked = await findLinkedProductByEmail(
     prisma,
     composeEmailAddress(email.prefix, email.postfix),
-    gameKey,
   );
 
   return serializeEmail(
     {
       ...email,
-      boundAccountId: linkedAccount?.id,
-      boundAccountSerialNumber: linkedAccount?.serialNumber,
+      boundAccountId: linked?.id,
+      boundAccountSerialNumber: linked?.serialNumber ?? linked?.productId,
     },
     gameKey,
   );
@@ -1483,7 +1153,6 @@ export async function createAdminEmail(
     const bindStatus = await getExpectedEmailBindStatus(
       tx,
       composeEmailAddress(input.prefix, postfix),
-      gameKey,
     );
     const email = await emails.create({
       data: {
@@ -1493,10 +1162,7 @@ export async function createAdminEmail(
       },
     });
 
-    return serializeEmail(
-      email as EmailRecord & { createdAt: Date; updatedAt: Date },
-      gameKey,
-    );
+    return serializeEmail(email as EmailRecord, gameKey);
   }, TRANSACTION_OPTIONS);
 }
 
@@ -1511,7 +1177,7 @@ export async function updateAdminEmail(
     const emails = emailDelegate(tx, gameKey);
     const existingEmail = (await emails.findUnique({
       where: { id },
-    })) as (EmailRecord & { createdAt: Date; updatedAt: Date }) | null;
+    })) as EmailRecord | null;
 
     if (!existingEmail) {
       throw new DomainError("NOT_FOUND", "邮箱未找到", 404);
@@ -1532,16 +1198,9 @@ export async function updateAdminEmail(
     assertEmailPrefixMutation(existingEmail.prefix, nextPrefix);
 
     if (addressChanged) {
-      await assertEmailAddressNotLinked(
-        tx,
-        existingAddress,
-        "修改邮箱地址",
-        gameKey,
-      );
+      await assertEmailAddressNotLinked(tx, existingAddress, "修改邮箱地址");
       await assertEmailPostfixEnabled(tx, nextPostfix);
-    }
 
-    if (addressChanged) {
       const conflictEmail = await emails.findFirst({
         where: {
           prefix: nextPrefix,
@@ -1555,11 +1214,7 @@ export async function updateAdminEmail(
       }
     }
 
-    const bindStatus = await getExpectedEmailBindStatus(
-      tx,
-      nextAddress,
-      gameKey,
-    );
+    const bindStatus = await getExpectedEmailBindStatus(tx, nextAddress);
     const email = await emails.update({
       where: { id },
       data: {
@@ -1569,10 +1224,7 @@ export async function updateAdminEmail(
       },
     });
 
-    return serializeEmail(
-      email as EmailRecord & { createdAt: Date; updatedAt: Date },
-      gameKey,
-    );
+    return serializeEmail(email as EmailRecord, gameKey);
   }, TRANSACTION_OPTIONS);
 }
 
@@ -1596,7 +1248,6 @@ export async function deleteAdminEmail(
       tx,
       composeEmailAddress(existingEmail.prefix, existingEmail.postfix),
       "删除",
-      gameKey,
     );
 
     await emails.delete({ where: { id } });
@@ -1614,7 +1265,7 @@ export async function updateAdminEmailBindStatus(
     const emails = emailDelegate(tx, gameKey);
     const existingEmail = (await emails.findUnique({
       where: { id },
-    })) as (EmailRecord & { createdAt: Date; updatedAt: Date }) | null;
+    })) as EmailRecord | null;
 
     if (!existingEmail) {
       throw new DomainError("NOT_FOUND", "邮箱未找到", 404);
@@ -1623,15 +1274,14 @@ export async function updateAdminEmailBindStatus(
     const expectedBindStatus = await getExpectedEmailBindStatus(
       tx,
       composeEmailAddress(existingEmail.prefix, existingEmail.postfix),
-      gameKey,
     );
 
     if (bindStatus !== expectedBindStatus) {
       throw new DomainError(
         "EMAIL_BIND_STATUS_CONFLICT",
         expectedBindStatus === EMAIL_BOUND_STATUS
-          ? "该邮箱仍被上架账号使用，无法标记为未绑定"
-          : "该邮箱没有上架账号使用，无法标记为已绑定",
+          ? "该邮箱仍被在库商品使用，无法标记为未绑定"
+          : "该邮箱没有在库商品使用，无法标记为已绑定",
       );
     }
 
@@ -1640,10 +1290,7 @@ export async function updateAdminEmailBindStatus(
       data: { bindStatus: expectedBindStatus },
     });
 
-    return serializeEmail(
-      email as EmailRecord & { createdAt: Date; updatedAt: Date },
-      gameKey,
-    );
+    return serializeEmail(email as EmailRecord, gameKey);
   }, TRANSACTION_OPTIONS);
 }
 
@@ -1742,7 +1389,7 @@ export async function updateAdminGameAttributeDefinition(
   if (usageCount > 0) {
     throw new DomainError(
       "ATTRIBUTE_IN_USE",
-      `已有 ${usageCount} 个账号使用该属性，不能修改属性标识或类型。`,
+      `已有 ${usageCount} 个商品使用该属性，不能修改属性标识或类型。`,
       409,
     );
   }
@@ -1806,7 +1453,7 @@ export async function deleteAdminGameAttributeDefinition(
   if (usageCount > 0) {
     throw new DomainError(
       "ATTRIBUTE_IN_USE",
-      `已有 ${usageCount} 个账号使用该属性，不能删除。请先停用或清空账号属性值。`,
+      `已有 ${usageCount} 个商品使用该属性，不能删除。请先停用或清空商品属性值。`,
       409,
     );
   }
@@ -1835,9 +1482,9 @@ export async function clearAdminGameAttributeDefinitionValues(
 
   normalizeGameKey(existing.gameKey);
   const clearedCount = await prisma.$executeRaw`
-    UPDATE "codm_accounts"
+    UPDATE "xianyu_products"
     SET "attributes" = "attributes" - ${existing.attrKey}
-    WHERE "deleted_at" IS NULL AND "attributes" ? ${existing.attrKey}
+    WHERE "attributes" ? ${existing.attrKey}
       AND "attributes" ->> ${existing.attrKey} <> ''
   `;
 

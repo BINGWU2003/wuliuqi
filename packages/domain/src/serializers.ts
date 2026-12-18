@@ -1,5 +1,10 @@
 import type { Prisma } from "@prisma/client";
-import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
+import {
+  ACCOUNT_STATUS,
+  DEFAULT_GAME_KEY,
+  XIANYU_REMOTE_STATUS,
+  XIANYU_SYNC_STATE,
+} from "@wuliuqi/types";
 import type {
   AccountAttributePrimitive,
   AccountAttributeValue,
@@ -10,29 +15,41 @@ import type {
   AdminEmailPostfix,
   Carousel,
   CarouselItem,
+  EmailBindStatus,
   GameAttributeDefinition,
   GameAttributeOption,
   GameAttributeType,
   GameKey,
-  EmailBindStatus,
   ShopAccount,
+  XianyuSyncState,
 } from "@wuliuqi/types";
 
-export type AccountRecord = {
-  publishShopId?: string | null;
+export type ProductRecord = {
   id: bigint;
-  serialNumber: string;
-  images: Prisma.JsonValue | null;
-  attributes: Prisma.JsonValue;
+  productId: string;
+  itemId: string | null;
+  shopId: string;
+  shop?: { id: string; name: string; username: string; valid: boolean } | null;
+  title: string;
+  description: string;
+  images: Prisma.JsonValue;
   price: Prisma.Decimal;
+  xianyuUrl: string | null;
+  remoteStatus: number;
+  publishStatus: number | null;
+  stock: number;
+  remoteUpdateTime: bigint;
+  syncState: string;
+  syncMessage: string | null;
+  lastSyncedAt: Date;
+  showInShop: boolean;
+  ignored: boolean;
+  serialNumber: string | null;
+  attributes: Prisma.JsonValue;
   costPrice: Prisma.Decimal;
   soldPrice: Prisma.Decimal | null;
   soldAt: Date | null;
-  title: string;
-  describe: string | null;
-  xianyuUrl: string | null;
   email: string | null;
-  status: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -82,6 +99,29 @@ type EmailPostfixRecord = {
   updatedAt: Date;
 };
 
+export function deriveAccountStatus(
+  remoteStatus: number,
+  soldAt: Date | null,
+): AccountStatus {
+  if (remoteStatus === XIANYU_REMOTE_STATUS.sold || soldAt !== null) {
+    return ACCOUNT_STATUS.sold;
+  }
+  if (remoteStatus === XIANYU_REMOTE_STATUS.listed) {
+    return ACCOUNT_STATUS.listed;
+  }
+  return ACCOUNT_STATUS.unlisted;
+}
+
+export function canDeleteRemoteDraft(
+  remoteStatus: number,
+  publishStatus: number | null,
+): boolean {
+  return (
+    remoteStatus === XIANYU_REMOTE_STATUS.draft &&
+    (publishStatus === null || publishStatus === 1 || publishStatus === 2)
+  );
+}
+
 function bigintToNumber(value: bigint): number {
   const numberValue = Number(value);
 
@@ -96,7 +136,7 @@ function toIsoString(value?: Date | null): string | undefined {
   return value ? value.toISOString() : undefined;
 }
 
-function normalizeImages(value: Prisma.JsonValue | null): string[] {
+export function normalizeImages(value: Prisma.JsonValue | null): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -249,67 +289,96 @@ function serializeAccountAttributeValues(
     .sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-type SerializeAccountOptions = {
-  includeFinancials?: boolean;
-};
+function normalizeSyncState(value: string): XianyuSyncState {
+  if (
+    value === XIANYU_SYNC_STATE.verifying ||
+    value === XIANYU_SYNC_STATE.failed
+  ) {
+    return value;
+  }
+  return XIANYU_SYNC_STATE.synced;
+}
 
-export function serializeAccount(
-  account: AccountRecord,
-  definitions: GameAttributeDefinition[] | undefined,
-  gameKey: GameKey,
-  options: { includeFinancials: true },
-): AdminAccount;
-export function serializeAccount(
-  account: AccountRecord,
-  definitions?: GameAttributeDefinition[],
-  gameKey?: GameKey,
-  options?: SerializeAccountOptions,
-): ShopAccount;
-export function serializeAccount(
-  account: AccountRecord,
+export function serializeShopAccount(
+  product: ProductRecord,
   definitions: GameAttributeDefinition[] = [],
   gameKey: GameKey = DEFAULT_GAME_KEY,
-  options: SerializeAccountOptions = {},
-): ShopAccount | AdminAccount {
-  const attributes = normalizeAccountAttributes(account.attributes);
-  const costPrice = Number(account.costPrice);
+): ShopAccount {
+  const attributes = normalizeAccountAttributes(product.attributes);
+  const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
+
+  return {
+    id: bigintToNumber(product.id),
+    gameKey,
+    serialNumber: product.serialNumber ?? `#${product.id.toString()}`,
+    images: normalizeImages(product.images),
+    attributes,
+    attributeValues: serializeAccountAttributeValues(attributes, definitions),
+    price: Number(product.price),
+    title: product.title,
+    description: product.description,
+    xianyuUrl: product.xianyuUrl ?? "",
+    email: product.email ?? "",
+    status,
+    createdAt: toIsoString(product.createdAt),
+    updatedAt: toIsoString(product.updatedAt),
+  };
+}
+
+export function serializeAdminProduct(
+  product: ProductRecord,
+  definitions: GameAttributeDefinition[] = [],
+  gameKey: GameKey = DEFAULT_GAME_KEY,
+): AdminAccount {
+  const attributes = normalizeAccountAttributes(product.attributes);
+  const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
+  const costPrice = Number(product.costPrice);
   const soldPrice =
-    account.soldPrice === null || account.soldPrice === undefined
+    product.soldPrice === null || product.soldPrice === undefined
       ? undefined
-      : Number(account.soldPrice);
+      : Number(product.soldPrice);
   const profit =
     soldPrice === undefined
       ? undefined
       : Number((soldPrice - costPrice).toFixed(2));
 
-  const serialized: ShopAccount = {
-    id: bigintToNumber(account.id),
+  return {
+    id: bigintToNumber(product.id),
     gameKey,
-    serialNumber: account.serialNumber,
-    images: normalizeImages(account.images),
+    productId: product.productId,
+    itemId: product.itemId,
+    shopId: product.shopId,
+    shopName: product.shop?.name ?? product.shop?.username ?? product.shopId,
+    remoteStatus: product.remoteStatus,
+    publishStatus: product.publishStatus,
+    stock: product.stock,
+    remoteUpdateTime: Number(product.remoteUpdateTime),
+    syncState: normalizeSyncState(product.syncState),
+    syncMessage: product.syncMessage,
+    lastSyncedAt: product.lastSyncedAt.toISOString(),
+    showInShop: product.showInShop,
+    ignored: product.ignored,
+    serialNumber: product.serialNumber,
+    images: normalizeImages(product.images),
     attributes,
     attributeValues: serializeAccountAttributeValues(attributes, definitions),
-    price: Number(account.price),
-    title: account.title,
-    description: account.describe ?? "",
-    xianyuUrl: account.xianyuUrl ?? "",
-    email: account.email ?? "",
-    status: account.status as AccountStatus,
-    createdAt: toIsoString(account.createdAt),
-    updatedAt: toIsoString(account.updatedAt),
-  };
-
-  if (!options.includeFinancials) {
-    return serialized;
-  }
-
-  return {
-    ...serialized,
-    publishShopId: account.publishShopId,
+    price: Number(product.price),
+    title: product.title,
+    description: product.description,
+    xianyuUrl: product.xianyuUrl ?? "",
+    email: product.email ?? "",
+    status,
     costPrice,
     ...(soldPrice === undefined ? {} : { soldPrice }),
-    ...(account.soldAt ? { soldAt: toIsoString(account.soldAt) } : {}),
+    ...(product.soldAt ? { soldAt: toIsoString(product.soldAt) } : {}),
     ...(profit === undefined ? {} : { profit }),
+    needsSoldPrice: status === ACCOUNT_STATUS.sold && soldPrice === undefined,
+    canDeleteRemote: canDeleteRemoteDraft(
+      product.remoteStatus,
+      product.publishStatus,
+    ),
+    createdAt: toIsoString(product.createdAt),
+    updatedAt: toIsoString(product.updatedAt),
   };
 }
 

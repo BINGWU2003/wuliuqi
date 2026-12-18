@@ -1,9 +1,10 @@
 import { z } from "zod";
 import {
-  stagedAttributeInput,
-  validatedSuggestions,
   extractCodmAttributes,
+  listAdminGameAttributeDefinitions,
+  validatedSuggestions,
 } from "@wuliuqi/domain";
+import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import { generateJson } from "./ai-model";
 
 const instructions =
@@ -19,21 +20,38 @@ const responseSchema = z.object({
   ),
 });
 
-export async function suggestAttributes(itemId: string, version: string) {
-  const { text, definitions } = await stagedAttributeInput(itemId, version);
+export async function suggestAttributesForText(
+  title: string,
+  description: string,
+  useAi = true,
+) {
+  const definitions = (
+    await listAdminGameAttributeDefinitions(DEFAULT_GAME_KEY)
+  ).filter((d) => d.enabled);
+  const text = `${title}\n${description}`.trim();
+  if (!text || definitions.length === 0) {
+    return { rules: {}, ai: {}, merged: {} };
+  }
+
   const rules = extractCodmAttributes(text, definitions);
   const missing = definitions.filter((f) => rules[f.attrKey] === undefined);
-  if (!missing.length) return {};
+
+  if (!useAi || !missing.length) {
+    return { rules, ai: {}, merged: rules };
+  }
+
   const fields = missing.map(({ attrKey, label, type, options }) => ({
     attrKey,
     label,
     type,
     options,
   }));
+
   const result = await generateJson(
     instructions,
     { fields, text },
     responseSchema,
   );
-  return validatedSuggestions(result.suggestions, missing, text);
+  const ai = validatedSuggestions(result.suggestions, missing, text);
+  return { rules, ai, merged: { ...ai, ...rules } };
 }

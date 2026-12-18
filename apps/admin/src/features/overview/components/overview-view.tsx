@@ -5,10 +5,8 @@ import {
   ACCOUNT_STATUS,
   ACCOUNT_STATUS_LABELS,
   DEFAULT_GAME_KEY,
-  type AdminAccount,
   type AdminAccountStatistics,
 } from "@wuliuqi/types";
-import Link from "next/link";
 import {
   Bar,
   BarChart,
@@ -22,7 +20,6 @@ import {
 } from "recharts";
 import { Icons, type Icon } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
-import { AccountStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { LoadingButton } from "@/components/ui/loading-button";
@@ -44,16 +41,9 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { fetchAccountStatistics } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
-import { formatDate, formatPrice } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const STATUS_CHART_COLORS = [
@@ -101,7 +91,7 @@ export function OverviewView() {
   return (
     <PageContainer
       pageTitle="业务统计"
-      pageDescription="实时查看账号库存结构、销售营收、毛利表现与重点运营列表。"
+      pageDescription="实时查看账号库存结构、销售营收与毛利表现。"
       pageHeaderAction={
         <LoadingButton
           variant="outline"
@@ -422,104 +412,6 @@ function OverviewContent({ data }: { data: AdminAccountStatistics }) {
           </CardContent>
         </Card>
       </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <AccountListCard
-          accounts={data.recentSold}
-          description="已售账号按最近更新时间倒序排列。"
-          title="最近售出"
-        />
-        <AccountListCard
-          accounts={data.highValueAvailable}
-          description="已上架和已下架账号按标价从高到低排列。"
-          title="高价未售"
-        />
-        <AccountListCard
-          accounts={data.staleListed}
-          description="已上架账号按最近更新时间正序排列。"
-          title="长期未更新"
-        />
-      </div>
     </>
-  );
-}
-
-function AccountListCard({
-  accounts,
-  description,
-  title,
-}: {
-  accounts: AdminAccount[];
-  description: string;
-  title: string;
-}) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        {accounts.length === 0 ? (
-          <Empty className="border-0 py-8">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Icons.package />
-              </EmptyMedia>
-              <EmptyTitle>暂无账号记录</EmptyTitle>
-              <EmptyDescription>
-                当前分类下还没有可展示的账号。
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <div className="divide-border divide-y">
-            {accounts.map((account) => {
-              const isSold = account.status === ACCOUNT_STATUS.sold;
-              const href = isSold
-                ? `/dashboard/accounts?view=${account.id}`
-                : `/dashboard/accounts?edit=${account.id}`;
-              return (
-                <Link
-                  key={account.id}
-                  href={href}
-                  className="hover:bg-accent/50 -mx-2 flex items-start justify-between gap-3 rounded-lg px-2 py-2.5 transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <Badge
-                        variant="secondary"
-                        className="font-mono text-[11px]"
-                      >
-                        {account.serialNumber}
-                      </Badge>
-                      <AccountStatusBadge status={account.status} />
-                    </div>
-                    <p className="mt-1 truncate text-sm font-medium">
-                      {account.title}
-                    </p>
-                    <p className="text-muted-foreground mt-0.5 text-xs">
-                      更新于 {formatDate(account.updatedAt)}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div className="font-mono text-sm font-semibold tabular-nums">
-                      {formatPrice(
-                        isSold
-                          ? (account.soldPrice ?? account.price)
-                          : account.price,
-                      )}
-                    </div>
-                    <div className="text-muted-foreground mt-0.5 font-mono text-xs tabular-nums">
-                      成本 {formatPrice(account.costPrice)}
-                    </div>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-      </CardContent>
-    </Card>
   );
 }

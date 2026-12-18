@@ -67,10 +67,12 @@ export const tokenInput = z.discriminatedUnion("grant_type", [
 ]);
 export type Authorization = z.infer<typeof authorizeInput>;
 export type TokenRequest = z.infer<typeof tokenInput>;
-const price = z.number().min(0).max(99999999.99).multipleOf(0.01);
+
+const price = z.number().positive().max(99999999.99).multipleOf(0.01);
+const costPrice = z.number().min(0).max(99999999.99).multipleOf(0.01);
 const fields = {
   title: z.string().trim().min(1).max(255),
-  description: z.string().trim().min(1).max(10000),
+  description: z.string().trim().min(5).max(5000),
   images: z
     .array(z.url({ protocol: /^https$/ }))
     .min(1)
@@ -78,21 +80,30 @@ const fields = {
   price,
   attributes: accountAttributesSchema,
   status: z.union([z.literal(1), z.literal(2)]),
+  showInShop: z.boolean(),
+  ignored: z.boolean(),
+  costPrice,
+  email: z.email().nullable(),
 };
+
 export const productCreate = z.strictObject({
-  ...fields,
+  shopId: z.string().regex(/^[1-9]\d{0,18}$/),
+  title: fields.title,
+  description: fields.description,
+  images: fields.images,
+  price: fields.price,
+  publishNow: z.boolean().default(false),
+  showInShop: z.boolean().default(false),
   attributes: fields.attributes.optional(),
-  status: fields.status.default(2),
-  email: z.email(),
-  publishShopId: z
-    .string()
-    .regex(/^[1-9]\d{0,18}$/)
-    .nullish(),
+  costPrice: costPrice.optional(),
+  email: z.email().nullable().optional(),
 });
+
 export const productPatch = z
   .strictObject(fields)
   .partial()
   .refine((v) => Object.keys(v).length > 0, "请提供修改字段");
+
 export const version = z.iso.datetime();
 export const editInput = z.strictObject({ version, patch: productPatch });
 export const removeInput = z.strictObject({ version });
