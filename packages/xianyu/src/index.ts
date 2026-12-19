@@ -11,13 +11,40 @@ export * from "./publication";
 const id = z
   .union([z.string().regex(/^[1-9]\d{0,18}$/), z.int().positive()])
   .transform(String);
-const shop = z.object({
+const rawDetails = new WeakMap<object, string>();
+export function rawDetail(value: object) {
+  return rawDetails.get(value) ?? JSON.stringify(value);
+}
+export function safePlatformMessage(value: unknown, secrets: string[] = []) {
+  if (
+    typeof value !== "string" ||
+    secrets.some((k) => k && value.includes(k)) ||
+    /https?:|token|secret|sign=|appid|password|@/i.test(value)
+  )
+    return "";
+  return value
+    .replace(/\d{7,}/g, "***")
+    .replace(/[\r\n]/g, " ")
+    .slice(0, 180);
+}
+const shop = z.looseObject({
+  authorize_expires: z.int().nullish(),
+  user_identity: z.string().nullish(),
+  user_nick: z.string().nullish(),
+  service_support: z.string().nullish(),
+  is_deposit_enough: z.boolean().nullish(),
+  is_pro: z.boolean().nullish(),
+  is_trial: z.boolean().nullish(),
+  valid_end_time: z.int().nullish(),
+  item_biz_types: z.string().nullish(),
   authorize_id: id,
   user_name: z.string(),
   shop_name: z.string().nullish(),
   is_valid: z.boolean(),
 });
 const product = z.object({
+  spec_type: z.int().nullish(),
+  district_id: z.int().nullish(),
   product_id: id,
   title: z.string(),
   product_status: z.int(),
@@ -26,9 +53,14 @@ const product = z.object({
   update_time: z.int(),
 });
 const listing = z.object({
-  province: z.unknown().optional(),
-  city: z.unknown().optional(),
-  district: z.unknown().optional(),
+  status: z.int().nullish(),
+  white_images: z.string().nullish(),
+  service_support: z.string().nullish(),
+  express_way: z.int().nullish(),
+  is_self_pickup: z.boolean().nullish(),
+  province: z.int().nullable().optional(),
+  city: z.int().nullable().optional(),
+  district: z.int().nullable().optional(),
   user_name: z.string(),
   item_id: z.union([id, z.literal(0), z.literal("0")]).nullish(),
   title: z.string().nullish(),
@@ -47,14 +79,26 @@ const listing = z.object({
     .nullish(),
 });
 const detail = product.extend({
-  item_biz_type: z.unknown().optional(),
-  sp_biz_type: z.unknown().optional(),
-  channel_cat_id: z.unknown().optional(),
+  original_price: z.int().nullish(),
+  sold: z.int().nullish(),
+  outer_id: z.string().nullish(),
+  detail_images: z
+    .array(z.object({ src: z.string(), width: z.int(), height: z.int() }))
+    .nullish(),
+  online_time: z.int().nullish(),
+  offline_time: z.int().nullish(),
+  sold_time: z.int().nullish(),
+  create_time: z.int().nullish(),
+  specify_publish_time: z.string().nullish(),
+  sku_items: z.array(z.unknown()).nullish(),
+  item_biz_type: z.int().nullish(),
+  sp_biz_type: z.int().nullish(),
+  channel_cat_id: z.string().nullish(),
   channel_pv: z.unknown().optional(),
-  express_fee: z.unknown().optional(),
-  stuff_status: z.unknown().optional(),
+  express_fee: z.int().nullish(),
+  stuff_status: z.int().nullish(),
   publish_shop: z.array(listing).nullish(),
-  publish_status: z.int().optional(),
+  publish_status: z.int().nullish(),
 });
 const writeResult = z.object({ product_id: id, product_status: z.int() });
 function productBody(productId: string, fields: Record<string, unknown> = {}) {
@@ -121,6 +165,18 @@ export function verifyNotification(
     .object({
       product_id: id,
       modify_time: z.coerce.number().int().positive().optional(),
+      task_type: z.int().optional(),
+      task_result: z.int().optional(),
+      err_code: z.string().nullish(),
+      err_msg: z.string().nullish(),
+      user_name: z.string().optional(),
+      item_id: z.union([id, z.literal(0)]).nullish(),
+      product_status: z.int().optional(),
+      publish_status: z.int().optional(),
+      seller_id: id.optional(),
+      item_biz_type: z.int().optional(),
+      price: z.int().optional(),
+      stock: z.int().optional(),
       task_time: z.coerce.number().int().positive().optional(),
     })
     .parse(
@@ -134,6 +190,11 @@ export function verifyNotification(
     id: createHash("sha256").update(body).digest("hex"),
     productId: payload.product_id,
     source: "push",
+    metadata: {
+      ...payload,
+      err_msg: safePlatformMessage(payload.err_msg, [secret, key]),
+      err_code: safePlatformMessage(payload.err_code, [secret, key]),
+    },
   };
 }
 
@@ -176,6 +237,7 @@ export function createXianyuClient(
       sign: sign(appKey!, secret!, timestamp, body),
     });
     let envelope;
+    let bodyText = "";
     try {
       const response = await send(
         "https://open.goofish.pro/api/open/" + path + "?" + params,
@@ -192,7 +254,7 @@ export function createXianyuClient(
         throw new XianyuError("闲鱼请求失败（HTTP " + response.status + "）");
       // Node 24 exposes the original numeric token, including int64 IDs beyond JS precision.
       const raw: unknown = JSON.parse(
-        await response.text(),
+        (bodyText = await response.text()),
         (_key: string, value: unknown, context?: { source?: string }) =>
           typeof value === "number" &&
           Number.isInteger(value) &&
@@ -201,19 +263,45 @@ export function createXianyuClient(
             : value,
       );
       envelope = z
-        .object({ code: z.int(), data: z.unknown().optional() })
+        .object({
+          code: z.int(),
+          msg: z.unknown().optional(),
+          data: z.unknown().optional(),
+        })
         .parse(raw);
     } catch (error) {
       if (error instanceof XianyuError) throw error;
       throw new XianyuError("闲鱼连接失败或返回格式异常，请稍后重试");
     }
-    if (envelope.code !== 0)
-      throw new XianyuError("闲鱼接口返回错误码 " + envelope.code, 502, true);
+    if (envelope.code !== 0) {
+      const msg = safePlatformMessage(envelope.msg, [appKey!, secret!]);
+      throw new XianyuError(
+        "闲鱼接口返回错误码 " + envelope.code + (msg ? " · " + msg : ""),
+        502,
+        true,
+      );
+    }
     const parsed = schema.safeParse(envelope.data);
     if (!parsed.success)
       throw new XianyuError(
         "闲鱼数据格式异常，字段 " + parsed.error.issues[0]?.path.join("."),
       );
+    if (
+      path === "product/detail" &&
+      parsed.data &&
+      typeof parsed.data === "object"
+    ) {
+      const exact = JSON.parse(
+        bodyText,
+        (_key, v: unknown, ctx?: { source?: string }) =>
+          typeof v === "number" && ctx?.source
+            ? (
+                JSON as typeof JSON & { rawJSON: (s: string) => unknown }
+              ).rawJSON(ctx.source)
+            : v,
+      );
+      rawDetails.set(parsed.data, JSON.stringify(exact.data));
+    }
     return parsed.data;
   }
   return {
@@ -230,7 +318,7 @@ export function createXianyuClient(
       return request("product/create", JSON.stringify(payload), writeResult);
     },
     async editPrice(productId: string, priceCents: number) {
-      const price = z.int().positive().parse(priceCents);
+      const price = z.int().positive().max(9999999900).parse(priceCents);
       const result = await request(
         "product/edit",
         productBody(productId, { price, notify_url }),
@@ -256,13 +344,101 @@ export function createXianyuClient(
         throw new XianyuError("闲鱼编辑返回了不同的商品编号");
       return result;
     },
-    async publish(productId: string, usernames: string[]) {
-      const user_name = z.array(z.string().min(1)).min(1).parse(usernames);
+    async publish(
+      productId: string,
+      usernames: string[],
+      specify_publish_time?: string,
+    ) {
+      const user_name = z.array(z.string().min(1)).length(1).parse(usernames);
       await request(
         "product/publish",
-        productBody(productId, { user_name, notify_url }),
+        productBody(productId, { user_name, notify_url, specify_publish_time }),
         z.unknown(),
       );
+    },
+    async patch(productId: string, fields: Record<string, unknown>) {
+      const allowed = new Set([
+        "price",
+        "original_price",
+        "stock",
+        "outer_id",
+        "item_biz_type",
+        "sp_biz_type",
+        "channel_cat_id",
+        "channel_pv",
+        "express_fee",
+        "stuff_status",
+        "detail_images",
+        "publish_shop",
+      ]);
+      if (Object.keys(fields).some((k) => !allowed.has(k)))
+        throw new XianyuError("不支持的商品字段", 400);
+      const reply = await request(
+        "product/edit",
+        productBody(productId, { ...fields, notify_url }),
+        writeResult,
+      );
+      if (reply.product_id !== productId)
+        throw new XianyuError("闲鱼编辑返回商品编号不符");
+      return reply;
+    },
+    async inventory(productId: string, stock: number) {
+      return request(
+        "product/edit/stock",
+        productBody(productId, {
+          stock: z.int().min(0).max(9999).parse(stock),
+        }),
+        z.unknown(),
+      );
+    },
+    async categories(item_biz_type: number, sp_biz_type?: number) {
+      return (
+        await request(
+          "product/category/list",
+          JSON.stringify({ item_biz_type, sp_biz_type }),
+          z.object({
+            list: z.array(
+              z.object({
+                sp_biz_type: z.int(),
+                sp_biz_name: z.string(),
+                channel_cat_id: z.string(),
+                channel_cat_name: z.string(),
+              }),
+            ),
+          }),
+        )
+      ).list;
+    },
+    async properties(input: {
+      item_biz_type: number;
+      sp_biz_type: number;
+      channel_cat_id: string;
+      sub_property_id?: string;
+    }) {
+      return (
+        await request(
+          "product/pv/list",
+          JSON.stringify(input),
+          z.object({
+            list: z.array(
+              z.object({
+                property_id: z.string(),
+                property_name: z.string(),
+                required: z.int(),
+                items: z
+                  .array(
+                    z.object({
+                      value_id: z.string(),
+                      value_name: z.string(),
+                      sub_property_id: z.string().nullish(),
+                    }),
+                  )
+                  .nullish(),
+              }),
+            ),
+          }),
+        )
+      ).list;
     },
     async deleteDraft(productId: string) {
       await request("product/delete", productBody(productId), z.unknown());
@@ -291,12 +467,26 @@ export function createXianyuClient(
       );
       return { ...result, list: result.list ?? [] };
     },
-    async detail(productId: string) {
+    async detail(
+      productId: string,
+      previous?: { title: string; price: number; stock: number },
+    ) {
       const value = id.parse(productId);
       const result = await request(
         "product/detail",
         '{"product_id":' + value + "}",
-        detail,
+        previous
+          ? z.preprocess(
+              (input) =>
+                input &&
+                typeof input === "object" &&
+                "product_status" in input &&
+                input.product_status === -1
+                  ? { ...previous, ...input }
+                  : input,
+              detail,
+            )
+          : detail,
       );
       if (result.product_id !== value)
         throw new XianyuError("闲鱼商品编号与请求不符");

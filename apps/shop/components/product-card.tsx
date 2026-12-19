@@ -1,6 +1,5 @@
 "use client";
 
-import { ACCOUNT_STATUS } from "@wuliuqi/types";
 import type { PublicShopAccount } from "@wuliuqi/types";
 import { toast } from "@wuliuqi/ui/components/sonner";
 import { cn } from "@wuliuqi/ui/lib/utils";
@@ -13,7 +12,6 @@ import {
   getAccountHighlights,
   getAccountName,
   getGameLabel,
-  getStatusLabel,
   type HighlightTone,
 } from "@/lib/account-display";
 import { getAccountCardId } from "@/lib/browse-position";
@@ -41,7 +39,7 @@ export function ProductCard({
   const name = getAccountName(account);
   const gameLabel = getGameLabel(account.gameKey);
   const highlights = getAccountHighlights(account, 2);
-  const isAvailable = account.status === ACCOUNT_STATUS.listed;
+  const isAvailable = Boolean(account.visibleInShop && account.xianyuUrl);
 
   function handleCardLinkClick(event: MouseEvent<HTMLAnchorElement>) {
     if (
@@ -116,7 +114,7 @@ export function ProductCard({
         {!isAvailable ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55">
             <span className="rounded-md bg-background/95 px-2.5 py-1 text-xs font-medium text-foreground">
-              {getStatusLabel(account.status)}
+              暂不可售
             </span>
           </div>
         ) : null}

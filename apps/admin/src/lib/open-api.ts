@@ -5,6 +5,7 @@ import {
   deviceInput,
   tokenInput,
   productCreate,
+  publicationRecovery,
   editInput,
   removeInput,
   batchInput,
@@ -26,6 +27,10 @@ const product = z.object({
   price: z.number(),
   status: z.int(),
   remoteStatus: z.int(),
+  productStatus: z.int(),
+  publishStatus: z.int().nullable(),
+  confirmed: z.boolean(),
+  visibleInShop: z.boolean(),
   syncState: z.string(),
   showInShop: z.boolean(),
   ignored: z.boolean(),
@@ -37,7 +42,16 @@ const product = z.object({
 });
 const status = z.object({
   id: z.uuid(),
-  state: z.enum(["pending", "applied", "rejected", "revoked", "expired"]),
+  state: z.enum([
+    "pending",
+    "processing",
+    "partial",
+    "failed",
+    "applied",
+    "rejected",
+    "revoked",
+    "expired",
+  ]),
   expiresAt: z.iso.datetime(),
 });
 const approval = z.object({
@@ -94,6 +108,11 @@ const page = [
   "page",
   "limit",
   "tab",
+  "product_status",
+  "publish_status",
+  "sold",
+  "visible",
+  "review",
   "shop_id",
   "sync_state",
   "keyword",
@@ -103,8 +122,14 @@ const page = [
   "max_price",
   "updated_from",
   "updated_to",
-].map((name) => ({ name, in: "query", schema: { type: "string" } }));
+].map((name) => ({
+  name,
+  in: "query",
+  deprecated: name === "tab" || name === "status",
+  schema: { type: "string" },
+}));
 const changed = z.object({
+  requestId: z.uuid().optional(),
   product: z.union([product, product.pick({ id: true, version: true })]),
 });
 export const openApi = {
@@ -113,7 +138,7 @@ export const openApi = {
     title: "五六七商品开放 API",
     version: "1.0.0",
     description:
-      "公共客户端 wuliuqi-cli。浏览器打开 /cli/authorize，传入 Authorization 参数。回调仅允许 http://127.0.0.1:端口/callback。价格为元，状态 1 上架、2 下架、3 已售。",
+      "公共客户端 wuliuqi-cli。浏览器打开 /cli/authorize，传入 Authorization 参数。回调仅允许 http://127.0.0.1:端口/callback。价格为元。productStatus 和 publishStatus 分别为官方商品与发布状态。confirmed 表示有效成交。旧 status、tab 已弃用，禁止与官方状态筛选混用。",
   },
   servers: [{ url: "/api/v1" }],
   components: {
@@ -194,7 +219,7 @@ export const openApi = {
         page,
       ),
       post: operation(
-        "新建闲鱼商品（指定 shopId，默认创建草稿，publishNow=true 时立即发布）",
+        "新建闲鱼商品（指定 shopId，可携带 templateId、templateVersion 及 requestId，默认创建草稿，publishNow=true 时立即发布）",
         changed,
         productCreate,
         [],
@@ -225,6 +250,62 @@ export const openApi = {
     },
     "/approvals/{id}": {
       get: operation("查询确认状态", status, undefined, [
+        {
+          name: "id",
+          in: "path",
+          required: true,
+          schema: { type: "string", format: "uuid" },
+        },
+      ]),
+    },
+    "/templates": {
+      get: operation(
+        "同店可用商品模板",
+        z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            version: z.int(),
+            isDefault: z.boolean(),
+          }),
+        ),
+        undefined,
+        [
+          {
+            name: "shopId",
+            in: "query",
+            required: true,
+            schema: { type: "string" },
+          },
+        ],
+      ),
+    },
+    "/publications": {
+      get: operation(
+        "本设备的发布进度，缺省仅列未完成项",
+        z.array(
+          z.object({
+            id: z.uuid(),
+            stage: z.string(),
+            shopId: z.string(),
+            requestId: z.uuid(),
+            productId: z.string().nullish(),
+            message: z.string().optional(),
+            updatedAt: z.iso.datetime(),
+          }),
+        ),
+        undefined,
+        [
+          {
+            name: "requestId",
+            in: "query",
+            schema: { type: "string", format: "uuid" },
+          },
+        ],
+      ),
+    },
+    "/publications/{id}/resume": {
+      post: operation("恢复未完成的建品或发布", changed, publicationRecovery, [
         {
           name: "id",
           in: "path",

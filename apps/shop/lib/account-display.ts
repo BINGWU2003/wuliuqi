@@ -1,9 +1,5 @@
-import {
-  ACCOUNT_STATUS,
-  ACCOUNT_STATUS_LABELS,
-  GAME_KEY,
-} from "@wuliuqi/types";
-import type { AccountStatus, GameKey, PublicShopAccount } from "@wuliuqi/types";
+import { GAME_KEY } from "@wuliuqi/types";
+import type { GameKey, PublicShopAccount } from "@wuliuqi/types";
 
 export type HighlightTone = "mythic" | "legendary" | "default";
 
@@ -76,16 +72,6 @@ export function getAccountHighlights(
       label: `${attribute.label} ${attribute.displayValue}`,
       tone: "default" as const,
     }));
-}
-
-export function getStatusLabel(status: AccountStatus) {
-  if (status === ACCOUNT_STATUS.listed) {
-    return "在售";
-  }
-
-  return status === ACCOUNT_STATUS.sold
-    ? ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold]
-    : ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted];
 }
 
 export function buildAccountInquiryText(

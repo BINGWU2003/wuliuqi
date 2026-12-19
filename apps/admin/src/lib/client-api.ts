@@ -1,3 +1,14 @@
+import type {
+  AdminAccountUpdateInput,
+  AdminAccountSellInput,
+} from "@wuliuqi/validators";
+export type Merchant = NonNullable<AdminAccountUpdateInput["merchant"]>;
+export function mirrorRequest<T>(payload: object) {
+  return requestJson<T>("/api/xianyu", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
 import { ApiError } from "./validation";
 import { DEFAULT_GAME_KEY } from "@wuliuqi/types";
 import type {
@@ -29,6 +40,11 @@ import { compressImageFile } from "@wuliuqi/utils/browser/image-compress";
 import COS from "cos-js-sdk-v5";
 
 export type CreateProductPayload = {
+  templateId?: string;
+  templateVersion?: number;
+  requestId?: string;
+  schedule?: string;
+  remark?: string;
   shopId: string;
   gameKey?: GameKey;
   title: string;
@@ -43,6 +59,10 @@ export type CreateProductPayload = {
 };
 
 export type UpdateProductPayload = {
+  version?: string;
+  merchant?: Merchant;
+  schedule?: string;
+  remark?: string;
   gameKey?: GameKey;
   title?: string;
   description?: string;
@@ -53,12 +73,33 @@ export type UpdateProductPayload = {
   showInShop?: boolean;
   ignored?: boolean;
   attributes?: AccountAttributes;
-  costPrice?: number;
+  costPrice?: number | null;
   soldPrice?: number | null;
   email?: string | null;
 };
 
 export type LocalShopItem = {
+  subscribed: boolean;
+  expires: number;
+  subscribedUntil: number;
+  services?: string;
+  business?: string;
+  deposit?: boolean;
+  nick?: string;
+  trial?: boolean;
+  pro?: boolean;
+  templates: {
+    id: string;
+    name: string;
+    isDefault: boolean;
+    profile: Record<string, unknown>;
+    version: number;
+    validity: string;
+    checkedAt: string | null;
+    issue: string | null;
+    checkError: string | null;
+    updatedAt: string;
+  }[];
   id: string;
   username: string;
   name: string;
@@ -69,6 +110,7 @@ export type LocalShopItem = {
 };
 
 export type PublishOptionsResponse = {
+  autoShowInShop: boolean;
   writeEnabled: boolean;
   shops: Array<{
     id: string;
@@ -76,6 +118,7 @@ export type PublishOptionsResponse = {
     username: string;
     valid: boolean;
     hasTemplate: boolean;
+    templates: LocalShopItem["templates"];
     templateProductId: string | null;
   }>;
 };
@@ -125,7 +168,9 @@ export async function requestJson<T>(
   return readApi<T>(await fetch(url, { ...init, headers }));
 }
 
-function paramsFrom(values: Record<string, string | number | undefined>) {
+function paramsFrom(
+  values: Record<string, string | number | boolean | undefined>,
+) {
   const params = new URLSearchParams();
 
   for (const [key, value] of Object.entries(values)) {
@@ -158,6 +203,10 @@ export async function fetchAccounts(values: {
   game_key?: GameKey;
   tab?: ProductViewTab;
   remote_status?: number;
+  product_status?: number;
+  publish_status?: number;
+  review?: boolean;
+  visible?: boolean;
   show_in_shop?: "true" | "false";
   sold?: "true" | "false";
   ignored?: "all" | "true" | "false";
@@ -208,21 +257,14 @@ export async function updateAccount(id: number, payload: UpdateProductPayload) {
   });
 }
 
-export async function updateAccountStatus(
+export async function sellAccount(
   id: number,
-  status: AccountWritableStatus,
-  expectedRemoteUpdateTime?: number,
+  soldPrice: number,
+  extra?: Omit<AdminAccountSellInput, "soldPrice">,
 ) {
-  return requestJson<AdminAccount>(`/api/accounts/${id}/status`, {
-    method: "PATCH",
-    body: JSON.stringify({ status, expectedRemoteUpdateTime }),
-  });
-}
-
-export async function sellAccount(id: number, soldPrice: number) {
   return requestJson<AdminAccount>(`/api/accounts/${id}/sell`, {
     method: "POST",
-    body: JSON.stringify({ soldPrice }),
+    body: JSON.stringify({ soldPrice, ...extra }),
   });
 }
 
@@ -332,17 +374,6 @@ export async function refreshShops() {
   return requestJson<{ shops: LocalShopItem[] }>("/api/xianyu", {
     method: "POST",
     body: JSON.stringify({ action: "syncShops" }),
-  });
-}
-
-export async function saveShopTemplate(
-  productId: string,
-  shopId: string,
-  updated?: number,
-) {
-  return requestJson<{ saved: boolean }>("/api/xianyu", {
-    method: "POST",
-    body: JSON.stringify({ action: "template", productId, shopId, updated }),
   });
 }
 

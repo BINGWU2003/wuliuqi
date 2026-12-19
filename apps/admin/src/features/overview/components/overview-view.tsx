@@ -1,12 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  ACCOUNT_STATUS,
-  ACCOUNT_STATUS_LABELS,
-  DEFAULT_GAME_KEY,
-  type AdminAccountStatistics,
-} from "@wuliuqi/types";
+import { DEFAULT_GAME_KEY, type AdminAccountStatistics } from "@wuliuqi/types";
 import {
   Bar,
   BarChart,
@@ -69,15 +64,15 @@ const pieChartConfig = {
     label: "账号数量",
   },
   listed: {
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.listed],
+    label: "销售中",
     color: "var(--chart-1)",
   },
   unlisted: {
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
+    label: "非销售中",
     color: "var(--chart-2)",
   },
   sold: {
-    label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
+    label: "已确认成交",
     color: "var(--chart-3)",
   },
 } satisfies ChartConfig;
@@ -153,7 +148,7 @@ function OverviewContent({ data }: { data: AdminAccountStatistics }) {
     {
       title: "可售标价总额",
       value: formatPrice(summary.availableValue),
-      badge: `未售 ${summary.listedCount + summary.unlistedCount}`,
+      badge: `在售 ${summary.listedCount}`,
       footer: `库存成本 ${formatPrice(summary.availableCost)}`,
       icon: Icons.store,
     },
@@ -161,7 +156,7 @@ function OverviewContent({ data }: { data: AdminAccountStatistics }) {
       title: "已售成交额",
       value: formatPrice(summary.soldRevenue),
       badge: `已售 ${summary.soldCount} 单`,
-      footer: `已售成本 ${formatPrice(summary.soldCost)}`,
+      footer: `今日 ${formatPrice(summary.todayRevenue)} · 本月 ${formatPrice(summary.monthRevenue)}（北京）`,
       icon: Icons.currencyYen,
     },
     {
@@ -178,24 +173,24 @@ function OverviewContent({ data }: { data: AdminAccountStatistics }) {
 
   const secondaryMetrics = [
     {
-      label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.listed],
+      label: "销售中",
       value: `${summary.listedCount} 个`,
       sub: `标价 ${formatPrice(summary.listedValue)}`,
     },
     {
-      label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
+      label: "非销售中",
       value: `${summary.unlistedCount} 个`,
       sub: `标价 ${formatPrice(summary.unlistedValue)}`,
     },
     {
-      label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
+      label: "已确认成交",
       value: `${summary.soldCount} 个`,
       sub: `成交额 ${formatPrice(summary.soldRevenue)}`,
     },
     {
       label: "可售预估利润",
       value: formatPrice(summary.availableEstimatedProfit),
-      sub: "已上架与已下架账号标价减成本",
+      sub: "未成交且未忽略、有成本的库存标价减成本",
     },
   ];
 
@@ -264,7 +259,9 @@ function OverviewContent({ data }: { data: AdminAccountStatistics }) {
           <CardHeader>
             <CardTitle>各状态金额与成本对比</CardTitle>
             <CardDescription>
-              按账号状态统计当前标价/成交总额与对应成本
+              按商品状态展示。成交待补价 {summary.pendingSoldPriceCount}{" "}
+              笔，缺成交时间 {summary.pendingTimeCount} 笔，缺成本{" "}
+              {summary.pendingCostCount} 笔。缺价或缺成本的成交不计利润。
             </CardDescription>
           </CardHeader>
           <CardContent>

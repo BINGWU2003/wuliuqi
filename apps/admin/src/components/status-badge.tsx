@@ -56,7 +56,7 @@ export function StatusBadge({
 }
 
 export function XianyuRemoteStatusBadge({ status }: { status: number }) {
-  const label = XIANYU_REMOTE_STATUS_LABELS[status] ?? `状态 ${status}`;
+  const label = XIANYU_REMOTE_STATUS_LABELS[status] ?? `未知状态（${status}）`;
   let tone: StatusTone = "neutral";
   if (status === XIANYU_REMOTE_STATUS.listed) {
     tone = "success";

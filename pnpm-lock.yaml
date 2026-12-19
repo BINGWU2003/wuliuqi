@@ -90,6 +90,9 @@ catalogs:
     browser-image-compression:
       specifier: ^2.0.2
       version: 2.0.2
+    china-area-data:
+      specifier: 5.0.1
+      version: 5.0.1
     class-variance-authority:
       specifier: ^0.7.1
       version: 0.7.1
@@ -287,6 +290,9 @@ importers:
       ai:
         specifier: 'catalog:'
         version: 7.1.14(zod@4.4.3)
+      china-area-data:
+        specifier: 'catalog:'
+        version: 5.0.1
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -3013,6 +3019,9 @@ packages:
 
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
+
+  china-area-data@5.0.1:
+    resolution: {integrity: sha512-BQDPpiv5Nn+018ekcJK2oSD9PAD+E1bvXB0wgabc//dFVS/KvRqCgg0QOEUt3vBkx9XzB5a9BmkJCEZDBxVjVw==}
 
   chokidar@4.0.3:
     resolution: {integrity: sha512-Qgzu8kfBvo+cA4962jnP1KkS6Dop5NS6g7R5LFYJr4b8Ub94PPQXUksCw9PvXoeXPRRddRNC5C1JQUR2SMGtnA==}
@@ -6809,6 +6818,8 @@ snapshots:
   character-entities@2.0.2: {}
 
   character-reference-invalid@2.0.1: {}
+
+  china-area-data@5.0.1: {}
 
   chokidar@4.0.3:
     dependencies:

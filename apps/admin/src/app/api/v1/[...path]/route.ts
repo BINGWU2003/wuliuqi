@@ -11,6 +11,9 @@ import {
   issueDeviceCode,
   listAdminAccounts,
   openCreate,
+  openResume,
+  publicationProgress,
+  listPublishTemplates,
   openProduct,
   prepareLogin,
   requirePermission,
@@ -65,6 +68,7 @@ async function route(
     post = r.method === "POST",
     oauth = key.startsWith("oauth/");
   let who: Caller | undefined;
+  let requestId: string | undefined;
   let action = "访问接口";
   try {
     if (get && key === "openapi.json") return json(openApi);
@@ -109,8 +113,73 @@ async function route(
         pagination: result.pagination,
       });
     }
+    if (get && key === "templates") {
+      requirePermission(who, "shops");
+      const shopId = z
+        .string()
+        .regex(/^[1-9]\d{0,18}$/)
+        .parse(r.nextUrl.searchParams.get("shopId"));
+      const templates = (await listPublishTemplates())
+        .filter((t) => t.shopId === shopId && t.validity === "valid")
+        .map(({ id, name, version, isDefault }) => ({
+          id,
+          name,
+          version,
+          isDefault,
+        }));
+      return respond("查询商品模板", templates);
+    }
+    if (get && key === "publications") {
+      requirePermission(who, "edit");
+      const q = z
+        .uuid()
+        .optional()
+        .parse(r.nextUrl.searchParams.get("requestId") ?? undefined);
+      const rows = await publicationProgress("device/" + who.deviceId, q);
+      return respond(
+        "查询发布记录",
+        rows.map(({ message, productId, title, ...row }) => ({
+          ...row,
+          ...(who!.permissions.includes("products")
+            ? { productId, title }
+            : {}),
+          ...(message ? { message: "请核对发布步骤后继续" } : {}),
+        })),
+      );
+    }
+    if (
+      post &&
+      path.length === 3 &&
+      path[0] === "publications" &&
+      path[2] === "resume"
+    ) {
+      action = "恢复发布";
+      const product = await openResume(
+        who,
+        z.uuid().parse(path[1]),
+        await body(r),
+      );
+      return json({ product: visible(product) });
+    }
     if (get && key === "shops")
-      return respond("查询店铺", await configuredXianyuClient().shops());
+      return respond(
+        "查询店铺",
+        (await configuredXianyuClient().shops()).map(
+          ({
+            authorize_id,
+            user_name,
+            shop_name,
+            is_valid,
+            authorize_expires,
+          }) => ({
+            authorize_id,
+            user_name,
+            shop_name,
+            is_valid,
+            authorize_expires,
+          }),
+        ),
+      );
     if (get && key === "sync") {
       const {
         queued,
@@ -156,8 +225,12 @@ async function route(
       );
     if (post && key === "products") {
       action = "创建商品";
-      const product = await openCreate(who, await body(r));
-      return json({ product: visible(product) }, 201);
+      const input = z
+        .looseObject({ requestId: z.uuid().optional() })
+        .parse(await body(r));
+      requestId = input.requestId ?? crypto.randomUUID();
+      const product = await openCreate(who, { ...input, requestId });
+      return json({ product: visible(product), requestId }, 201);
     }
     const batch = post && key === "products/batch";
     const item =
@@ -225,7 +298,9 @@ async function route(
           ? "记录已变化，请刷新"
           : "请求失败，请核对后台记录";
     return json(
-      oauth ? { error, error_description: message } : { error, message },
+      oauth
+        ? { error, error_description: message }
+        : { error, message, requestId },
       known ? e.status : bad ? 400 : stale ? 409 : 500,
     );
   }

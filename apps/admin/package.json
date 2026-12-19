@@ -30,6 +30,7 @@
     "@wuliuqi/validators": "workspace:*",
     "@wuliuqi/xianyu": "workspace:*",
     "ai": "catalog:",
+    "china-area-data": "catalog:",
     "class-variance-authority": "catalog:",
     "clsx": "catalog:",
     "cmdk": "catalog:",

@@ -1,10 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@wuliuqi/db";
-import {
-  configuredXianyuClient as client,
-  XianyuError,
-  type ProductDetail,
-} from "@wuliuqi/xianyu";
+import { configuredXianyuClient as client, XianyuError } from "@wuliuqi/xianyu";
 
 // Reserve a shared slot across Vercel instances, including interactive calls.
 async function reserve(path: string, db: Prisma.TransactionClient) {
@@ -30,15 +26,3 @@ RETURNING "count"-floor(extract(epoch from clock_timestamp())*1000)::bigint AS d
 }
 export const configuredXianyuClient = (db: Prisma.TransactionClient = prisma) =>
   client((path) => reserve(path, db));
-export function remoteFields(
-  d: ProductDetail,
-  row: NonNullable<ProductDetail["publish_shop"]>[number],
-) {
-  return {
-    title: row.title || d.title,
-    description: (row.content ?? "").trim(),
-    images: row.images ?? [],
-    priceCents: d.price,
-    status: d.product_status,
-  };
-}

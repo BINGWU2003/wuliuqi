@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
 import PageContainer from "@/components/layout/page-container";
 import { StatusBadge } from "@/components/status-badge";
@@ -18,14 +17,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -33,15 +24,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { SingleFieldForm } from "@/components/forms/single-field-form";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   fetchLocalShops,
   refreshShops,
-  saveShopTemplate,
   triggerManualSync,
-  type LocalShopItem,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { formatDate } from "@/lib/format";
@@ -51,10 +39,6 @@ import { XianyuSyncSettingsSheet } from "./xianyu-sync-settings-sheet";
 export function XianyuShopsView() {
   const queryClient = useQueryClient();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [templateTarget, setTemplateTarget] = useState<LocalShopItem | null>(
-    null,
-  );
-
   const shopsQuery = useQuery({
     queryKey: ["xianyu", "shops"],
     queryFn: fetchLocalShops,
@@ -78,21 +62,6 @@ export function XianyuShopsView() {
       void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
     },
     onError: (err) => toast.error(errorMessage(err, "全量同步失败")),
-  });
-
-  const templateMutation = useMutation({
-    mutationFn: ({
-      productId,
-      shopId,
-    }: {
-      productId: string;
-      shopId: string;
-    }) => saveShopTemplate(productId, shopId),
-    onSuccess: () => {
-      toast.success("店铺发布模板已保存，新建商品可直接复用");
-      setTemplateTarget(null);
-      void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
-    },
   });
 
   const shops = shopsQuery.data?.shops ?? [];
@@ -203,19 +172,36 @@ export function XianyuShopsView() {
                     <div className="border-border rounded-lg border p-2.5">
                       <div className="text-muted-foreground">发布模板</div>
                       <div className="mt-1 font-mono text-xs font-medium">
-                        {shop.templateProductId ? (
-                          <span className="text-foreground">
-                            #{shop.templateProductId}
-                          </span>
-                        ) : (
-                          <span className="text-destructive">未配置</span>
-                        )}
+                        {shop.templates.find((t) => t.isDefault)?.name ??
+                          "未配置"}
                       </div>
                     </div>
                   </div>
 
                   <div className="text-muted-foreground">
-                    最近更新：{formatDate(shop.updatedAt)}
+                    订购{shop.subscribed ? "有效" : "失效"} · 授权到期{" "}
+                    {shop.expires
+                      ? formatDate(new Date(shop.expires * 1000).toISOString())
+                      : "待核对"}
+                    <br />
+                    订购到期{" "}
+                    {shop.subscribedUntil
+                      ? formatDate(
+                          new Date(shop.subscribedUntil * 1000).toISOString(),
+                        )
+                      : "待核对"}{" "}
+                    · 保证金
+                    {shop.deposit == null
+                      ? "待核对"
+                      : shop.deposit
+                        ? "充足"
+                        : "不足"}
+                    <br />
+                    准入类型 {shop.business || "—"} · 服务{" "}
+                    {shop.services || "—"} ·{" "}
+                    {shop.trial ? "试用" : shop.pro ? "专业版" : "普通版"}
+                    <br />
+                    最近更新 {formatDate(shop.updatedAt)}
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -228,16 +214,15 @@ export function XianyuShopsView() {
                     >
                       查看本店商品
                     </Link>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={!shop.valid}
-                      onClick={() => {
-                        setTemplateTarget(shop);
-                      }}
+                    <Link
+                      className={buttonVariants({
+                        size: "sm",
+                        variant: "secondary",
+                      })}
+                      href={`/dashboard/xianyu/templates?shopId=${shop.id}`}
                     >
-                      配置模板
-                    </Button>
+                      商品模板
+                    </Link>
                   </div>
                 </CardContent>
               </Card>
@@ -245,53 +230,6 @@ export function XianyuShopsView() {
           </div>
         )}
       </div>
-
-      <Dialog
-        open={Boolean(templateTarget)}
-        onOpenChange={(open) => (!open ? setTemplateTarget(null) : undefined)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-1">
-              <DialogTitle>配置「{templateTarget?.name}」发布模板</DialogTitle>
-              <HelpTooltip label="发布模板">
-                系统会提取商品的类目、属性、运费、成色和发货地区，用于新建商品。也可在商品列表的更多操作中直接设为模板。
-              </HelpTooltip>
-            </div>
-            <DialogDescription>
-              请输入该店铺内已核对的闲管家商品编号（product_id）。
-            </DialogDescription>
-          </DialogHeader>
-          {templateTarget && (
-            <SingleFieldForm
-              key={templateTarget.id}
-              id="template-product"
-              name="productId"
-              label="闲管家商品编号"
-              initialValue={templateTarget.templateProductId ?? ""}
-              onSave={(productId) =>
-                templateMutation.mutateAsync({
-                  productId,
-                  shopId: templateTarget.id,
-                })
-              }
-            />
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplateTarget(null)}>
-              取消
-            </Button>
-            <LoadingButton
-              loading={templateMutation.isPending}
-              loadingLabel="提取中…"
-              type="submit"
-              form="template-product"
-            >
-              提取并保存模板
-            </LoadingButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <XianyuSyncSettingsSheet
         open={settingsOpen}

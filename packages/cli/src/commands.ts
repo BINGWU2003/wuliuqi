@@ -11,9 +11,12 @@ const help = `五六七 CLI · wlq 或 wuliuqi
   login [--configure | --private] [--server <后台根地址>] [--name <设备名>] [--device | --no-browser]
   whoami | logout（兼容 auth login / status / logout）
   shop list
-  product list [--tab all|listed|shop|pending_shop|offline|sold|ignored] [--shop <授权ID>] [--page 1] [--limit 10] [--keyword 词] [--status 1|2|3] [--sort latest|price_asc|price_desc]
+  product list [--tab all|listed|shop|pending_shop|offline|sold|ignored] [--shop <授权ID>] [--page 1] [--limit 10] [--keyword 词] [--product-status=22] [--publish-status=3] [--sold true|false] [--status 1|2|3 (旧)] [--sort latest|price_asc|price_desc]
   product get <ID>
-  product create --file <商品.json>
+  shop templates --shop <授权ID>
+  product create --file <商品.json> [--request-id <UUID>]
+  product progress [--request-id <UUID>]
+  product resume <操作ID> --file <恢复.json>
   product edit <ID> --version <版本> --file <变更.json>
   product publish|unpublish|delete <ID> --version <版本>
   product batch --file <批量.json> [--submit]
@@ -30,9 +33,13 @@ const rules: Record<string, string> = {
   "auth status": "",
   "auth logout": "",
   "shop list": "",
-  "product list": "tab shop page limit keyword status sort",
+  "product list":
+    "tab shop page limit keyword status sort product-status publish-status sold",
   "product get": "@",
-  "product create": "file",
+  "shop templates": "shop",
+  "product progress": "request-id",
+  "product resume": "@ file",
+  "product create": "file request-id",
   "product edit": "@ version file",
   "product publish": "@ version",
   "product unpublish": "@ version",
@@ -76,10 +83,14 @@ function parse(args: string[]) {
         "version",
         "tab",
         "shop",
+        "request-id",
         "page",
         "limit",
         "keyword",
         "status",
+        "product-status",
+        "publish-status",
+        "sold",
         "sort",
       ].map((k) => [k, { type: "string" as const }]),
     );
@@ -140,9 +151,12 @@ export async function execute(args: string[], store = credentials()) {
     );
   }
   const data = rule.includes("file") ? await input(val("file")) : undefined;
+  if (command === "product create")
+    data.requestId = val("request-id") ?? data.requestId ?? crypto.randomUUID();
   const id =
     rule.includes("@") &&
     command !== "image upload" &&
+    command !== "product resume" &&
     command !== "product approval"
       ? integer(arg)
       : 0;
@@ -170,8 +184,23 @@ export async function execute(args: string[], store = credentials()) {
             );
         for (const k of ["keyword", "sort", "tab"]) if (val(k)) q[k] = val(k)!;
         if (val("shop")) q.shop_id = val("shop")!;
+        for (const k of ["product-status", "publish-status", "sold"]) {
+          const v = val(k);
+          if (v === undefined) continue;
+          if (
+            k === "sold" ? !["true", "false"].includes(v) : !/^-?\d+$/.test(v)
+          )
+            invalid("无效筛选参数 " + k);
+          q[k.replace("-", "_")] = v;
+        }
         return sdk.products(q);
       }
+      case "shop templates":
+        return sdk.templates(val("shop") || invalid("请指定 --shop"));
+      case "product progress":
+        return sdk.publications(val("request-id"));
+      case "product resume":
+        return sdk.resume(arg, data);
       case "product create":
         return sdk.create(data);
       case "product edit":

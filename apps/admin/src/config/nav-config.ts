@@ -36,6 +36,11 @@ export const navGroups: NavGroup[] = [
             shortcut: ["g", "x"],
           },
           {
+            title: "商品模板",
+            url: "/dashboard/xianyu/templates",
+            icon: "store",
+          },
+          {
             title: "同步日志",
             url: "/dashboard/xianyu/sync",
             icon: "refresh",

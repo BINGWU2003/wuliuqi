@@ -39,7 +39,7 @@ export const XIANYU_REMOTE_STATUS = {
 } as const;
 export type XianyuRemoteStatus = ConstValue<typeof XIANYU_REMOTE_STATUS>;
 export const XIANYU_REMOTE_STATUS_LABELS: Record<number, string> = {
-  [XIANYU_REMOTE_STATUS.draft]: "草稿/待发布",
+  [XIANYU_REMOTE_STATUS.draft]: "待发布",
   [XIANYU_REMOTE_STATUS.listed]: "销售中",
   [XIANYU_REMOTE_STATUS.soldOut]: "已售罄",
   [XIANYU_REMOTE_STATUS.unlisted]: "手动下架",
@@ -103,6 +103,7 @@ export interface ShopAccount {
   title: string;
   description: string;
   xianyuUrl: string;
+  visibleInShop?: boolean;
   email: string;
   status: AccountStatus;
   createdAt?: string;
@@ -132,9 +133,20 @@ export interface AdminAccount extends Omit<ShopAccount, "serialNumber"> {
   itemId: string | null;
   shopId: string;
   shopName: string;
+  productStatus?: number;
+  saleId?: string | null;
+  saleSource?: string | null;
+  confirmedAt?: string | null;
+  review?: string | null;
+  protection?: string | null;
+  originalPrice?: number | null;
+  remark?: string | null;
+  itemBizType?: number | null;
+  specType?: number | null;
   remoteStatus: number;
   publishStatus: number | null;
   stock: number;
+  snapshotId?: string | null;
   remoteUpdateTime: number;
   syncState: XianyuSyncState;
   syncMessage: string | null;
@@ -143,6 +155,9 @@ export interface AdminAccount extends Omit<ShopAccount, "serialNumber"> {
   ignored: boolean;
   serialNumber: string | null;
   costPrice: number;
+  costKnown?: boolean;
+  operationId?: string | null;
+  hiddenReason?: string | null;
   soldPrice?: number;
   soldAt?: string;
   profit?: number;
@@ -173,7 +188,7 @@ export interface AdminAccountListResult {
 }
 
 export interface AdminAccountStatisticsStatus {
-  status: AccountStatus;
+  status: number;
   label: string;
   count: number;
   totalValue: number;
@@ -189,6 +204,10 @@ export interface AdminAccountStatistics {
     soldCount: number;
     shopVisibleCount: number;
     pendingSoldPriceCount: number;
+    pendingTimeCount: number;
+    pendingCostCount: number;
+    todayRevenue: number;
+    monthRevenue: number;
     totalValue: number;
     totalCost: number;
     listedValue: number;

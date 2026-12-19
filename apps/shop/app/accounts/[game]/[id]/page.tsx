@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ACCOUNT_STATUS, type GameKey } from "@wuliuqi/types";
+import type { GameKey } from "@wuliuqi/types";
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -93,7 +93,7 @@ export default async function AccountDetailPage({ params }: PageProps) {
     offers: {
       "@type": "Offer",
       availability:
-        account.status === ACCOUNT_STATUS.listed
+        account.visibleInShop && account.xianyuUrl
           ? "https://schema.org/InStock"
           : "https://schema.org/OutOfStock",
       price: account.price,

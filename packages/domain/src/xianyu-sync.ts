@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import {
   Prisma,
   type XianyuProduct,
@@ -27,8 +27,10 @@ import {
   createXianyuClient,
   profileFromDetail,
   publicationProfile,
+  templateDraft,
   publicContent,
   XianyuError,
+  rawDetail,
   type ProductDetail,
 } from "@wuliuqi/xianyu";
 import {
@@ -38,10 +40,9 @@ import {
   listAttributeDefinitionsForUpdate,
   nextCodmSerial,
   normalizeAccountAttributesForWrite,
-  releaseEmailBindStatus,
   syncEmailBindStatusFromProducts,
 } from "./admin";
-import { configuredXianyuClient, remoteFields } from "./gateway";
+import { configuredXianyuClient } from "./gateway";
 import {
   alertInbox,
   extractRecoverableFields,
@@ -59,31 +60,12 @@ export type Gateway = ReturnType<typeof createXianyuClient>;
 type AuthorizedShop = Awaited<ReturnType<Gateway["shops"]>>[number];
 type Tx = Prisma.TransactionClient;
 
-type SyncExpected = {
-  action: "create" | "publish" | "edit" | "editPrice" | "downShelf" | "sell";
-  title?: string;
-  description?: string;
-  images?: string[];
-  priceCents?: number;
-  targetStatus?: number;
-  requestedAt: number;
-};
-
 const CODM_GAME_KEY: GameKey = DEFAULT_GAME_KEY;
 const VERIFY_TIMEOUT_MS = 120_000;
 const TX_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const;
 
 export const xianyuWriteEnabled = () =>
   process.env.XIANYU_WRITE_ENABLED === "true";
-
-function parseExpected(value: Prisma.JsonValue | null): SyncExpected | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.action !== "string" || typeof raw.requestedAt !== "number") {
-    return null;
-  }
-  return raw as unknown as SyncExpected;
-}
 
 async function upsertAlert(
   tx: Pick<Tx, "xianyuAlert">,
@@ -185,646 +167,990 @@ function sameImages(a: string[], b: string[]) {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-function isExpectedConverged(
-  expected: SyncExpected,
-  remote: {
-    title: string;
-    description: string;
-    images: string[];
-    priceCents: number;
-    status: number;
-    publishStatus: number | null;
-    itemId: string | null;
-  },
-): boolean {
-  if (
-    remote.status === XIANYU_REMOTE_STATUS.sold ||
-    remote.status === XIANYU_REMOTE_STATUS.deleted
-  ) {
-    return true;
-  }
-
-  if (expected.action === "downShelf" || expected.action === "sell") {
-    return remote.status !== XIANYU_REMOTE_STATUS.listed;
-  }
-
-  if (expected.action === "publish") {
-    if (
-      remote.status !== XIANYU_REMOTE_STATUS.listed ||
-      (remote.publishStatus !== null && remote.publishStatus !== 3) ||
-      !remote.itemId
-    ) {
-      return false;
-    }
-  }
-
-  if (
-    expected.priceCents !== undefined &&
-    remote.priceCents !== expected.priceCents
-  ) {
-    return false;
-  }
-  if (expected.title !== undefined && remote.title !== expected.title) {
-    return false;
-  }
-  if (
-    expected.description !== undefined &&
-    remote.description !== expected.description
-  ) {
-    return false;
-  }
-  if (
-    expected.images !== undefined &&
-    !sameImages(remote.images, expected.images)
-  ) {
-    return false;
-  }
-  return true;
+type Shops = Awaited<ReturnType<Gateway["shops"]>>;
+export function shopActive(s: Shops[number]) {
+  const now = Date.now() / 1000;
+  return (
+    s.is_valid &&
+    Number(s.authorize_expires) > now &&
+    (s.valid_end_time == null || s.valid_end_time > now)
+  );
 }
-
-export async function syncShops(gateway?: Gateway) {
-  const sdk = gateway ?? configuredXianyuClient();
-  const shops = await sdk.shops();
-
-  for (const shop of shops) {
+async function persistShops(shops: Shops) {
+  for (const s of shops) {
     const info = {
-      username: shop.user_name,
-      name: shop.shop_name || shop.user_name,
-      valid: shop.is_valid,
+      username: s.user_name,
+      name: s.shop_name || s.user_name,
+      valid: s.is_valid,
+      authorizeExpires: s.authorize_expires,
+      userIdentity: s.user_identity,
+      userNick: s.user_nick,
+      serviceSupport: s.service_support,
+      isDepositEnough: s.is_deposit_enough,
+      isPro: s.is_pro,
+      isTrial: s.is_trial,
+      validEndTime: s.valid_end_time,
+      itemBizTypes: s.item_biz_types,
+      rawData: json(s),
+      lastSeenAt: new Date(),
     };
     await prisma.xianyuShop.upsert({
-      where: { id: shop.authorize_id },
-      create: { id: shop.authorize_id, ...info },
+      where: { id: s.authorize_id },
+      create: { id: s.authorize_id, ...info },
       update: info,
     });
   }
-
+}
+export async function syncShops(gateway?: Gateway) {
+  const shops = await (gateway ?? configuredXianyuClient()).shops();
+  await persistShops(shops);
+  await prisma.xianyuShop.updateMany({
+    where: { id: { notIn: shops.map((s) => s.authorize_id) } },
+    data: { lastSeenAt: null },
+  });
+  for (const s of shops) {
+    const key = "shop/" + s.authorize_id;
+    if (
+      !shopActive(s) ||
+      Number(s.authorize_expires) < Date.now() / 1000 + 7 * 86400
+    )
+      await upsertAlert(prisma, key, {
+        message:
+          s.user_name +
+          (shopActive(s)
+            ? " 授权将在七天内到期"
+            : " 授权或订购已失效，请核对店铺资质"),
+      });
+    else await clearAlert(prisma, key);
+  }
   return listLocalShops();
 }
-
+export const listPublishTemplates = () =>
+  prisma.xianyuPublishTemplate.findMany({ orderBy: { name: "asc" } });
 export async function listLocalShops() {
   const [shops, templates, counts] = await Promise.all([
-    prisma.xianyuShop.findMany({
-      orderBy: [{ valid: "desc" }, { name: "asc" }],
-    }),
-    prisma.xianyuPublishTemplate.findMany({
-      select: { shopId: true, productId: true },
-    }),
+    prisma.xianyuShop.findMany({ orderBy: { name: "asc" } }),
+    listPublishTemplates(),
     prisma.xianyuProduct.groupBy({
       by: ["shopId"],
-      where: { ignored: false },
+      where: { remoteStatus: { not: -1 } },
       _count: { _all: true },
     }),
   ]);
-
-  const templateMap = new Map(templates.map((t) => [t.shopId, t.productId]));
-  const countMap = new Map(counts.map((c) => [c.shopId, c._count._all]));
-
-  return shops.map((shop) => ({
-    id: shop.id,
-    username: shop.username,
-    name: shop.name,
-    valid: shop.valid,
-    updatedAt: shop.updatedAt.toISOString(),
-    templateProductId: templateMap.get(shop.id) ?? null,
-    productCount: countMap.get(shop.id) ?? 0,
+  return shops.map((s) => ({
+    id: s.id,
+    name: s.name,
+    username: s.username,
+    valid: !!s.lastSeenAt && Number(s.authorizeExpires) > Date.now() / 1000,
+    subscribed:
+      s.valid &&
+      (s.validEndTime === null || Number(s.validEndTime) > Date.now() / 1000),
+    expires: Number(s.authorizeExpires),
+    subscribedUntil: Number(s.validEndTime),
+    services: s.serviceSupport,
+    deposit: s.isDepositEnough,
+    business: s.itemBizTypes,
+    nick: s.userNick,
+    trial: s.isTrial,
+    pro: s.isPro,
+    updatedAt: s.updatedAt.toISOString(),
+    productCount: counts.find((v) => v.shopId === s.id)?._count._all ?? 0,
+    templates: templates.filter((t) => t.shopId === s.id),
+    templateProductId:
+      templates.find((t) => t.shopId === s.id && t.isDefault)?.productId ??
+      null,
   }));
 }
+export async function getShopPublishOptions(gateway?: Gateway) {
+  let shops = await listLocalShops();
+  if (!shops.length && gateway) shops = await syncShops(gateway);
+  return {
+    writeEnabled: xianyuWriteEnabled(),
+    autoShowInShop: (await syncSettings()).autoShowInShop,
+    shops: shops.map((s) => ({
+      ...s,
+      valid: s.valid && s.subscribed && !!s.business?.split(",").includes("2"),
+      hasTemplate: s.templates.length > 0,
+    })),
+  };
+}
+type TemplateEdit = {
+  id?: string;
+  version?: number;
+  replacement?: string;
+  actor?: number;
+  operation?: "save" | "default" | "delete" | "check";
+  gateway?: Gateway;
+};
+async function validateProfile(
+  raw: unknown,
+  shopId: string,
+  gateway?: Gateway,
+) {
+  const parsed = publicationProfile.safeParse(raw);
+  if (!parsed.success)
+    throw new DomainError(
+      "INCOMPLETE",
+      "请完善模板字段 " +
+        parsed.error.issues
+          .map((i) => {
+            const label: Record<string, string> = {
+              sp_biz_type: "行业",
+              channel_cat_id: "商品类目",
+              province: "省份",
+              city: "城市",
+              district: "区县",
+              item_biz_type: "商品类型",
+              shops: "发货地区",
+            };
+            return label[String(i.path.at(-1))] ?? i.path.join(".");
+          })
+          .join("、"),
+    );
+  const p = parsed.data;
+  if (
+    p.shops.length !== 1 ||
+    p.shops[0]?.authorize_id !== shopId ||
+    [24, 27].includes(p.sp_biz_type)
+  )
+    throw new DomainError("PROFILE", "仅支持同店普通单规格商品", 409);
+  const sdk = gateway ?? configuredXianyuClient();
+  const shops = await sdk.shops();
+  validShop(shops, shopId, p.shops[0].service_support);
+  if (
+    !(await sdk.categories(2, p.sp_biz_type)).some(
+      (c) =>
+        c.channel_cat_id === p.channel_cat_id &&
+        c.sp_biz_type === p.sp_biz_type,
+    )
+  )
+    throw new DomainError("CATEGORY", "商品类目已失效，请重新选择", 409);
+  await validateCategory(sdk, p.sp_biz_type, p.channel_cat_id, p.channel_pv);
+  return { profile: { ...p, stock: 1 }, shops };
+}
 
-export const listPublishTemplates = () =>
-  prisma.xianyuPublishTemplate.findMany({
-    select: { shopId: true, productId: true },
+export async function putTemplate(
+  shopId: string,
+  name: string,
+  raw: unknown,
+  isDefault: boolean,
+  productId?: string,
+  opts: TemplateEdit = {},
+) {
+  const { id, version, actor, operation = "save", replacement } = opts;
+  const previous = id
+    ? await prisma.xianyuPublishTemplate.findFirst({ where: { id, shopId } })
+    : null;
+  if (id && (!previous || previous.version !== version)) throw stale();
+  if (productId && operation === "save") {
+    const source = await prisma.xianyuProduct.findFirst({
+      where: {
+        shopId,
+        productId,
+        specType: 1,
+        itemBizType: 2,
+        remoteStatus: { not: -1 },
+      },
+      select: { id: true },
+    });
+    if (!source)
+      throw new DomainError("PROFILE", "来源必须是同店普通单规格商品", 409);
+  }
+  if (!previous && operation !== "save") throw stale();
+  const parsed = templateDraft.safeParse(
+    operation === "save" ? raw : previous?.profile,
+  );
+  if (!parsed.success && operation === "save")
+    throw new DomainError("PROFILE", "请检查模板参数和地区格式");
+  const profile = parsed.success
+    ? parsed.data
+    : { item_biz_type: 2 as const, shops: [{ authorize_id: shopId }] };
+  if (profile.shops[0]?.authorize_id !== shopId) throw stale();
+  const check: {
+    validity: string;
+    checkedAt: Date | null;
+    issue: string | null;
+    checkError: string | null;
+  } = {
+    validity: "unchecked",
+    checkedAt: null,
+    issue: null,
+    checkError: null,
+  };
+  if (operation === "save" || operation === "check") {
+    try {
+      await validateProfile(profile, shopId, opts.gateway);
+      check.validity = "valid";
+      check.checkedAt = new Date();
+    } catch (e) {
+      if (e instanceof DomainError) {
+        check.validity =
+          e.code === "INCOMPLETE" || e.status === 400
+            ? "incomplete"
+            : "invalid";
+        check.issue = e.message;
+        check.checkedAt = new Date();
+      } else {
+        if (previous && operation === "check")
+          Object.assign(check, {
+            validity: previous.validity,
+            issue: previous.issue,
+            checkedAt: previous.checkedAt,
+          });
+        check.checkError = "暂时无法校验，请重试";
+      }
+    }
+  }
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<
+      unknown[]
+    >`SELECT authorize_id FROM xianyu_shops WHERE authorize_id=${shopId} FOR UPDATE`;
+    if (!rows.length) throw stale();
+    const table = tx.xianyuPublishTemplate,
+      all = await table.findMany({ where: { shopId } });
+    const current = all.find((t) => t.id === id);
+    if (id && (!current || current.version !== version)) throw stale();
+    const where = { id };
+    let result;
+    if (operation === "delete" && current) {
+      if (
+        current.isDefault &&
+        all.length > 1 &&
+        !all.some((t) => t.id === replacement && t.id !== id)
+      )
+        throw new DomainError("DEFAULT", "请指定接替的默认模板");
+      result = await table.delete({ where });
+      if (current.isDefault && all.length > 1)
+        await table.update({
+          where: { id: replacement },
+          data: { isDefault: true, version: { increment: 1 } },
+        });
+    } else if (operation === "check")
+      result = await table.update({ where, data: check });
+    else {
+      const primary =
+        operation === "default" ||
+        isDefault ||
+        !all.length ||
+        !!current?.isDefault;
+      if (primary)
+        await table.updateMany({
+          where: { shopId, isDefault: true, NOT: id ? { id } : undefined },
+          data: { isDefault: false, version: { increment: 1 } },
+        });
+      if (
+        operation === "save" &&
+        all.some((t) => t.name === name && t.id !== id)
+      )
+        throw new DomainError(
+          "NAME",
+          "同店模板名称重复，请更名或编辑原模板",
+          409,
+        );
+      const data = {
+        ...check,
+        profile: json(profile),
+        name,
+        isDefault: primary,
+        productId,
+      };
+      result = current
+        ? await table.update({
+            where,
+            data: {
+              ...(operation === "save" ? data : { isDefault: true }),
+              version: { increment: 1 },
+            },
+          })
+        : await table.create({ data: { ...data, shopId } });
+    }
+    await record(
+      tx,
+      actor,
+      {
+        delete: "删除商品模板",
+        default: "设置默认模板",
+        check: "检查商品模板",
+        save: productId
+          ? "提取商品模板"
+          : current
+            ? "编辑商品模板"
+            : "新建商品模板",
+      }[operation],
+      undefined,
+      {
+        shopId,
+        templateId: result.id,
+        version: result.version,
+        replacement,
+        productId,
+      },
+    );
+    return result;
   });
-
-export async function savePublishTemplate(
+}
+export async function extractPublishTemplate(
   productId: string,
   shopId: string,
   updated?: number,
   gateway?: Gateway,
 ) {
   const sdk = gateway ?? configuredXianyuClient();
-  const [product, shops] = await Promise.all([
-    sdk.detail(productId),
-    sdk.shops(),
-  ]);
-  if (updated !== undefined && product.update_time !== updated)
-    throw new DomainError("STALE_LISTING", "商品已更新，请先刷新商品详情", 409);
-  const shop = shops.find((s) => s.authorize_id === shopId && s.is_valid);
+  const [d, shops] = await Promise.all([sdk.detail(productId), sdk.shops()]);
+  if (updated !== undefined && updated !== d.update_time) throw stale();
+  const target = shops.find((s) => s.authorize_id === shopId && shopActive(s));
   const profile =
-    shop &&
+    target &&
     profileFromDetail(
       {
-        ...product,
-        publish_shop: product.publish_shop?.filter(
-          (row) => row.user_name === shop.user_name,
+        ...d,
+        publish_shop: d.publish_shop?.filter(
+          (r) => r.user_name === target.user_name,
         ),
       },
       shops,
     );
-  if (!profile)
-    throw new DomainError(
-      "PROFILE",
-      "店铺授权、类目或发货地区无效，请选择其他同店商品保存模板",
-      409,
-    );
-  const info = {
-    username: shop.user_name,
-    name: shop.shop_name || shop.user_name,
-    valid: shop.is_valid,
-  };
-  await prisma.$transaction([
-    prisma.xianyuShop.upsert({
-      where: { id: shopId },
-      create: { id: shopId, ...info },
-      update: info,
-    }),
-    prisma.xianyuPublishTemplate.upsert({
-      where: { shopId },
-      create: { shopId, productId, profile },
-      update: { productId, profile },
-    }),
-  ]);
-}
-
-export async function getShopPublishOptions(gateway?: Gateway) {
-  let shops = await listLocalShops();
-  if (shops.length === 0 && gateway) {
-    shops = await syncShops(gateway);
-  }
-  return {
-    writeEnabled: xianyuWriteEnabled(),
-    shops: shops.map((s) => ({
-      id: s.id,
-      name: s.name,
-      username: s.username,
-      valid: s.valid,
-      hasTemplate: !!s.templateProductId,
-      templateProductId: s.templateProductId,
-    })),
-  };
-}
-
-async function resolveProfileForShop(shopId: string) {
-  const row = await prisma.xianyuPublishTemplate.findUnique({
-    where: { shopId },
-  });
-  const parsed = publicationProfile.safeParse(row?.profile);
   if (
-    !parsed.success ||
-    parsed.data.shops.length !== 1 ||
-    parsed.data.shops[0]?.authorize_id !== shopId
-  ) {
-    throw new DomainError(
-      "PROFILE",
-      "请先在「店铺管理」或商品列表中为该店铺保存有效发布模板",
-      409,
+    !profile ||
+    profile.shops.length !== 1 ||
+    [24, 27].includes(d.sp_biz_type ?? 0) ||
+    d.spec_type !== 1 ||
+    d.sku_items?.length
+  )
+    throw new DomainError("PROFILE", "模板需要有效授权的普通单规格商品", 409);
+  await validateProfile(profile, shopId, sdk);
+  await persistShops(shops);
+  return templateDraft.parse(profile);
+}
+function stale() {
+  return new DomainError(
+    "STALE_LISTING",
+    "商品已变化，请核对最新数据后再提交，当前输入已保留",
+    409,
+  );
+}
+function json(v: unknown): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(v));
+}
+function cents(n: number) {
+  return BigInt(new Prisma.Decimal(n).mul(100).toFixed(0));
+}
+function stable(x: unknown): string {
+  if (Array.isArray(x)) return "[" + x.map(stable).join(",") + "]";
+  if (typeof x === "object" && x !== null)
+    return (
+      "{" +
+      Object.entries(x)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([k, v]) => JSON.stringify(k) + ":" + stable(v))
+        .join(",") +
+      "}"
     );
-  }
-  return parsed.data;
+  return JSON.stringify(x);
 }
-
-function buildXianyuUrl(itemId: string | null) {
-  return itemId ? `https://www.goofish.com/item?id=${itemId}` : null;
+function hash(d: ProductDetail) {
+  return createHash("sha256")
+    .update(stable(parseExact(rawDetail(d))))
+    .digest("hex");
 }
-
-function extractItemId(
-  row?: NonNullable<ProductDetail["publish_shop"]>[number],
-): string | null {
-  const raw = row?.item_id;
-  if (raw === null || raw === undefined || raw === 0 || raw === "0")
-    return null;
-  return String(raw);
+function parseExact(raw: string) {
+  return JSON.parse(raw, (_key, v: unknown, ctx?: { source?: string }) =>
+    typeof v === "number" && Number.isInteger(v) && !Number.isSafeInteger(v)
+      ? ctx?.source
+      : v,
+  );
 }
-
-async function resolveShopForDetail(
-  detail: ProductDetail,
-  sdk: Gateway,
-  cachedShops?: AuthorizedShop[],
-): Promise<{
-  shop: { id: string; username: string; name: string; valid: boolean };
-  row: NonNullable<ProductDetail["publish_shop"]>[number];
-} | null> {
-  const rows = detail.publish_shop ?? [];
-  if (rows.length === 0) return null;
-  if (rows.length > 1) {
-    throw new DomainError(
-      "MULTI_SHOP",
-      `闲管家商品 ${detail.product_id} 关联了多个店铺，暂不自动接管`,
-      409,
-    );
-  }
-  const row = rows[0]!;
-  const shops = cachedShops ?? (await sdk.shops());
-  const remoteShop = shops.find((s) => s.user_name === row.user_name);
-  if (remoteShop) {
-    return {
-      shop: {
-        id: remoteShop.authorize_id,
-        username: remoteShop.user_name,
-        name: remoteShop.shop_name || remoteShop.user_name,
-        valid: remoteShop.is_valid,
-      },
-      row,
-    };
-  }
-  const localShop = await prisma.xianyuShop.findFirst({
-    where: { username: row.user_name },
+async function lock(tx: Tx, id: bigint) {
+  await tx.$queryRaw`SELECT id FROM xianyu_products WHERE id=${id} FOR UPDATE`;
+  return tx.xianyuProduct.findUniqueOrThrow({
+    where: { id },
+    include: { shop: true },
   });
-  if (localShop) {
-    return {
-      shop: {
-        id: localShop.id,
-        username: localShop.username,
-        name: localShop.name,
-        valid: localShop.valid,
-      },
-      row,
-    };
-  }
-  return null;
 }
+async function changeEmail(
+  tx: Tx,
+  id: bigint,
+  from: string | null,
+  to: string | null,
+  reason: string,
+  actor?: number,
+  op: string = randomUUID(),
+) {
+  if (from === to) return;
+  for (const address of [from, to].filter((a): a is string => !!a).sort())
+    await tx.$queryRaw`SELECT id FROM codm_emails WHERE prefix||postfix=${address} FOR UPDATE`;
+  if (to) await assertOptionalEmailForWrite(tx, to, id);
+  await tx.productExtension.update({ where: { id }, data: { email: to } });
+  await tx.productEmailHistory.create({
+    data: {
+      localId: id,
+      oldEmail: from,
+      newEmail: to,
+      actor,
+      reason,
+      operationId: op,
+    },
+  });
+  for (const address of [from, to])
+    if (address)
+      await syncEmailBindStatusFromProducts(tx, address, CODM_GAME_KEY);
+}
+async function confirm(
+  tx: Tx,
+  row: XianyuProduct,
+  cycle: number,
+  input?: AdminAccountSellInput,
+  actor?: number,
+) {
+  const auto = !input;
+  const eventKey = auto ? "remote-sold/" + row.id + "/" + cycle : randomUUID();
+  const sale = await tx.productSale.create({
+    data: {
+      eventKey,
+      localId: row.id,
+      method: auto ? "remote" : "manual",
+      saleSource: input?.saleSource ?? (auto ? "xianyu" : "other"),
+      soldAt: input?.soldAt ? new Date(input.soldAt) : null,
+      soldPrice: input ? cents(input.soldPrice) : null,
+      cost: row.costPrice?.mul(100).toFixed(0)
+        ? BigInt(row.costPrice.mul(100).toFixed(0))
+        : null,
+      remark: input?.remark,
+      confirmedBy: actor,
+    },
+  });
+  await changeEmail(tx, row.id, row.email, null, "成交释放", actor, eventKey);
+  await record(tx, actor, "确认售出", Number(row.id), {
+    saleId: sale.id,
+    source: sale.saleSource,
+    price: input?.soldPrice ?? null,
+    time: input?.soldAt ?? null,
+  });
+  await clearAlert(tx, "review/" + row.id);
+  if (!sale.soldAt || sale.soldPrice === null)
+    await upsertAlert(tx, "sale/" + row.id, {
+      localId: row.id,
+      productId: row.productId,
+      message: "已成交，请补录实际成交价和时间",
+    });
+}
+type Expected = {
+  action: string;
+  requestId: string;
+  requestedAt: number;
+  patch?: Record<string, unknown>;
+  schedule?: string;
+};
+function converged(expected: Expected, d: ProductDetail) {
+  if (expected.action === "delete") return d.product_status === -1;
+  if (expected.action === "publish")
+    return (
+      d.product_status === 22 &&
+      d.publish_status === 3 &&
+      d.publish_shop?.some((r) => r.status === 1 && Number(r.item_id) > 0)
+    );
+  if (expected.action === "downShelf" || expected.action === "sell")
+    return d.product_status !== 22;
 
+  return Object.entries(expected.patch ?? {}).every(([key, v]) =>
+    key === "publish_shop"
+      ? (v as Record<string, unknown>[]).every((p) =>
+          d.publish_shop?.some((r) =>
+            Object.entries(p).every(
+              ([field, value]) =>
+                stable(r[field as keyof typeof r]) === stable(value),
+            ),
+          ),
+        )
+      : stable(d[key as keyof ProductDetail]) === stable(v),
+  );
+}
+type ListMeta = {
+  source?: number;
+  spec_type?: number;
+  district_id?: number;
+  update_time?: number;
+  task_result?: number;
+  err_msg?: string;
+  err_code?: string;
+  task_time?: number;
+  task_type?: number;
+  user_name?: string;
+};
+function projectListing(
+  r: NonNullable<ProductDetail["publish_shop"]>[number],
+  shops: Shops,
+  position: number,
+) {
+  const matches = shops.filter((s) => s.user_name === r.user_name);
+  return {
+    position,
+    userName: r.user_name,
+    authorizeId: matches.length === 1 ? matches[0]?.authorize_id : null,
+    itemId:
+      r.item_id === undefined
+        ? undefined
+        : r.item_id && r.item_id !== "0"
+          ? String(r.item_id)
+          : null,
+    status: r.status,
+    province: r.province,
+    city: r.city,
+    district: r.district,
+    title: r.title,
+    content: r.content,
+    images: r.images === null ? Prisma.DbNull : r.images,
+    whiteImages: r.white_images,
+    serviceSupport: r.service_support,
+    expressWay: r.express_way,
+    isSelfPickup: r.is_self_pickup,
+  };
+}
 export async function syncProductById(
   productId: string,
   source = "sync",
   gateway?: Gateway,
-  cachedShops?: AuthorizedShop[],
+  cachedShops?: Shops,
   shopSynced = false,
-): Promise<{ action: string; product: XianyuProduct | null }> {
+  meta: ListMeta = {},
+  previewHash?: string,
+  version?: string,
+) {
   const sdk = gateway ?? configuredXianyuClient();
-  const detail = await sdk.detail(productId);
-  const existing = await prisma.xianyuProduct.findUnique({
+  const previous = await prisma.xianyuMirror.findUnique({
     where: { productId },
-    include: { shop: true },
   });
-
-  // Explicitly deleted on Xianyu
-  if (detail.product_status === XIANYU_REMOTE_STATUS.deleted) {
-    if (!existing) {
-      return { action: "跳过已删除远端商品", product: null };
-    }
-    const updated = await prisma.$transaction(async (tx) => {
-      const next = await tx.xianyuProduct.update({
-        where: { id: existing.id },
+  const fallback = previous
+    ? {
+        title: previous.title,
+        price: Number(previous.price),
+        stock: previous.stock,
+      }
+    : undefined;
+  let d: ProductDetail;
+  try {
+    d = await sdk.detail(productId, fallback);
+  } catch (error) {
+    if (error instanceof XianyuError && error.message.includes("格式异常")) {
+      await prisma.productSyncState.updateMany({
+        where: { product: { productId } },
         data: {
-          remoteStatus: XIANYU_REMOTE_STATUS.deleted,
-          publishStatus: detail.publish_status ?? existing.publishStatus,
-          remoteUpdateTime: BigInt(detail.update_time),
-          showInShop: false,
-          syncState: XIANYU_SYNC_STATE.synced,
-          syncExpected: Prisma.DbNull,
-          syncMessage: null,
-          lastSyncedAt: new Date(),
+          protection: "invalid",
+          syncState: "failed",
+          syncMessage: error.message,
         },
       });
-      await clearAlerts(tx, [`urgent/${existing.id}`, `sync/${existing.id}`]);
-      if (existing.soldAt === null) {
-        await upsertAlert(tx, `deleted/${existing.id}`, {
-          productId,
-          localId: existing.id,
-          message: "商品已在闲鱼删除，已自动停止前台展示",
-        });
-      }
-      if (existing.remoteStatus !== XIANYU_REMOTE_STATUS.deleted) {
-        await writeSyncLog(tx, {
-          direction: "in",
-          source,
-          action: "远端删除",
-          result: "done",
-          localId: existing.id,
-          serialNumber: existing.serialNumber,
-          productId,
-          shopId: existing.shopId,
-          changes: {
-            before: { remoteStatus: existing.remoteStatus },
-            after: { remoteStatus: XIANYU_REMOTE_STATUS.deleted },
-          },
-        });
-      }
-      return next;
-    }, TX_OPTIONS);
-    return { action: "已同步远端删除状态", product: updated };
-  }
-
-  let resolved: Awaited<ReturnType<typeof resolveShopForDetail>>;
-  try {
-    resolved = await resolveShopForDetail(detail, sdk, cachedShops);
-  } catch (error) {
-    if (error instanceof DomainError && error.code === "MULTI_SHOP") {
-      await upsertAlert(prisma, `multi-shop/${productId}`, {
+      await upsertAlert(prisma, "invalid/" + productId, {
         productId,
-        localId: existing?.id ?? null,
         message: error.message,
       });
-      await writeSyncLog(prisma, {
-        direction: "in",
-        source,
-        action: "跳过多店商品",
-        result: "failed",
-        message: error.message,
-        localId: existing?.id ?? null,
-        productId,
-      });
-      return { action: "跳过多店商品", product: existing };
     }
     throw error;
   }
+  const shops = cachedShops ?? (await sdk.shops());
+  if (!shopSynced) await persistShops(shops);
+  const digest = hash(d);
+  if (previewHash && previewHash !== digest) throw stale();
 
-  if (!resolved) {
-    return { action: "未匹配授权店铺", product: existing };
-  }
-
-  const { shop, row } = resolved;
-  const fields = remoteFields(detail, row);
-  const itemId = extractItemId(row);
-  const priceNumber = Number((fields.priceCents / 100).toFixed(2));
-  const xianyuUrl = buildXianyuUrl(itemId) ?? existing?.xianyuUrl ?? null;
-
-  // Check if an in-flight outbound write is still verifying
-  if (existing && existing.syncState === XIANYU_SYNC_STATE.verifying) {
-    const expected = parseExpected(existing.syncExpected);
-    if (expected) {
-      const converged = isExpectedConverged(expected, {
-        title: fields.title,
-        description: fields.description,
-        images: fields.images,
-        priceCents: fields.priceCents,
-        status: fields.status,
-        publishStatus: detail.publish_status ?? null,
-        itemId,
-      });
-
-      if (!converged && Date.now() - expected.requestedAt < VERIFY_TIMEOUT_MS) {
-        await prisma.xianyuProduct.update({
-          where: { id: existing.id },
-          data: { lastSyncedAt: new Date() },
+  let verifiedSameSecond = false;
+  if (previous?.snapshotId && previous.updateTime === BigInt(d.update_time)) {
+    const snap = await prisma.productSnapshot.findUnique({
+      where: { id: previous.snapshotId },
+    });
+    if (snap?.contentHash !== digest) {
+      if (hash(await sdk.detail(productId, fallback)) !== digest) {
+        const message = "同秒详情不一致，已暂停销售，请重新核对";
+        const affected = await prisma.productSyncState.updateMany({
+          where: {
+            id: previous.id,
+            product: { snapshotId: previous.snapshotId },
+          },
+          data: {
+            protection: "conflict",
+            syncState: "failed",
+            syncMessage: message,
+          },
         });
-        return { action: "等待闲鱼异步生效确认", product: existing };
+        if (affected.count)
+          await upsertAlert(prisma, "sync/" + previous.id, {
+            localId: previous.id,
+            productId,
+            message,
+          });
+        throw stale();
       }
-
-      if (!converged) {
-        // Timed out: accept remote truth and mark failed so admin can inspect
-        const updated = await prisma.$transaction(async (tx) => {
-          const next = await applyRemoteSnapshot(tx, {
-            existing,
-            shop,
-            shopSynced,
-            productId,
-            itemId,
-            xianyuUrl,
-            fields,
-            priceNumber,
-            detail,
-            syncState: XIANYU_SYNC_STATE.failed,
-            syncMessage: "闲鱼异步确认超时，已回读远端最新状态，请核对",
-            source,
-          });
-          await upsertAlert(tx, `sync/${existing.id}`, {
-            productId,
-            localId: existing.id,
-            message: "闲鱼异步确认超时，已回读远端最新状态，请核对",
-          });
-          await writeSyncLog(tx, {
-            direction: "out",
-            source,
-            action: "写入回查超时",
-            result: "failed",
-            message: "闲鱼异步确认超时，已回读远端最新状态",
-            localId: existing.id,
-            serialNumber: existing.serialNumber,
-            productId,
-            shopId: shop.id,
-          });
-          return next;
-        }, TX_OPTIONS);
-        return { action: "回查超时已回读远端", product: updated };
-      }
+      verifiedSameSecond = true;
     }
   }
-
-  const result = await prisma.$transaction(async (tx) => {
-    const wasVerifying = existing?.syncState === XIANYU_SYNC_STATE.verifying;
-    const next = await applyRemoteSnapshot(tx, {
-      existing,
-      shop,
-      shopSynced,
-      productId,
-      itemId,
-      xianyuUrl,
-      fields,
-      priceNumber,
-      detail,
-      syncState: XIANYU_SYNC_STATE.synced,
-      syncMessage: null,
-      source,
-    });
-    if (wasVerifying) {
-      await clearAlert(tx, `sync/${next.id}`);
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${productId},0))`;
+    const old = await tx.xianyuMirror.findUnique({ where: { productId } });
+    const before = old ? await lock(tx, old.id) : null;
+    if (version && before?.updatedAt.toISOString() !== version) throw stale();
+    const state = old
+      ? await tx.productSyncState.findUniqueOrThrow({ where: { id: old.id } })
+      : null;
+    if (old && old.updateTime > BigInt(d.update_time) && previewHash)
+      throw stale();
+    if (old && old.updateTime > BigInt(d.update_time)) {
+      await writeSyncLog(tx, {
+        direction: "in",
+        source,
+        action: "忽略旧版本",
+        result: "skipped",
+        localId: old.id,
+        productId,
+        changes: { incoming: d.update_time, current: String(old.updateTime) },
+      });
+      return { action: "忽略旧版本", product: before };
+    }
+    const snapshot = before?.snapshotId
+      ? await tx.productSnapshot.findUnique({
+          where: { id: before.snapshotId },
+        })
+      : null;
+    const changed = snapshot?.contentHash !== digest;
+    if (
+      changed &&
+      snapshot &&
+      old?.updateTime === BigInt(d.update_time) &&
+      (!verifiedSameSecond || previous?.snapshotId !== snapshot.id)
+    )
+      throw stale();
+    const first = state
+      ? !state.baseline
+      : source === "full" || source === "migration" || source === "repair";
+    const status = d.product_status;
+    const rows = d.publish_shop?.map((r, i) => projectListing(r, shops, i));
+    const active = rows?.filter((r) => r.status === 1) ?? [];
+    const known =
+      [-1, 21, 22, 23, 31, 33, 36].includes(status) &&
+      (status === -1 ||
+        [-1, 1, 2, 3, 4, 5, 9].includes(d.publish_status ?? -2));
+    const ambiguous =
+      status !== -1 &&
+      (active.length > 1 ||
+        (active.length === 1
+          ? !active[0]?.authorizeId
+          : !!rows?.some((r) => !r.authorizeId)) ||
+        (status === 33 && !rows?.length) ||
+        (status === 22 && (!active[0]?.authorizeId || !active[0].itemId)));
+    const issue = !known ? "unknown" : ambiguous ? "listing" : null;
+    const listed = status === 22 && d.publish_status === 3 && !issue;
+    const cycle = (state?.cycle ?? 0) + (listed && !state?.inCycle ? 1 : 0);
+    let handled = state?.handled ?? null;
+    let review = state?.review ?? null;
+    const auto =
+      status === 33 &&
+      !issue &&
+      !first &&
+      handled !== cycle &&
+      review !== "history" &&
+      !before?.saleId;
+    if (status === 33 && !issue) handled = cycle;
+    if (first && status === 33 && !before?.saleId) review = "history";
+    if (!first && !before?.saleId && review !== "history" && known) {
+      if (before?.remoteStatus === 22 && status === 31) review = "down";
+      else if (before?.remoteStatus !== 23 && status === 23) review = "stock";
+      else if (status !== 31 && status !== 23) review = null;
+    }
+    const saved = state?.syncExpected as Expected | null;
+    const expected = saved?.requestId ? saved : null;
+    const done = !!expected && !issue && converged(expected, d);
+    const failed =
+      expected &&
+      !done &&
+      meta.task_result === 2 &&
+      Number(meta.task_time) >= Math.floor(expected.requestedAt / 1000) &&
+      (meta.user_name === undefined ||
+        rows?.some((a) => a.userName === meta.user_name)) &&
+      (expected.action === "publish"
+        ? [10, 11].includes(meta.task_type ?? 0)
+        : expected.action === "edit" && meta.task_type === 13);
+    const scheduled = expected?.schedule
+      ? Date.parse(expected.schedule.replace(" ", "T") + "+08:00")
+      : 0;
+    const timeout =
+      expected &&
+      !done &&
+      Date.now() - Math.max(scheduled || 0, expected.requestedAt) >
+        VERIFY_TIMEOUT_MS;
+    const scheduleMessage =
+      scheduled && !done && Date.now() < scheduled
+        ? (d.specify_publish_time === expected?.schedule
+            ? "已确认排期 "
+            : "等待确认排期 ") + expected?.schedule
+        : null;
+    const message = issue
+      ? "远端状态或刊登归属异常，暂停销售：" + issue
+      : failed
+        ? "平台发布失败 " + (meta.err_code ?? "") + " " + (meta.err_msg ?? "")
+        : timeout
+          ? "等待远端确认超时，请核实"
+          : null;
+    const pending = expected && !done && !failed && !timeout;
+    const protection =
+      issue ??
+      (state?.protection === "revoked" && status === 22 ? "revoked" : null);
+    const listFresh =
+      meta.update_time != null &&
+      meta.update_time >= Number(old?.listUpdateTime ?? 0);
+    const snapshotId = changed ? randomUUID() : before!.snapshotId!;
+    const data = {
+      title: d.title,
+      price: d.price,
+      productStatus: status,
+      publishStatus: d.publish_status,
+      updateTime: d.update_time,
+      stock: d.stock,
+      originalPrice: d.original_price,
+      expressFee: d.express_fee,
+      sold: d.sold,
+      itemBizType: d.item_biz_type,
+      spBizType: d.sp_biz_type,
+      channelCatId: d.channel_cat_id,
+      outerId: d.outer_id,
+      stuffStatus: d.stuff_status,
+      channelPv:
+        d.channel_pv === undefined
+          ? undefined
+          : d.channel_pv === null
+            ? Prisma.DbNull
+            : json(d.channel_pv),
+      detailImages: d.detail_images === null ? Prisma.DbNull : d.detail_images,
+      createTime: d.create_time,
+      onlineTime: d.online_time,
+      offlineTime: d.offline_time,
+      soldTime: d.sold_time,
+      specifyPublishTime: d.specify_publish_time,
+      specType: d.sku_items?.length
+        ? 2
+        : (d.spec_type ??
+          (source === "create" ? 1 : listFresh ? meta.spec_type : undefined)),
+      ...(listFresh
+        ? {
+            source: meta.source,
+            districtId: meta.district_id,
+            listUpdateTime: meta.update_time,
+          }
+        : {}),
+      snapshotId,
+      lastSyncedAt: new Date(),
+    };
+    const mirror = old
+      ? await tx.xianyuMirror.update({
+          where: { id: old.id },
+          data: {
+            ...data,
+            ...(!changed &&
+            (!listFresh ||
+              ((meta.spec_type ?? old.specType) === old.specType &&
+                (meta.source ?? old.source) === old.source &&
+                (meta.district_id ?? old.districtId) === old.districtId))
+              ? { updatedAt: old.updatedAt }
+              : {}),
+          },
+        })
+      : await tx.xianyuMirror.create({
+          data: { ...data, productId, extension: { create: {} } },
+        });
+    const id = mirror.id;
+    if (changed) {
+      await tx.productSnapshot.create({
+        data: {
+          id: snapshotId,
+          localId: id,
+          source,
+          payloadText: rawDetail(d),
+          contentHash: digest,
+        },
+      });
+    }
+    if (rows || d.publish_shop === null) {
+      const previousRows = await tx.productListing.findMany({
+        where: { localId: id },
+        orderBy: { position: "asc" },
+      });
+      if (
+        changed ||
+        previousRows.some((r, i) => r.authorizeId !== rows?.[i]?.authorizeId)
+      ) {
+        await tx.productListing.deleteMany({ where: { localId: id } });
+        if (rows?.length)
+          await tx.productListing.createMany({
+            data: rows.map((r) => {
+              const candidates = previousRows.filter(
+                (p) =>
+                  p.userName === r.userName &&
+                  (!r.itemId || !p.itemId || r.itemId === p.itemId),
+              );
+              const prior = candidates.length === 1 ? candidates[0] : undefined;
+              return {
+                ...(prior
+                  ? { ...prior, images: prior.images ?? Prisma.DbNull }
+                  : {}),
+                ...Object.fromEntries(
+                  Object.entries(r).filter(([, v]) => v !== undefined),
+                ),
+                position: r.position,
+                userName: r.userName,
+                localId: id,
+              };
+            }),
+          });
+        if (!changed)
+          await tx.xianyuMirror.update({
+            where: { id },
+            data: { updatedAt: new Date() },
+          });
+      }
+    }
+    if (changed) {
+      await writeSyncLog(tx, {
+        direction: "in",
+        source,
+        action: old ? "同步闲鱼变更" : "拉取闲鱼商品",
+        result: "done",
+        productId,
+        localId: id,
+        changes: {
+          snapshotId,
+          before: before?.remoteStatus ?? null,
+          after: status,
+        },
+      });
+    }
+    if (changed || source === "full")
+      await tx.productSnapshot.deleteMany({
+        where: {
+          localId: id,
+          id: { not: snapshotId },
+          observedAt: { lt: new Date(Date.now() - 90 * 86400000) },
+        },
+      });
+    const stateData = {
+      cycle,
+      handled,
+      review,
+      protection,
+      baseline: true,
+      inCycle: listed || (status === 22 && !!state?.inCycle),
+      syncState: message ? "failed" : pending ? "verifying" : "synced",
+      syncMessage: message ?? scheduleMessage,
+      syncExpected: pending ? json(expected) : Prisma.DbNull,
+    };
+    if (
+      !state ||
+      changed ||
+      state.syncState !== stateData.syncState ||
+      state.protection !== protection ||
+      state.syncMessage !== stateData.syncMessage ||
+      state.inCycle !== stateData.inCycle ||
+      state.handled !== handled ||
+      state.review !== review ||
+      done
+    )
+      await tx.productSyncState.upsert({
+        where: { id },
+        create: { id, ...stateData },
+        update: stateData,
+      });
+    if (expected?.requestId && !pending) {
       await writeSyncLog(tx, {
         direction: "out",
         source,
-        action: "写入确认生效",
-        result: "done",
-        localId: next.id,
-        serialNumber: next.serialNumber,
+        action: expected.action,
         productId,
-        shopId: shop.id,
+        localId: id,
+        result: done ? "done" : "failed",
+        message,
+        changes: { requestId: expected.requestId },
+      });
+      if (expected.action === "publish")
+        await tx.publicationRequest.updateMany({
+          where: { productId, stage: "publishing" },
+          data: done
+            ? { stage: "done", pending: Prisma.DbNull, message: null }
+            : failed
+              ? { stage: "ready", message }
+              : { stage: "verify", message },
+        });
+      await tx.xianyuOperation.updateMany({
+        where: { id: expected.requestId },
+        data: { result: done ? "confirmed" : "failed", message },
       });
     }
-    return next;
+    if (listed)
+      await tx.publicationRequest.updateMany({
+        where: { productId, stage: { in: ["verify", "ready"] } },
+        data: { stage: "done", pending: Prisma.DbNull, message: null },
+      });
+    if (review === "history") {
+      await upsertAlert(tx, "history/" + id, {
+        localId: id,
+        productId,
+        message: "历史成交证据待核实，请确认实际成交情况",
+      });
+      await tx.migrationReview.upsert({
+        where: { localId: id },
+        create: { localId: id, evidence: { status, snapshotId } },
+        update: {},
+      });
+    } else await clearAlert(tx, "history/" + id);
+    if (d.stock > 1 && status === 22)
+      await upsertAlert(tx, "stock/" + id, {
+        localId: id,
+        productId,
+        message: "库存大于 1，请核实重复销售风险",
+      });
+    else await clearAlert(tx, "stock/" + id);
+    if (auto)
+      await confirm(
+        tx,
+        before ?? (await tx.xianyuProduct.findUniqueOrThrow({ where: { id } })),
+        cycle,
+      );
+    if (message)
+      await upsertAlert(tx, "sync/" + id, { localId: id, productId, message });
+    else await clearAlerts(tx, ["sync/" + id, "invalid/" + productId]);
+    if (review && review !== "history")
+      await upsertAlert(tx, "review/" + id, {
+        localId: id,
+        productId,
+        message:
+          review === "stock"
+            ? "已售罄，请核实是否成交"
+            : "手动下架，请确认成交或暂时下架",
+      });
+    else await clearAlert(tx, "review/" + id);
+    if (before?.saleId && status === 22)
+      await upsertAlert(tx, "urgent/" + id, {
+        localId: id,
+        productId,
+        message: "已成交但远端仍在售，请立即核对并下架",
+      });
+    else await clearAlert(tx, "urgent/" + id);
+    if (
+      listed &&
+      d.stock > 0 &&
+      before?.showInShop &&
+      !before.serialNumber &&
+      !before.saleId &&
+      !before.ignored &&
+      review !== "history" &&
+      !protection
+    )
+      await tx.productExtension.update({
+        where: { id },
+        data: { serialNumber: await nextCodmSerial(tx) },
+      });
+    return {
+      action: old ? "已同步商品详情" : first ? "历史商品建档" : "已拉取新商品",
+      product: await tx.xianyuProduct.findUniqueOrThrow({ where: { id } }),
+    };
   }, TX_OPTIONS);
-
-  return {
-    action: existing ? "已同步商品详情" : "已拉取新商品",
-    product: result,
-  };
 }
-
-async function applyRemoteSnapshot(
-  tx: Tx,
-  params: {
-    existing: (XianyuProduct & { shop?: { name: string } }) | null;
-    shop: { id: string; username: string; name: string; valid: boolean };
-    shopSynced?: boolean;
-    productId: string;
-    itemId: string | null;
-    xianyuUrl: string | null;
-    fields: ReturnType<typeof remoteFields>;
-    priceNumber: number;
-    detail: ProductDetail;
-    syncState: string;
-    syncMessage: string | null;
-    source: string;
-  },
-): Promise<XianyuProduct> {
-  const {
-    existing,
-    shop,
-    shopSynced,
-    productId,
-    itemId,
-    xianyuUrl,
-    fields,
-    priceNumber,
-    detail,
-    syncState,
-    syncMessage,
-    source,
-  } = params;
-
-  if (!shopSynced) {
-    await tx.xianyuShop.upsert({
-      where: { id: shop.id },
-      create: shop,
-      update: { username: shop.username, name: shop.name, valid: shop.valid },
-    });
-  }
-
-  const isRemoteSold = fields.status === XIANYU_REMOTE_STATUS.sold;
-  const isRemoteSoldOut = fields.status === XIANYU_REMOTE_STATUS.soldOut;
-  const isRemoteListed = fields.status === XIANYU_REMOTE_STATUS.listed;
-  const alreadySoldLocally =
-    existing?.soldAt !== null && existing?.soldAt !== undefined;
-
-  let nextShowInShop = existing?.showInShop ?? false;
-  if (!isRemoteListed || alreadySoldLocally) {
-    nextShowInShop = false;
-  }
-
-  let nextEmail = existing?.email ?? null;
-  let releasedEmail: string | null = null;
-  if (isRemoteSold && nextEmail) {
-    releasedEmail = nextEmail;
-    nextEmail = null;
-  }
-
-  const nextSoldAt = isRemoteSold
-    ? (existing?.soldAt ?? new Date())
-    : (existing?.soldAt ?? null);
-
-  const remoteChanged =
-    !existing ||
-    existing.shopId !== shop.id ||
-    existing.itemId !== itemId ||
-    existing.title !== fields.title ||
-    existing.description !== fields.description ||
-    !sameImages(normalizeImages(existing.images), fields.images) ||
-    Math.round(Number(existing.price) * 100) !== fields.priceCents ||
-    existing.remoteStatus !== fields.status ||
-    existing.publishStatus !== (detail.publish_status ?? null) ||
-    existing.stock !== detail.stock ||
-    existing.remoteUpdateTime !== BigInt(detail.update_time);
-
-  const recordData = {
-    shopId: shop.id,
-    itemId,
-    title: fields.title,
-    description: fields.description,
-    images: fields.images,
-    price: priceNumber,
-    xianyuUrl,
-    remoteStatus: fields.status,
-    publishStatus: detail.publish_status ?? null,
-    stock: detail.stock,
-    remoteUpdateTime: BigInt(detail.update_time),
-    syncState,
-    syncMessage,
-    syncExpected: Prisma.DbNull,
-    lastSyncedAt: new Date(),
-    showInShop: nextShowInShop,
-    email: nextEmail,
-    soldAt: nextSoldAt,
-  };
-
-  const saved = existing
-    ? await tx.xianyuProduct.update({
-        where: { id: existing.id },
-        data: recordData,
-      })
-    : await tx.xianyuProduct.create({
-        data: {
-          productId,
-          ...recordData,
-          showInShop: false,
-          ignored: false,
-        },
-      });
-
-  if (releasedEmail) {
-    await releaseEmailBindStatus(tx, releasedEmail, CODM_GAME_KEY);
-  }
-
-  // Manage alerts cleanly in application code (skip redundant clears for brand-new normal items)
-  if (isRemoteSold) {
-    if (existing) {
-      await clearAlerts(tx, [`soldout/${saved.id}`, `urgent/${saved.id}`]);
-    }
-    if (saved.soldPrice === null) {
-      await upsertAlert(tx, `sale/${saved.id}`, {
-        productId,
-        localId: saved.id,
-        message: "商品已在闲鱼售出，请补充实际成交价以计入利润",
-      });
-    }
-  } else if (isRemoteSoldOut) {
-    await upsertAlert(tx, `soldout/${saved.id}`, {
-      productId,
-      localId: saved.id,
-      message: "闲鱼商品已售罄，已自动隐藏前台展示，请核实成交状态",
-    });
-  } else if (isRemoteListed) {
-    if (existing) {
-      await clearAlerts(tx, [`soldout/${saved.id}`, `deleted/${saved.id}`]);
-    }
-    if (alreadySoldLocally) {
-      await upsertAlert(tx, `urgent/${saved.id}`, {
-        productId,
-        localId: saved.id,
-        message: "已售商品在闲鱼仍处于在售状态，请立即下架",
-      });
-    }
-  } else if (existing) {
-    const toClear = [`soldout/${saved.id}`];
-    if (alreadySoldLocally) toClear.push(`urgent/${saved.id}`);
-    await clearAlerts(tx, toClear);
-  }
-
-  if (remoteChanged) {
-    await writeSyncLog(tx, {
-      direction: "in",
-      source,
-      action: existing ? "同步闲鱼变更" : "拉取闲鱼商品",
-      result: "done",
-      localId: saved.id,
-      serialNumber: saved.serialNumber,
-      productId,
-      shopId: shop.id,
-      changes: existing
-        ? {
-            before: {
-              title: existing.title,
-              price: Number(existing.price),
-              remoteStatus: existing.remoteStatus,
-            },
-            after: {
-              title: saved.title,
-              price: Number(saved.price),
-              remoteStatus: saved.remoteStatus,
-            },
-          }
-        : {
-            after: {
-              title: saved.title,
-              price: Number(saved.price),
-              remoteStatus: saved.remoteStatus,
-            },
-          },
-    });
-  }
-
-  return saved;
-}
-
 export async function verifyProductNow(
   id: number,
   actor?: number,
@@ -854,600 +1180,1004 @@ export async function verifyProductNow(
   return serializeAdminProduct(fresh, definitions, CODM_GAME_KEY);
 }
 
+async function readProduct(id: number) {
+  const row = await prisma.xianyuProduct.findUnique({
+    where: { id },
+    include: { shop: true },
+  });
+  if (!row) throw new DomainError("NOT_FOUND", "商品不存在", 404);
+  return row;
+}
+async function responseFor(id: number) {
+  const row = await readProduct(id);
+  return serializeAdminProduct(
+    row,
+    await listAttributeDefinitionsForGame(prisma, CODM_GAME_KEY),
+    CODM_GAME_KEY,
+  );
+}
+function requireWrites() {
+  if (!xianyuWriteEnabled())
+    throw new DomainError("DISABLED", "闲鱼写入未启用", 409);
+}
+function validShop(shops: Shops, id: string, service?: string) {
+  const s = shops.find((v) => v.authorize_id === id);
+  if (!s || !shopActive(s) || !s.item_biz_types?.split(",").includes("2"))
+    throw new DomainError(
+      "INVALID_SHOP",
+      "请检查授权期限、有效订购和普通商品准入",
+      409,
+    );
+  if (
+    service &&
+    service.split(",").some((v) => !s.service_support?.split(",").includes(v))
+  )
+    throw new DomainError("INVALID_SERVICE", "店铺未开通所选服务", 409);
+  return s;
+}
+async function preflight(row: XianyuProduct, sdk: Gateway) {
+  requireWrites();
+  if (row.syncState === "verifying")
+    throw new DomainError("VERIFYING", "上一笔变更仍在确认，请先同步", 409);
+  const d = await sdk.detail(row.productId);
+  const snap =
+    row.snapshotId &&
+    (await prisma.productSnapshot.findUnique({
+      where: { id: row.snapshotId },
+    }));
+  if (
+    !snap ||
+    hash(d) !== snap.contentHash ||
+    BigInt(d.update_time) !== row.remoteUpdateTime
+  ) {
+    await syncProductById(row.productId, "pre-write", sdk);
+    throw stale();
+  }
+  if (
+    d.item_biz_type !== 2 ||
+    row.specType !== 1 ||
+    d.sku_items?.length ||
+    [24, 27].includes(d.sp_biz_type ?? 0) ||
+    !row.shopId ||
+    row.protection ||
+    ![-1, 21, 22, 23, 31, 33, 36].includes(d.product_status)
+  )
+    throw new DomainError(
+      "READ_ONLY",
+      "商品类型、规格、归属或状态待核实，仅允许同步",
+      409,
+    );
+  return d;
+}
+async function submit(
+  row: XianyuProduct,
+  action: string,
+  actor: number | undefined,
+  send: () => Promise<unknown>,
+  patch?: Record<string, unknown>,
+  schedule?: string,
+  publicationId?: string,
+) {
+  const requestId = randomUUID();
+  const expected = {
+    requestId,
+    action,
+    patch,
+    schedule,
+    requestedAt: Date.now(),
+  };
+  await prisma.$transaction(async (tx) => {
+    const current = await lock(tx, row.id);
+    if (
+      current.updatedAt.getTime() !== row.updatedAt.getTime() ||
+      current.syncState === "verifying"
+    )
+      throw stale();
+    if (publicationId) {
+      const claimed = await tx.publicationRequest.updateMany({
+        where: { id: publicationId, stage: "ready", productId: row.productId },
+        data: {
+          stage: "publishing",
+          message: null,
+          pending: json({ publishNow: !schedule, schedule }),
+        },
+      });
+      if (!claimed.count) throw stale();
+    }
+    await record(tx, actor, "提交闲鱼操作", Number(row.id), {
+      before: productSnapshot(current),
+      publicationId,
+      schedule,
+      action,
+      requestId,
+      fields: Object.keys(patch ?? {}),
+    });
+    await tx.xianyuOperation.create({
+      data: {
+        id: requestId,
+        productId: row.productId,
+        action,
+        actor,
+        expected: json(expected),
+      },
+    });
+    await tx.productSyncState.update({
+      where: { id: row.id },
+      data: {
+        syncState: "verifying",
+        syncMessage: schedule ? "定时上架 " + schedule : null,
+        syncExpected: json(expected),
+      },
+    });
+    await enqueueVerifyTask(tx, row.productId, 5000);
+    await writeSyncLog(tx, {
+      direction: "out",
+      source: actor ? "admin" : "sync",
+      action,
+      productId: row.productId,
+      localId: row.id,
+      shopId: row.shopId,
+      result: "verifying",
+      changes: { requestId, fields: Object.keys(patch ?? {}) },
+    });
+  });
+  try {
+    await send();
+    await prisma.xianyuOperation.updateMany({
+      where: { id: requestId, result: "pending" },
+      data: { result: "accepted" },
+    });
+  } catch (e) {
+    const rejected = e instanceof XianyuError && e.rejected;
+    const message =
+      e instanceof XianyuError ? e.message : "请求结果未知，请核对远端后再操作";
+    await prisma.$transaction(async (tx) => {
+      const current = await lock(tx, row.id);
+      if ((current.syncExpected as Expected | null)?.requestId !== requestId)
+        return;
+      if (rejected && publicationId)
+        await tx.publicationRequest.updateMany({
+          where: { id: publicationId, stage: "publishing" },
+          data: { stage: "ready", message },
+        });
+      await tx.xianyuOperation.update({
+        where: { id: requestId },
+        data: { result: rejected ? "failed" : "unknown", message },
+      });
+      await tx.productSyncState.update({
+        where: { id: row.id },
+        data: {
+          syncMessage: message,
+          ...(rejected
+            ? { syncExpected: Prisma.DbNull, syncState: "failed" }
+            : {}),
+        },
+      });
+      await upsertAlert(tx, "sync/" + row.id, {
+        localId: row.id,
+        productId: row.productId,
+        message,
+      });
+    });
+    throw new DomainError("REMOTE", message, 502);
+  }
+}
+async function validateCategory(
+  sdk: Gateway,
+  industry: number,
+  category: string,
+  values: unknown,
+) {
+  const entries = Array.isArray(values) ? values : [];
+  if (new Set(entries.map((a) => a.property_id)).size !== entries.length)
+    throw new DomainError("CATEGORY", "类目属性重复，请重新选择");
+  const seen = new Set<string>();
+  const allowed = new Set<string>();
+  async function check(sub?: string) {
+    if (seen.has(sub ?? "") || seen.size >= 32)
+      throw new DomainError("CATEGORY", "属性层级异常，请刷新类目", 409);
+    seen.add(sub ?? "");
+    const properties = await sdk.properties({
+      item_biz_type: 2,
+      sp_biz_type: industry,
+      channel_cat_id: category,
+      sub_property_id: sub,
+    });
+    for (const field of properties) {
+      allowed.add(field.property_id);
+      const entry = entries.find((v) => v.property_id === field.property_id);
+      const item = field.items?.find((v) => v.value_id === entry?.value_id);
+      if (
+        (field.required === 1 && !entry) ||
+        (entry && field.items?.length && !item)
+      )
+        throw new DomainError(
+          "CATEGORY",
+          "请重新选择类目属性 " + field.property_name,
+          400,
+        );
+      if (item?.sub_property_id) await check(item.sub_property_id);
+    }
+  }
+  await check();
+  if (entries.some((v) => !allowed.has(v.property_id)))
+    throw new DomainError("CATEGORY", "类目属性已失效，请刷新重选", 400);
+}
+type PendingPublication = Pick<
+  AdminAccountCreateInput,
+  | "attributes"
+  | "email"
+  | "remark"
+  | "costPrice"
+  | "showInShop"
+  | "publishNow"
+  | "schedule"
+>;
+const requestSelect = {
+  id: true,
+  requestId: true,
+  stage: true,
+  productId: true,
+  shopId: true,
+  message: true,
+  updatedAt: true,
+} as const;
+const requests = prisma.publicationRequest;
+export async function publicationProgress(
+  owner: string,
+  requestId?: string,
+  shopId?: string,
+) {
+  const rows = await requests.findMany({
+    where: {
+      owner,
+      shopId,
+      requestId,
+      ...(!requestId ? { stage: { notIn: ["done", "rejected"] } } : {}),
+    },
+    select: { ...requestSelect, snapshot: true },
+    orderBy: { updatedAt: "desc" },
+    take: 100,
+  });
+  return rows.map(({ snapshot, ...row }) => ({
+    ...row,
+    title: (snapshot as { title?: string }).title,
+  }));
+}
+function progressError(message: string) {
+  return new DomainError("PUBLICATION_PENDING", message, 409);
+}
 export async function createXianyuProduct(
   input: AdminAccountCreateInput,
   actor?: number,
   gateway?: Gateway,
+  owner = "admin/" + actor,
 ): Promise<AdminAccount> {
-  if (!xianyuWriteEnabled()) {
-    throw new DomainError(
-      "DISABLED",
-      "闲鱼写入未启用（请配置 XIANYU_WRITE_ENABLED=true）",
-      409,
-    );
-  }
-
-  const content = publicContent({
-    title: input.title,
-    description: input.description,
-    images: input.images,
-    price: input.price,
-  });
-
-  const profile = await resolveProfileForShop(input.shopId);
-  const definitions = await listAttributeDefinitionsForGame(
-    prisma,
-    CODM_GAME_KEY,
-    true,
-  );
-  const normalizedAttributes = normalizeAccountAttributesForWrite(
-    input.attributes,
-    definitions,
-  );
-
-  // Pre-validate optional email before hitting Xianyu
-  if (input.email) {
-    await assertOptionalEmailForWrite(
-      prisma,
-      input.email,
-      undefined,
-      CODM_GAME_KEY,
-    );
-  }
-
-  const sdk = gateway ?? configuredXianyuClient();
-  const authorizedShops = await sdk.shops();
-  const targetShop = authorizedShops.find(
-    (s) => s.authorize_id === input.shopId && s.is_valid,
-  );
-  if (!targetShop) {
-    throw new DomainError(
-      "INVALID_SHOP",
-      "目标店铺授权无效，请先在店铺管理刷新授权",
-      409,
-    );
-  }
-
-  // Step 1: Create draft product on 闲管家
-  const created = await sdk.create(
-    {
-      title: content.title,
-      description: content.content,
-      images: content.images,
-      price: input.price,
-    },
-    profile,
-    authorizedShops,
-  );
-
-  const productId = created.product_id;
-  let remoteStatus = created.product_status || XIANYU_REMOTE_STATUS.draft;
-  let publishFailedMessage: string | null = null;
-
-  // Step 2: Publish immediately if requested
-  if (input.publishNow) {
-    try {
-      await sdk.publish(productId, [targetShop.user_name]);
-      remoteStatus = XIANYU_REMOTE_STATUS.listed;
-    } catch (error) {
-      publishFailedMessage =
-        error instanceof XianyuError || error instanceof DomainError
-          ? error.message
-          : "闲鱼发布请求失败";
-    }
-  }
-
-  const willShowInShop =
-    Boolean(input.showInShop) &&
-    Boolean(input.publishNow) &&
-    !publishFailedMessage;
-
-  const expected: SyncExpected = {
-    action: input.publishNow && !publishFailedMessage ? "publish" : "create",
-    title: content.title,
-    description: content.content,
-    images: content.images,
-    priceCents: content.price,
-    targetStatus: remoteStatus,
-    requestedAt: Date.now(),
-  };
-
-  const saved = await prisma.$transaction(async (tx) => {
-    const emailRecord = await assertOptionalEmailForWrite(
-      tx,
-      input.email ?? null,
-      undefined,
-      CODM_GAME_KEY,
-    );
-    const serialNumber = willShowInShop ? await nextCodmSerial(tx) : null;
-
-    await tx.xianyuShop.upsert({
-      where: { id: targetShop.authorize_id },
-      create: {
-        id: targetShop.authorize_id,
-        username: targetShop.user_name,
-        name: targetShop.shop_name || targetShop.user_name,
-        valid: targetShop.is_valid,
-      },
-      update: {
-        username: targetShop.user_name,
-        name: targetShop.shop_name || targetShop.user_name,
-        valid: targetShop.is_valid,
-      },
-    });
-
-    const row = await tx.xianyuProduct.create({
-      data: {
-        productId,
-        shopId: targetShop.authorize_id,
-        title: content.title,
-        description: content.content,
-        images: content.images,
-        price: Number((content.price / 100).toFixed(2)),
-        remoteStatus,
-        publishStatus: input.publishNow && !publishFailedMessage ? 2 : 1,
-        stock: 1,
-        syncState: publishFailedMessage
-          ? XIANYU_SYNC_STATE.failed
-          : XIANYU_SYNC_STATE.verifying,
-        syncMessage: publishFailedMessage
-          ? `草稿已创建，但发布失败：${publishFailedMessage}`
-          : null,
-        syncExpected: publishFailedMessage
-          ? Prisma.DbNull
-          : (expected as unknown as Prisma.InputJsonValue),
-        showInShop: willShowInShop,
-        ignored: false,
-        serialNumber,
-        attributes: normalizedAttributes as unknown as Prisma.InputJsonValue,
-        costPrice: input.costPrice ?? 0,
-        email: emailRecord ? input.email! : null,
-      },
-      include: { shop: true },
-    });
-
-    if (emailRecord) {
-      await syncEmailBindStatusFromProducts(tx, input.email!, CODM_GAME_KEY);
-    }
-
-    await writeSyncLog(tx, {
-      direction: "out",
-      source: actor ? "admin" : "api",
-      action: input.publishNow ? "新建并发布商品" : "新建闲鱼草稿",
-      result: publishFailedMessage ? "failed" : "verifying",
-      message: publishFailedMessage,
-      localId: row.id,
-      serialNumber: row.serialNumber,
-      productId,
-      shopId: row.shopId,
-      changes: {
-        after: {
-          title: row.title,
-          price: Number(row.price),
-          remoteStatus: row.remoteStatus,
-        },
-      },
-    });
-
-    if (!publishFailedMessage) {
-      await enqueueVerifyTask(tx, productId, 4000);
-    } else {
-      await upsertAlert(tx, `sync/${row.id}`, {
-        productId,
-        localId: row.id,
-        message: `草稿已创建，但发布失败：${publishFailedMessage}`,
-      });
-    }
-
-    if (actor) {
-      await record(
-        tx,
-        actor,
-        input.publishNow ? "新建并发布商品" : "新建闲鱼草稿",
-        Number(row.id),
-        {
-          after: productSnapshot(row),
-        },
+  requireWrites();
+  const requestId = input.requestId ?? randomUUID();
+  const digest = createHash("sha256").update(stable(input)).digest("hex");
+  const { shopId } = input;
+  const key = { owner_shopId_requestId: { owner, shopId, requestId } };
+  const replay = async () => {
+    const old = await requests.findUniqueOrThrow({ where: key });
+    if (old.digest !== digest)
+      throw new DomainError(
+        "REQUEST_CHANGED",
+        "请求内容已变更，请先核实原操作",
+        409,
       );
+    if (["done", "publishing"].includes(old.stage) && old.productId) {
+      const row = await prisma.xianyuMirror.findUniqueOrThrow({
+        where: { productId: old.productId },
+      });
+      return responseFor(Number(row.id));
     }
-
-    return row;
+    if (old.stage === "rejected")
+      throw new DomainError("REJECTED", old.message ?? "平台已拒绝创建");
+    throw progressError(old.message ?? "请在发布记录中核实进度，勿重复创建");
+  };
+  if (await requests.findUnique({ where: key })) return replay();
+  if ("merchant" in input)
+    throw new DomainError("PROFILE", "新建商品必须使用店铺模板");
+  const sdk = gateway ?? configuredXianyuClient();
+  const t = await prisma.xianyuPublishTemplate.findFirst({
+    where: {
+      shopId,
+      ...(input.templateId ? { id: input.templateId } : { isDefault: true }),
+    },
   });
-
-  if (publishFailedMessage) {
+  if (
+    !t ||
+    (input.templateVersion !== undefined && input.templateVersion !== t.version)
+  )
     throw new DomainError(
-      "PUBLISH_FAILED",
-      `闲管家草稿已创建（编号 ${productId}），但上架失败：${publishFailedMessage}`,
-      502,
+      "TEMPLATE",
+      "模板已变更或缺失，请重新加载或配置模板",
+      409,
+    );
+  const raw = templateDraft.safeParse(t.profile);
+  if (!raw.success)
+    throw new DomainError("TEMPLATE", "模板缺少必要参数，请先完善模板", 409);
+  const { profile, shops } = await validateProfile(raw.data, shopId, sdk).catch(
+    async (error) => {
+      const data =
+        error instanceof DomainError
+          ? {
+              validity: error.status === 400 ? "incomplete" : "invalid",
+              issue: error.message,
+              checkedAt: new Date(),
+              checkError: null,
+            }
+          : { checkError: "暂时无法校验，请重试" };
+      await prisma.xianyuPublishTemplate.updateMany({
+        where: { id: t.id, version: t.version },
+        data,
+      });
+      throw error;
+    },
+  );
+  const attributes = normalizeAccountAttributesForWrite(
+    input.attributes,
+    await listAttributeDefinitionsForGame(prisma, CODM_GAME_KEY),
+  );
+  const mailbox = input.email
+    ? await assertOptionalEmailForWrite(prisma, input.email)
+    : null;
+  publicContent(input);
+  const {
+    remark,
+    costPrice,
+    showInShop,
+    publishNow,
+    schedule,
+    title,
+    images,
+    price,
+    description,
+  } = input;
+  const pending = json({
+    mailboxId: mailbox?.id.toString(),
+    remark,
+    costPrice,
+    showInShop,
+    publishNow,
+    schedule,
+    attributes,
+  });
+  const snapshot = json({
+    templateId: t.id,
+    templateName: t.name,
+    version: t.version,
+    profile,
+    title,
+    price,
+    schedule,
+    publishNow,
+  });
+  const op = await prisma
+    .$transaction(async (tx) => {
+      if (
+        !(
+          await tx.xianyuPublishTemplate.updateMany({
+            where: { id: t.id, version: t.version },
+            data: {
+              validity: "valid",
+              checkedAt: new Date(),
+              issue: null,
+              checkError: null,
+            },
+          })
+        ).count
+      )
+        throw stale();
+      return tx.publicationRequest.create({
+        data: {
+          actor,
+          owner,
+          shopId,
+          requestId,
+          digest,
+          stage: "creating",
+          pending,
+          snapshot,
+        },
+      });
+    })
+    .catch((e) => {
+      if (e.code === "P2002") return null;
+      throw e;
+    });
+  if (!op) return replay();
+  let productId: string;
+  try {
+    const created = await sdk.create(
+      { title, images, price, description },
+      profile,
+      shops,
+    );
+    productId = created.product_id;
+  } catch (e) {
+    const rejected = e instanceof XianyuError && e.rejected;
+    const message = rejected
+      ? e.message
+      : "创建结果未知，请先核实闲管家商品，勿重复提交";
+    await requests.update({
+      where: { id: op.id },
+      data: {
+        stage: rejected ? "rejected" : "unknown",
+        message,
+        ...(rejected ? { pending: Prisma.DbNull } : {}),
+      },
+    });
+    if (rejected) throw new DomainError("REJECTED", message);
+    throw progressError(message);
+  }
+  await requests.update({
+    where: { id: op.id },
+    data: { productId, stage: "local" },
+  });
+  return resumePublication(op.id, owner, {}, sdk);
+}
+type Recovery = {
+  email?: string | null;
+  productId?: string;
+  schedule?: string | null;
+  verifyOnly?: boolean;
+};
+export async function resumePublication(
+  id: string,
+  owner: string,
+  patch: Recovery = {},
+  gateway?: Gateway,
+) {
+  const op = await requests.findFirst({ where: { id, owner } });
+  if (!op) throw new DomainError("NOT_FOUND", "未找到发布操作", 404);
+  const { shopId } = op,
+    actor = op.actor ?? undefined;
+  const sdk = gateway ?? configuredXianyuClient();
+  if (!op.pending) throw stale();
+  const data = op.pending as PendingPublication & { mailboxId?: string };
+  if (!op.productId) {
+    if (
+      !patch.productId ||
+      !(
+        op.stage === "unknown" ||
+        (op.stage === "creating" &&
+          Date.now() - op.updatedAt.getTime() > 120000)
+      )
+    )
+      throw progressError("请核实原建品结果");
+    const d = await sdk.detail(patch.productId);
+    const snap = op.snapshot as { title: string; price: number };
+    const shop = validShop(await sdk.shops(), shopId);
+    if (
+      d.product_status !== 21 ||
+      d.publish_status !== 2 ||
+      d.item_biz_type !== 2 ||
+      d.price !== Number(cents(snap.price)) ||
+      d.publish_shop?.length !== 1 ||
+      d.publish_shop[0]?.user_name !== shop.user_name ||
+      d.publish_shop[0]?.title?.trim() !== snap.title.trim() ||
+      !d.create_time ||
+      Math.abs(d.create_time * 1000 - op.createdAt.getTime()) > 300000
+    )
+      throw new DomainError("CLAIM", "无法确认同店草稿归属，请人工核查", 409);
+    await prisma.$transaction(async (tx) => {
+      await tx.publicationRequest.update({
+        where: { id, stage: op.stage },
+        data: { productId: patch.productId, stage: "local" },
+      });
+      await record(tx, actor, "核实建品归属", undefined, {
+        id,
+        productId: patch.productId,
+      });
+    });
+    return resumePublication(id, owner, {}, sdk);
+  }
+  const productId = op.productId;
+  if (patch.verifyOnly) {
+    if (!["publishing", "verify"].includes(op.stage)) throw stale();
+    const { product } = await syncProductById(productId, "verify", sdk);
+    if (!product || product.shopId !== shopId) throw stale();
+    if (
+      op.stage === "verify" &&
+      product.remoteStatus === 21 &&
+      product.publishStatus === 2 &&
+      !product.protection &&
+      !product.review &&
+      !product.saleId &&
+      product.syncState === "synced"
+    ) {
+      const d = await preflight(product, sdk);
+      if (!d.specify_publish_time) {
+        await prisma.$transaction(async (tx) => {
+          const current = await lock(tx, product.id);
+          if (current.updatedAt.getTime() !== product.updatedAt.getTime())
+            throw stale();
+          await tx.publicationRequest.update({
+            where: { id, stage: "verify" },
+            data: {
+              stage: "ready",
+              message: "已人工核实为未排期草稿，请确认是否重新上架",
+            },
+          });
+          await record(tx, actor, "复核上架结果", Number(product.id), {
+            id,
+            productId,
+          });
+        });
+      }
+    }
+    return responseFor(Number(product.id));
+  }
+  let localId: number;
+  if (op.stage === "local") {
+    try {
+      const synced = await syncProductById(productId, "create", sdk);
+      if (!synced.product) throw stale();
+      localId = Number(synced.product.id);
+
+      await prisma.$transaction(async (tx) => {
+        const row = await lock(tx, BigInt(localId));
+        if (
+          row.saleId ||
+          row.remoteStatus !== 21 ||
+          row.publishStatus !== 2 ||
+          row.shopId !== shopId ||
+          row.protection
+        )
+          throw stale();
+        const ext = await tx.productExtension.findUniqueOrThrow({
+          where: { id: row.id },
+        });
+        if (
+          ext.visibilityChosen ||
+          ext.costPrice !== null ||
+          ext.remark ||
+          ext.email ||
+          Object.keys(ext.attributes as object).length
+        )
+          throw new DomainError("LOCAL", "本地资料已被修改，请核对后处理", 409);
+        await tx.productExtension.update({
+          where: { id: row.id },
+          data: {
+            visibilityChosen: true,
+            showInShop: data.showInShop,
+            attributes: json(data.attributes),
+            remark: data.remark,
+            costPrice: data.costPrice == null ? null : cents(data.costPrice),
+          },
+        });
+        const mailbox =
+          patch.email === undefined && data.mailboxId
+            ? await tx.codmEmail.findUniqueOrThrow({
+                where: { id: BigInt(data.mailboxId) },
+              })
+            : null;
+        await changeEmail(
+          tx,
+          row.id,
+          row.email,
+          mailbox ? mailbox.prefix + mailbox.postfix : (patch.email ?? null),
+          "新建绑定",
+          actor,
+          id,
+        );
+        const publish = data.publishNow || data.schedule;
+        await tx.publicationRequest.update({
+          where: { id, stage: "local" },
+          data: {
+            stage: publish ? "ready" : "done",
+            message: null,
+            pending: publish
+              ? json({ publishNow: data.publishNow, schedule: data.schedule })
+              : Prisma.DbNull,
+          },
+        });
+        await tx.xianyuOperation.create({
+          data: {
+            id: "enrich/" + id,
+            productId,
+            action: "enrich",
+            actor,
+            result: "pending",
+          },
+        });
+        await record(tx, actor, "创建商品", localId, {
+          productId,
+          requestId: op.requestId,
+          template: op.snapshot,
+        });
+        await clearAlert(tx, "create/" + productId);
+      });
+    } catch (e) {
+      const message =
+        e instanceof DomainError ? e.message : "请核对邮箱、远端草稿和本地资料";
+      if (
+        (
+          await requests.updateMany({
+            where: { id, stage: "local" },
+            data: { message },
+          })
+        ).count
+      )
+        await upsertAlert(prisma, "create/" + productId, {
+          productId,
+          message: "建品已受理，" + message,
+        });
+      throw progressError("商品已创建，请从发布记录继续保存。" + message);
+    }
+  } else {
+    if (op.stage !== "ready") throw progressError("操作已处理，请核对进度");
+    localId = Number(
+      (await prisma.xianyuMirror.findUniqueOrThrow({ where: { productId } }))
+        .id,
     );
   }
-
-  const allDefinitions = await listAttributeDefinitionsForGame(
-    prisma,
-    CODM_GAME_KEY,
-  );
-  return serializeAdminProduct(saved, allDefinitions, CODM_GAME_KEY);
+  if (data.publishNow || data.schedule) {
+    const schedule =
+      patch.schedule === undefined
+        ? data.schedule
+        : (patch.schedule ?? undefined);
+    if (
+      schedule &&
+      Date.parse(schedule.replace(" ", "T") + "+08:00") <= Date.now()
+    )
+      throw progressError("排期已过，请重新选择上架时间");
+    const row = await readProduct(localId);
+    if (
+      row.shopId !== shopId ||
+      row.publishStatus !== 2 ||
+      row.remoteStatus !== 21 ||
+      row.protection ||
+      row.saleId ||
+      row.review ||
+      !row.stock
+    )
+      throw progressError("上架条件变化，请核对原商品");
+    try {
+      const d = await preflight(row, sdk);
+      const shop = validShop(await sdk.shops(), shopId);
+      if (!d.publish_shop?.some((r) => r.user_name === shop.user_name))
+        throw stale();
+      await submit(
+        row,
+        "publish",
+        actor,
+        () => sdk.publish(productId, [shop.user_name], schedule),
+        undefined,
+        schedule,
+        id,
+      );
+    } catch (e) {
+      const latest = await requests.findUniqueOrThrow({ where: { id } });
+      if (latest.stage === "ready")
+        throw progressError(
+          "商品已创建，请仅重试上架。" +
+            (e instanceof DomainError ? e.message : "请核实上架条件"),
+        );
+      if (latest.stage !== "publishing" && latest.stage !== "done") throw e;
+    }
+  }
+  return responseFor(localId);
 }
-
+function minimalPatch(row: XianyuProduct, input: AdminAccountUpdateInput) {
+  const patch: Record<string, unknown> = {};
+  const listing: Record<string, unknown> = {};
+  if (input.price != null && input.price !== Number(row.price))
+    patch.price = Number(cents(input.price));
+  if (
+    (input.title !== undefined && input.title !== row.title) ||
+    (input.description !== undefined &&
+      input.description !== row.description) ||
+    (input.images !== undefined &&
+      !sameImages(input.images, normalizeImages(row.images)))
+  ) {
+    const valid = publicContent({
+      title: input.title ?? row.title,
+      description: input.description ?? row.description,
+      images: input.images ?? normalizeImages(row.images),
+      price: input.price ?? Number(row.price),
+    });
+    if (valid.title !== row.title) listing.title = valid.title;
+    if (valid.content !== row.description) listing.content = valid.content;
+    if (!sameImages(valid.images, normalizeImages(row.images)))
+      listing.images = valid.images;
+  }
+  for (const [k, v] of Object.entries(input.merchant ?? {})) {
+    if (
+      [
+        "province",
+        "city",
+        "district",
+        "white_images",
+        "service_support",
+        "express_way",
+        "is_self_pickup",
+      ].includes(k)
+    )
+      listing[k] = v;
+    else patch[k] = v;
+  }
+  return { patch, listing };
+}
 export async function updateXianyuProduct(
   id: number,
   input: AdminAccountUpdateInput,
   actor?: number,
   gateway?: Gateway,
-): Promise<AdminAccount> {
-  const existing = await prisma.xianyuProduct.findUnique({
-    where: { id },
-    include: { shop: true },
-  });
-  if (!existing) {
-    throw new DomainError("NOT_FOUND", "商品不存在", 404);
-  }
-
-  const isSold =
-    existing.remoteStatus === XIANYU_REMOTE_STATUS.sold ||
-    existing.soldAt !== null;
-  const isDeleted = existing.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
-
-  const existingImages = normalizeImages(existing.images);
-  const nextTitle = input.title ?? existing.title;
-  const nextDescription = input.description ?? existing.description;
-  const nextImages = input.images ?? existingImages;
-  const nextPrice = input.price ?? Number(existing.price);
-
-  const titleChanged = nextTitle !== existing.title;
-  const descChanged = nextDescription !== existing.description;
-  const imagesChanged = !sameImages(nextImages, existingImages);
-  const priceChanged =
-    Math.round(nextPrice * 100) !== Math.round(Number(existing.price) * 100);
-  const contentChanged =
-    titleChanged || descChanged || imagesChanged || priceChanged;
-
-  const currentListed = existing.remoteStatus === XIANYU_REMOTE_STATUS.listed;
-  const statusChanged =
-    input.status !== undefined &&
-    ((input.status === ACCOUNT_STATUS.listed && !currentListed) ||
-      (input.status === ACCOUNT_STATUS.unlisted && currentListed));
-
-  const hasRemoteMutation = contentChanged || statusChanged;
-
-  // Validate attributes before any remote write
-  const existingAttrs = normalizeAccountAttributes(existing.attributes);
-  const attrDefinitions = await listAttributeDefinitionsForUpdate(
-    prisma,
-    existingAttrs,
-    CODM_GAME_KEY,
-  );
-  const nextAttributes =
-    input.attributes === undefined
-      ? undefined
-      : normalizeAccountAttributesForWrite(
-          input.attributes,
-          attrDefinitions,
-          existingAttrs,
-        );
-
-  // Validate optional email before any remote write
-  const nextEmail = input.email === undefined ? existing.email : input.email;
-  if (input.email !== undefined && input.email !== existing.email) {
-    if (isSold && input.email !== null) {
-      throw new DomainError("ACCOUNT_SOLD", "已售商品不能重新绑定邮箱", 409);
-    }
-    await assertOptionalEmailForWrite(
-      prisma,
-      input.email,
-      existing.id,
-      CODM_GAME_KEY,
-    );
-  }
-
-  let syncExpected: SyncExpected | null = null;
-  let nextRemoteStatus = existing.remoteStatus;
-  let nextPublishStatus = existing.publishStatus;
-  let nextRemoteUpdateTime = existing.remoteUpdateTime;
-
-  if (hasRemoteMutation) {
-    if (!xianyuWriteEnabled()) {
-      throw new DomainError(
-        "DISABLED",
-        "闲鱼写入未启用（请配置 XIANYU_WRITE_ENABLED=true）",
-        409,
-      );
-    }
-    if (isSold) {
-      throw new DomainError(
-        "ACCOUNT_SOLD",
-        "已售商品不允许修改闲鱼内容或上下架状态",
-        409,
-      );
-    }
-    if (isDeleted) {
-      throw new DomainError(
-        "PRODUCT_DELETED",
-        "该商品已在闲鱼删除，无法推送修改",
-        409,
-      );
-    }
-    if (
-      input.expectedRemoteUpdateTime !== undefined &&
-      BigInt(input.expectedRemoteUpdateTime) !== existing.remoteUpdateTime
-    ) {
-      throw new DomainError(
-        "STALE_LISTING",
-        "闲鱼商品版本已变化，请刷新后再编辑",
-        409,
-      );
-    }
-
-    const validatedContent = publicContent({
-      title: nextTitle,
-      description: nextDescription,
-      images: nextImages,
-      price: nextPrice,
-    });
-
-    const sdk = gateway ?? configuredXianyuClient();
-
-    // Fresh remote detail check (optimistic lock against concurrent Xianyu App edits)
-    const detail = await sdk.detail(existing.productId);
-    if (detail.product_status === XIANYU_REMOTE_STATUS.sold) {
-      await syncProductById(existing.productId, "pre-write", sdk);
-      throw new DomainError(
-        "ACCOUNT_SOLD",
-        "该商品已在闲鱼售出，已自动同步最新状态",
-        409,
-      );
-    }
-    if (detail.product_status === XIANYU_REMOTE_STATUS.deleted) {
-      await syncProductById(existing.productId, "pre-write", sdk);
-      throw new DomainError(
-        "PRODUCT_DELETED",
-        "该商品已在闲鱼删除，已自动同步最新状态",
-        409,
-      );
-    }
-    if (
-      existing.remoteUpdateTime !== 0n &&
-      BigInt(detail.update_time) !== existing.remoteUpdateTime
-    ) {
-      await syncProductById(existing.productId, "pre-write", sdk);
-      throw new DomainError(
-        "STALE_LISTING",
-        "闲鱼端刚刚修改了该商品，已自动刷新为最新内容，请核对后再提交",
-        409,
-      );
-    }
-
-    try {
-      if (contentChanged) {
-        if (priceChanged && !titleChanged && !descChanged && !imagesChanged) {
-          await sdk.editPrice(existing.productId, validatedContent.price);
-          syncExpected = {
-            action: "editPrice",
-            priceCents: validatedContent.price,
-            requestedAt: Date.now(),
-          };
-        } else {
-          await sdk.edit(
-            existing.productId,
-            {
-              title: validatedContent.title,
-              description: validatedContent.content,
-              images: validatedContent.images,
-              price: nextPrice,
-            },
-            [existing.shop.username],
-          );
-          syncExpected = {
-            action: "edit",
-            title: validatedContent.title,
-            description: validatedContent.content,
-            images: validatedContent.images,
-            priceCents: validatedContent.price,
-            requestedAt: Date.now(),
-          };
-        }
-      }
-
-      if (statusChanged && input.status === ACCOUNT_STATUS.listed) {
-        if (detail.product_status === XIANYU_REMOTE_STATUS.soldOut) {
-          throw new DomainError(
-            "SOLD_OUT",
-            "闲鱼商品当前为已售罄，请先在闲鱼核实成交状态",
-            409,
-          );
-        }
-        await sdk.publish(existing.productId, [existing.shop.username]);
-        nextRemoteStatus = XIANYU_REMOTE_STATUS.listed;
-        nextPublishStatus = 2;
-        syncExpected = {
-          ...syncExpected,
-          action: "publish",
-          title: validatedContent.title,
-          description: validatedContent.content,
-          images: validatedContent.images,
-          priceCents: validatedContent.price,
-          targetStatus: XIANYU_REMOTE_STATUS.listed,
-          requestedAt: Date.now(),
-        };
-      } else if (statusChanged && input.status === ACCOUNT_STATUS.unlisted) {
-        await sdk.downShelf(existing.productId);
-        nextRemoteStatus = XIANYU_REMOTE_STATUS.unlisted;
-        nextPublishStatus = 4;
-        syncExpected = {
-          ...syncExpected,
-          action: "downShelf",
-          targetStatus: XIANYU_REMOTE_STATUS.unlisted,
-          requestedAt: Date.now(),
-        };
-      }
-      nextRemoteUpdateTime = BigInt(detail.update_time);
-    } catch (error) {
-      const msg =
-        error instanceof XianyuError || error instanceof DomainError
-          ? error.message
-          : "闲鱼同步写入失败，请稍后重试";
-      await writeSyncLog(prisma, {
-        direction: "out",
-        source: actor ? "admin" : "api",
-        action: statusChanged
-          ? input.status === ACCOUNT_STATUS.listed
-            ? "上架闲鱼商品"
-            : "下架闲鱼商品"
-          : priceChanged && !titleChanged && !descChanged && !imagesChanged
-            ? "闲鱼改价"
-            : "编辑闲鱼商品",
-        result: "failed",
-        message: msg,
-        localId: existing.id,
-        serialNumber: existing.serialNumber,
-        productId: existing.productId,
-        shopId: existing.shopId,
-      });
-      throw error;
-    }
-  }
-
-  // Resolve final local extension fields
-  const nextIgnored = input.ignored ?? existing.ignored;
-  let nextShowInShop =
-    input.showInShop !== undefined ? input.showInShop : existing.showInShop;
+) {
+  const existing = await readProduct(id);
   if (
-    nextIgnored ||
-    nextRemoteStatus !== XIANYU_REMOTE_STATUS.listed ||
-    isSold
-  ) {
-    if (input.showInShop === true) {
+    (input.version && input.version !== existing.updatedAt.toISOString()) ||
+    (input.expectedRemoteUpdateTime !== undefined &&
+      BigInt(input.expectedRemoteUpdateTime) !== existing.remoteUpdateTime)
+  )
+    throw stale();
+  if ([24, 27].includes(input.merchant?.sp_biz_type ?? 0))
+    throw new DomainError("READ_ONLY", "特殊类型仅支持查看", 409);
+  const { patch, listing } = minimalPatch(existing, input);
+  const publish =
+    input.schedule !== undefined ||
+    (input.status === ACCOUNT_STATUS.listed && existing.remoteStatus !== 22);
+  const down =
+    input.status === ACCOUNT_STATUS.unlisted && existing.remoteStatus === 22;
+  const edit = Object.keys(patch).length > 0 || Object.keys(listing).length > 0;
+  const attrs = input.attributes
+    ? normalizeAccountAttributesForWrite(
+        input.attributes,
+        await listAttributeDefinitionsForUpdate(
+          prisma,
+          normalizeAccountAttributes(existing.attributes),
+          CODM_GAME_KEY,
+        ),
+        normalizeAccountAttributes(existing.attributes),
+      )
+    : undefined;
+  if (
+    input.email !== undefined &&
+    input.email !== existing.email &&
+    input.email
+  )
+    await assertOptionalEmailForWrite(prisma, input.email, existing.id);
+  if (existing.saleId && input.email)
+    throw new DomainError("SOLD", "已成交商品不可绑定邮箱", 409);
+  if (input.soldPrice !== undefined && !existing.saleId)
+    throw new DomainError("SALE", "请先确认成交", 409);
+  if (publish || down || edit) {
+    if ((existing.saleId && !down) || (existing.saleId && edit))
+      throw new DomainError("SOLD", "已成交商品只允许下架", 409);
+    if (edit && (publish || down))
       throw new DomainError(
-        "CANNOT_SHOW_IN_SHOP",
-        "仅闲鱼在售且未忽略的商品可以开启前台展示",
+        "CONFLICT",
+        "请先保存商品修改，确认生效后再上下架",
         409,
       );
-    }
-    nextShowInShop = false;
-  }
-
-  const updated = await prisma.$transaction(async (tx) => {
-    if (input.email !== undefined && input.email !== existing.email) {
-      await assertOptionalEmailForWrite(
-        tx,
-        input.email,
-        existing.id,
-        CODM_GAME_KEY,
+    const sdk = gateway ?? configuredXianyuClient();
+    const d = await preflight(existing, sdk);
+    const shop = validShop(
+      await sdk.shops(),
+      existing.shopId,
+      input.merchant?.service_support,
+    );
+    if (!d.publish_shop?.some((r) => r.user_name === shop.user_name))
+      throw stale();
+    const ps = d.publish_status ?? -1;
+    if (publish) {
+      if (
+        await prisma.publicationRequest.findFirst({
+          where: {
+            productId: existing.productId,
+            stage: { in: ["local", "ready", "publishing", "verify"] },
+          },
+        })
+      )
+        throw progressError("请从发布记录核实并继续原操作");
+      if (
+        ![2, 4, 5].includes(ps) ||
+        ![21, 23, 31, 36].includes(d.product_status) ||
+        !d.stock ||
+        existing.review
+      )
+        throw new DomainError("PUBLISH", "请先核实状态、库存和成交情况", 409);
+      await submit(
+        existing,
+        "publish",
+        actor,
+        () => sdk.publish(existing.productId, [shop.user_name], input.schedule),
+        undefined,
+        input.schedule,
+      );
+    } else if (down) {
+      if (ps !== 3 || d.product_status !== 22) throw stale();
+      await submit(existing, "downShelf", actor, () =>
+        sdk.downShelf(existing.productId),
+      );
+    } else {
+      if (
+        ![1, 2, 3, 4, 5, 9].includes(ps) ||
+        [33, -1].includes(d.product_status)
+      )
+        throw new DomainError("READ_ONLY", "当前状态不可编辑", 409);
+      if (patch.channel_pv || patch.sp_biz_type || patch.channel_cat_id)
+        await validateCategory(
+          sdk,
+          Number(patch.sp_biz_type ?? d.sp_biz_type),
+          input.merchant?.channel_cat_id ?? d.channel_cat_id ?? "",
+          patch.channel_pv ?? d.channel_pv,
+        );
+      if (Object.keys(listing).length)
+        patch.publish_shop = [{ user_name: shop.user_name, ...listing }];
+      const single = Object.keys(patch).length === 1;
+      if (patch.stock === 0 && !single)
+        throw new DomainError("STOCK", "库存清零请单独提交", 400);
+      await submit(
+        existing,
+        "edit",
+        actor,
+        () =>
+          single && patch.price !== undefined
+            ? sdk.editPrice(existing.productId, Number(patch.price))
+            : single && patch.stock !== undefined && Number(patch.stock) <= 9999
+              ? sdk.inventory(existing.productId, Number(patch.stock))
+              : sdk.patch(existing.productId, patch),
+        patch,
       );
     }
-
-    const serialNumber =
-      nextShowInShop && !existing.serialNumber
-        ? await nextCodmSerial(tx)
-        : existing.serialNumber;
-
-    const row = await tx.xianyuProduct.update({
-      where: { id: existing.id },
-      data: {
-        title: nextTitle,
-        description: nextDescription,
-        images: nextImages,
-        price: Number(nextPrice.toFixed(2)),
-        remoteStatus: nextRemoteStatus,
-        publishStatus: nextPublishStatus,
-        remoteUpdateTime: nextRemoteUpdateTime,
-        ...(hasRemoteMutation
-          ? {
-              syncState: XIANYU_SYNC_STATE.verifying,
-              syncMessage: null,
-              syncExpected: syncExpected as unknown as Prisma.InputJsonValue,
-              lastSyncedAt: new Date(),
-            }
-          : {}),
-        showInShop: nextShowInShop,
-        ignored: nextIgnored,
-        serialNumber,
-        ...(nextAttributes !== undefined
-          ? { attributes: nextAttributes as unknown as Prisma.InputJsonValue }
-          : {}),
-        ...(input.costPrice !== undefined
-          ? { costPrice: input.costPrice }
-          : {}),
-        ...(input.soldPrice !== undefined
-          ? { soldPrice: input.soldPrice }
-          : {}),
-        ...(input.email !== undefined ? { email: nextEmail } : {}),
-      },
-      include: { shop: true },
-    });
-
-    if (input.email !== undefined && input.email !== existing.email) {
-      await syncEmailBindStatusFromProducts(tx, existing.email, CODM_GAME_KEY);
-      await syncEmailBindStatusFromProducts(tx, nextEmail, CODM_GAME_KEY);
-    }
-
-    if (isSold && input.soldPrice !== undefined && input.soldPrice !== null) {
-      await clearAlert(tx, `sale/${existing.id}`);
-    }
-
-    if (hasRemoteMutation) {
-      await clearAlert(tx, `sync/${existing.id}`);
-      await enqueueVerifyTask(tx, existing.productId, 4000);
-      await writeSyncLog(tx, {
-        direction: "out",
-        source: actor ? "admin" : "api",
-        action: statusChanged
-          ? input.status === ACCOUNT_STATUS.listed
-            ? "上架闲鱼商品"
-            : "下架闲鱼商品"
-          : priceChanged && !titleChanged && !descChanged && !imagesChanged
-            ? "闲鱼改价"
-            : "编辑闲鱼商品",
-        result: "verifying",
-        localId: row.id,
-        serialNumber: row.serialNumber,
-        productId: row.productId,
-        shopId: row.shopId,
-        changes: {
-          before: {
-            title: existing.title,
-            price: Number(existing.price),
-            remoteStatus: existing.remoteStatus,
-          },
-          after: {
-            title: row.title,
-            price: Number(row.price),
-            remoteStatus: row.remoteStatus,
-          },
+  }
+  if (
+    [
+      input.showInShop,
+      input.ignored,
+      attrs,
+      input.costPrice,
+      input.email,
+      input.soldPrice,
+      input.remark,
+    ].some((v) => v !== undefined)
+  ) {
+    await prisma.$transaction(async (tx) => {
+      const row = await lock(tx, existing.id);
+      if (
+        !edit &&
+        !publish &&
+        !down &&
+        row.updatedAt.getTime() !== existing.updatedAt.getTime()
+      )
+        throw stale();
+      if (row.saleId && input.email) throw stale();
+      const serialNumber =
+        input.showInShop &&
+        !row.serialNumber &&
+        row.remoteStatus === 22 &&
+        row.publishStatus === 3 &&
+        row.stock > 0 &&
+        !row.saleId &&
+        !row.protection
+          ? await nextCodmSerial(tx)
+          : undefined;
+      await tx.productExtension.update({
+        where: { id },
+        data: {
+          serialNumber,
+          visibilityChosen: input.showInShop !== undefined ? true : undefined,
+          showInShop: input.showInShop,
+          ignored: input.ignored,
+          remark: input.remark,
+          attributes: attrs ? json(attrs) : undefined,
+          costPrice:
+            input.costPrice == null ? input.costPrice : cents(input.costPrice),
         },
       });
-    }
-
-    if (actor) {
-      await record(
-        tx,
-        actor,
-        hasRemoteMutation ? "编辑闲鱼商品" : "更新商品扩展字段",
-        Number(row.id),
-        {
-          before: productSnapshot(existing),
-          after: productSnapshot(row),
-        },
-      );
-    }
-
-    return row;
-  });
-
-  const allDefinitions = await listAttributeDefinitionsForGame(
-    prisma,
-    CODM_GAME_KEY,
-  );
-  return serializeAdminProduct(updated, allDefinitions, CODM_GAME_KEY);
+      if (input.email !== undefined)
+        await changeEmail(
+          tx,
+          row.id,
+          row.email,
+          input.email,
+          "编辑绑定",
+          actor,
+        );
+      if (row.saleId && row.saleCost === null && input.costPrice != null) {
+        await tx.productSale.update({
+          where: { id: row.saleId },
+          data: { cost: cents(input.costPrice) },
+        });
+        await record(tx, actor, "补录成交成本", id, {
+          saleId: row.saleId,
+          costPrice: input.costPrice,
+        });
+      }
+      if (row.saleId && input.soldPrice !== undefined) {
+        await tx.productSale.update({
+          where: { id: row.saleId },
+          data: {
+            soldPrice: input.soldPrice === null ? null : cents(input.soldPrice),
+          },
+        });
+        await record(tx, actor, "修改成交金额", id, {
+          beforePrice: row.soldPrice === null ? null : Number(row.soldPrice),
+          afterPrice: input.soldPrice,
+        });
+        if (row.soldAt && input.soldPrice !== null)
+          await clearAlert(tx, "sale/" + id);
+      }
+      await record(tx, actor, "更新商品扩展字段", id, {
+        before: productSnapshot(row),
+        after: productSnapshot(
+          await tx.xianyuProduct.findUniqueOrThrow({ where: { id } }),
+        ),
+      });
+    });
+  }
+  return responseFor(id);
 }
-
+export async function restockAndPublish(
+  id: number,
+  version: string,
+  actor: number,
+  schedule?: string,
+  gateway?: Gateway,
+) {
+  const row = await readProduct(id);
+  if (
+    row.updatedAt.toISOString() !== version ||
+    row.stock !== 0 ||
+    row.review ||
+    row.saleId ||
+    row.protection ||
+    ![21, 23, 31, 36].includes(row.remoteStatus) ||
+    ![2, 4, 5].includes(row.publishStatus ?? 0)
+  )
+    throw new DomainError("PUBLISH", "请先核实库存、状态和成交提醒", 409);
+  const sdk = gateway ?? configuredXianyuClient();
+  await updateXianyuProduct(
+    id,
+    { version, merchant: { stock: 1 } },
+    actor,
+    sdk,
+  );
+  const current = (await syncProductById(row.productId, "restock", sdk))
+    .product;
+  if (
+    !current ||
+    current.stock !== 1 ||
+    current.syncState !== "synced" ||
+    current.shopId !== row.shopId ||
+    current.remoteStatus !== row.remoteStatus ||
+    current.publishStatus !== row.publishStatus ||
+    current.saleId ||
+    current.review ||
+    current.protection
+  )
+    throw new DomainError(
+      "STOCK",
+      "库存恢复已提交，请核对最新状态后再上架",
+      409,
+    );
+  if (
+    schedule &&
+    Date.parse(schedule.replace(" ", "T") + "+08:00") <= Date.now()
+  )
+    throw new DomainError("SCHEDULE", "排期已过，请重新选择");
+  return updateXianyuProduct(
+    id,
+    {
+      version: current.updatedAt.toISOString(),
+      status: ACCOUNT_STATUS.listed,
+      schedule,
+    },
+    actor,
+    sdk,
+  );
+}
 export async function updateXianyuProductStatus(
   id: number,
   status: AccountWritableStatus,
   expectedRemoteUpdateTime?: number,
   actor?: number,
   gateway?: Gateway,
-): Promise<AdminAccount> {
+) {
   return updateXianyuProduct(
     id,
     { status, expectedRemoteUpdateTime },
@@ -1455,246 +2185,163 @@ export async function updateXianyuProductStatus(
     gateway,
   );
 }
-
 export async function sellXianyuProduct(
   id: number,
   input: AdminAccountSellInput,
   actor?: number,
   gateway?: Gateway,
-): Promise<AdminAccount> {
-  const existing = await prisma.xianyuProduct.findUnique({
-    where: { id },
-    include: { shop: true },
-  });
-  if (!existing) {
-    throw new DomainError("NOT_FOUND", "商品不存在", 404);
-  }
-
-  const alreadySold =
-    existing.remoteStatus === XIANYU_REMOTE_STATUS.sold ||
-    existing.soldAt !== null;
-
-  // Fill sold price for already-sold product (no Xianyu API call needed)
-  if (alreadySold) {
-    const updated = await prisma.$transaction(async (tx) => {
-      const row = await tx.xianyuProduct.update({
-        where: { id: existing.id },
+) {
+  const down = await prisma.$transaction(async (tx) => {
+    const row = await lock(tx, BigInt(id));
+    if (input.version && input.version !== row.updatedAt.toISOString())
+      throw stale();
+    if (!row.saleId && (!input.soldAt || !input.saleSource))
+      throw new DomainError("SALE", "请填写实际成交时间与来源", 400);
+    if (row.saleId) {
+      await tx.productSale.update({
+        where: { id: row.saleId },
         data: {
-          soldPrice: input.soldPrice,
-          soldAt: existing.soldAt ?? new Date(),
+          soldPrice: cents(input.soldPrice),
+          soldAt: input.soldAt ? new Date(input.soldAt) : undefined,
+          saleSource: input.saleSource,
+          remark: input.remark,
         },
-        include: { shop: true },
       });
-      await clearAlert(tx, `sale/${existing.id}`);
-      if (actor) {
-        await record(tx, actor, "补录实际成交价", Number(row.id), {
-          soldPrice: input.soldPrice,
+      await record(tx, actor, "补录成交信息", id, {
+        saleId: row.saleId,
+        before: row.soldPrice?.toString() ?? null,
+        after: input.soldPrice,
+        oldTime: row.soldAt?.toISOString(),
+        newTime: input.soldAt,
+      });
+      if (input.soldAt || row.soldAt) await clearAlert(tx, "sale/" + id);
+      if (row.review === "history") {
+        await tx.productSyncState.update({
+          where: { id },
+          data: { review: null },
         });
+        await tx.migrationReview.updateMany({
+          where: { localId: id },
+          data: { resolvedAt: new Date() },
+        });
+        await clearAlert(tx, "history/" + id);
       }
-      return row;
+      return false;
+    }
+    await confirm(tx, row, row.cycle, input, actor);
+    await clearAlert(tx, "history/" + id);
+    await tx.productSyncState.update({
+      where: { id },
+      data: { review: null, handled: row.cycle },
     });
-    const definitions = await listAttributeDefinitionsForGame(
-      prisma,
-      CODM_GAME_KEY,
-    );
-    return serializeAdminProduct(updated, definitions, CODM_GAME_KEY);
-  }
-
-  // Mark sold locally first (immediate stop-sell on storefront & release email)
-  const soldAt = new Date();
-  let syncState = existing.syncState;
-  let syncMessage: string | null = null;
-  let syncExpected: SyncExpected | null = null;
-  let nextRemoteStatus = existing.remoteStatus;
-  let needsUrgentAlert = false;
-
-  if (existing.remoteStatus === XIANYU_REMOTE_STATUS.listed) {
-    if (xianyuWriteEnabled()) {
-      const sdk = gateway ?? configuredXianyuClient();
-      try {
-        await sdk.downShelf(existing.productId);
-        nextRemoteStatus = XIANYU_REMOTE_STATUS.unlisted;
-        syncState = XIANYU_SYNC_STATE.verifying;
-        syncExpected = {
-          action: "sell",
-          targetStatus: XIANYU_REMOTE_STATUS.unlisted,
-          requestedAt: Date.now(),
-        };
-        needsUrgentAlert = true;
-      } catch (error) {
-        syncState = XIANYU_SYNC_STATE.failed;
-        syncMessage =
-          error instanceof XianyuError || error instanceof DomainError
-            ? `已售但闲鱼下架失败：${error.message}`
-            : "已售但闲鱼下架失败，请立即手动下架";
-        needsUrgentAlert = true;
-      }
-    } else {
-      syncState = XIANYU_SYNC_STATE.failed;
-      syncMessage = "闲鱼写入未启用，请立即手动下架闲鱼商品";
-      needsUrgentAlert = true;
-    }
-  }
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.xianyuProduct.update({
-      where: { id: existing.id },
-      data: {
-        soldPrice: input.soldPrice,
-        soldAt,
-        showInShop: false,
-        email: null,
-        remoteStatus: nextRemoteStatus,
-        syncState,
-        syncMessage,
-        syncExpected: syncExpected
-          ? (syncExpected as unknown as Prisma.InputJsonValue)
-          : Prisma.DbNull,
-        lastSyncedAt: new Date(),
-      },
-      include: { shop: true },
+    await tx.migrationReview.updateMany({
+      where: { localId: id },
+      data: { resolvedAt: new Date() },
     });
-
-    if (existing.email) {
-      await releaseEmailBindStatus(tx, existing.email, CODM_GAME_KEY);
-    }
-
-    await clearAlert(tx, `sale/${existing.id}`);
-    await clearAlert(tx, `soldout/${existing.id}`);
-
-    if (needsUrgentAlert) {
-      await upsertAlert(tx, `urgent/${existing.id}`, {
-        productId: existing.productId,
-        localId: existing.id,
-        message: syncMessage ?? "已售商品正在确认闲鱼下架，请核对停卖状态",
-      });
-    }
-
-    if (syncExpected) {
-      await enqueueVerifyTask(tx, existing.productId, 4000);
-    }
-
-    if (existing.remoteStatus === XIANYU_REMOTE_STATUS.listed) {
-      await writeSyncLog(tx, {
-        direction: "out",
-        source: actor ? "admin" : "api",
-        action: "售出同步下架",
-        result: syncExpected ? "verifying" : "failed",
-        message: syncMessage,
+    if (row.remoteStatus === 22)
+      await upsertAlert(tx, "urgent/" + id, {
         localId: row.id,
-        serialNumber: row.serialNumber,
         productId: row.productId,
-        shopId: row.shopId,
+        message: "已成交但远端仍在售，请立即核对并下架",
       });
-    }
-
-    if (actor) {
-      await record(tx, actor, "确认售出", Number(row.id), {
-        before: productSnapshot(existing),
-        after: productSnapshot(row),
-        soldPrice: input.soldPrice,
-      });
-    }
-
-    return row;
+    return row.remoteStatus === 22;
   });
-
-  const definitions = await listAttributeDefinitionsForGame(
-    prisma,
-    CODM_GAME_KEY,
-  );
-  return serializeAdminProduct(updated, definitions, CODM_GAME_KEY);
+  if (down)
+    try {
+      await updateXianyuProduct(
+        id,
+        { status: ACCOUNT_STATUS.unlisted },
+        actor,
+        gateway,
+      );
+    } catch (e) {
+      await writeSyncLog(prisma, {
+        direction: "out",
+        source: "sell",
+        productId: (await readProduct(id)).productId,
+        localId: id,
+        action: "成交后下架未确认",
+        result: "failed",
+        message: e instanceof DomainError ? e.message : "请核实并重试下架",
+      });
+    }
+  return responseFor(id);
 }
-
+export async function resolveReview(
+  id: number,
+  actor: number,
+  action: "dismiss" | "revoke",
+  reason: string,
+  version: string,
+) {
+  await prisma.$transaction(async (tx) => {
+    const row = await lock(tx, BigInt(id));
+    if (row.updatedAt.toISOString() !== version) throw stale();
+    if (action === "revoke") {
+      if (!row.saleId || !reason.trim())
+        throw new DomainError("SALE", "请选择有效成交并填写原因", 400);
+      await tx.productSale.update({
+        where: { id: row.saleId },
+        data: { revokedAt: new Date(), revokedBy: actor, revokeReason: reason },
+      });
+      await tx.productSyncState.update({
+        where: { id },
+        data: {
+          handled: row.cycle,
+          review: null,
+          ...(row.remoteStatus === 22 ? { protection: "revoked" } : {}),
+        },
+      });
+      await clearAlerts(tx, ["sale/" + id, "urgent/" + id]);
+    } else {
+      await tx.productSyncState.update({
+        where: { id },
+        data: {
+          review: null,
+          ...(row.protection === "revoked" ? { protection: null } : {}),
+        },
+      });
+      await clearAlert(tx, "review/" + id);
+    }
+    await tx.migrationReview.updateMany({
+      where: { localId: id },
+      data: { resolvedAt: new Date() },
+    });
+    await clearAlert(tx, "history/" + id);
+    await record(tx, actor, action === "revoke" ? "撤销成交" : "核实商品", id, {
+      reason,
+      saleId: row.saleId,
+    });
+  });
+  return responseFor(id);
+}
 export async function deleteXianyuProduct(
   id: number,
   actor?: number,
   gateway?: Gateway,
-): Promise<{ deleted: true; remoteDeleted: boolean }> {
-  const existing = await prisma.xianyuProduct.findUnique({
-    where: { id },
-    include: { shop: true },
-  });
-  if (!existing) {
-    throw new DomainError("NOT_FOUND", "商品不存在", 404);
-  }
-  if (
-    existing.remoteStatus === XIANYU_REMOTE_STATUS.sold ||
-    existing.soldAt !== null
-  ) {
+  version?: string,
+) {
+  const row = await readProduct(id);
+  if (version && version !== row.updatedAt.toISOString()) throw stale();
+  if (row.saleId || !canDeleteRemoteDraft(row.remoteStatus, row.publishStatus))
     throw new DomainError(
-      "ACCOUNT_SOLD",
-      "已售商品不可删除，请保留成交记录",
+      "DELETE_NOT_SUPPORTED",
+      "仅支持删除未成交的草稿或待发布商品",
       409,
     );
-  }
-
-  let remoteDeleted = existing.remoteStatus === XIANYU_REMOTE_STATUS.deleted;
-
-  if (!remoteDeleted) {
-    if (!canDeleteRemoteDraft(existing.remoteStatus, existing.publishStatus)) {
-      throw new DomainError(
-        "DELETE_NOT_SUPPORTED",
-        "闲管家仅支持删除草稿箱/待发布商品；已上架或闲鱼 App 已下架的商品请在闲鱼 App 手动删除，或在此处标记「忽略」",
-        409,
-      );
-    }
-    if (!xianyuWriteEnabled()) {
-      throw new DomainError(
-        "DISABLED",
-        "闲鱼写入未启用，无法删除远端草稿",
-        409,
-      );
-    }
-    const sdk = gateway ?? configuredXianyuClient();
-    const detail = await sdk.detail(existing.productId);
-    if (detail.product_status === XIANYU_REMOTE_STATUS.deleted) {
-      remoteDeleted = true;
-    } else if (
-      !canDeleteRemoteDraft(
-        detail.product_status,
-        detail.publish_status ?? null,
-      )
-    ) {
-      await syncProductById(existing.productId, "pre-delete", sdk);
-      throw new DomainError(
-        "DELETE_NOT_SUPPORTED",
-        "远端商品已不是可删除草稿状态，请在闲鱼 App 手动删除或标记忽略",
-        409,
-      );
-    } else {
-      await sdk.deleteDraft(existing.productId);
-      remoteDeleted = true;
-    }
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.xianyuProduct.delete({ where: { id: existing.id } });
-    if (existing.email) {
-      await releaseEmailBindStatus(tx, existing.email, CODM_GAME_KEY);
-    }
-    await tx.xianyuAlert.deleteMany({ where: { localId: existing.id } });
-    await writeSyncLog(tx, {
-      direction: "out",
-      source: actor ? "admin" : "api",
-      action: "删除闲鱼草稿",
-      result: "done",
-      localId: existing.id,
-      serialNumber: existing.serialNumber,
-      productId: existing.productId,
-      shopId: existing.shopId,
-    });
-    if (actor) {
-      await record(tx, actor, "删除商品", Number(existing.id), {
-        before: productSnapshot(existing),
-        productId: existing.productId,
-      });
-    }
+  const sdk = gateway ?? configuredXianyuClient();
+  const d = await preflight(row, sdk);
+  if (!canDeleteRemoteDraft(d.product_status, d.publish_status ?? null))
+    throw stale();
+  const shop = validShop(await sdk.shops(), row.shopId);
+  if (!d.publish_shop?.some((r) => r.user_name === shop.user_name))
+    throw stale();
+  await submit(row, "delete", actor, () => sdk.deleteDraft(row.productId));
+  await record(prisma, actor, "申请删除远端草稿", id, {
+    productId: row.productId,
   });
-
-  return { deleted: true, remoteDeleted };
+  return { deleted: false, remoteDeleted: false, pending: true };
 }
-
 export async function restoreFields(
   actor: number,
   id: number,
@@ -1706,7 +2353,7 @@ export async function restoreFields(
   if (
     !existing ||
     existing.remoteStatus === XIANYU_REMOTE_STATUS.sold ||
-    existing.soldAt !== null ||
+    !!existing.saleId ||
     existing.updatedAt.toISOString() !== version
   ) {
     throw new DomainError("STALE", "商品已售或版本已变化，请刷新", 409);
@@ -1820,11 +2467,18 @@ export async function enqueueNotification(data: {
   productId: string;
   id: string;
   source: string;
+  metadata?: unknown;
 }) {
   return (
     (
       await tasks.createMany({
-        data: [{ ...data, due: new Date() }],
+        data: [
+          {
+            ...data,
+            metadata: data.metadata ? json(data.metadata) : undefined,
+            due: new Date(),
+          },
+        ],
         skipDuplicates: true,
       })
     ).count === 1
@@ -1907,16 +2561,52 @@ async function schedule(
 
 async function scan(t: XianyuTask, sdk: Gateway) {
   const end = t.end!;
-  if (t.source === "full" && t.page === 1) {
+  const windows =
+    (t.metadata as { windows?: [number, number][] } | null)?.windows ?? [];
+  const window = windows[0];
+  if (t.source === "full" && t.page === 1 && !window) {
     await syncShops(sdk);
   }
   const result = await sdk.products(
     t.page,
     100,
-    t.start === null ? undefined : [t.start, end],
+    window ?? (t.start === null ? undefined : [t.start, end]),
   );
+  if (result.count > 10000) {
+    const [lo, hi] = window ?? [t.start ?? end - 179 * 86400, end];
+    if (lo >= hi)
+      throw new DomainError("LIMIT", "同秒商品超过一万条，请人工核查");
+    const mid = Math.floor((lo + hi) / 2);
+    await tasks.update({
+      where: { id: t.id },
+      data: {
+        metadata: json({
+          windows: [[lo, mid], [mid + 1, hi], ...windows.slice(1)],
+        }),
+        page: 1,
+        due: new Date(),
+        attempts: 0,
+      },
+    });
+    return;
+  }
+  const range = window ?? (t.start === null ? null : ([t.start, end] as const));
+  if (
+    range &&
+    result.list.some(
+      (r) => r.update_time < range[0] || r.update_time > range[1],
+    )
+  )
+    throw new DomainError(
+      "WINDOW",
+      "平台返回了时间窗口以外的数据，已停止推进游标",
+    );
   const more = t.page * 100 < result.count;
-  if (more && (!result.list.length || t.page >= 100))
+  if (
+    result.list.length <
+      Math.min(100, Math.max(0, result.count - (t.page - 1) * 100)) ||
+    (more && t.page >= 100)
+  )
     throw new DomainError("LIMIT", "列表分页不完整，请缩小扫描范围");
 
   await prisma.$transaction(async (tx) => {
@@ -1926,6 +2616,7 @@ async function scan(t: XianyuTask, sdk: Gateway) {
         data: ids.map((productId) => ({
           due: new Date(),
           source: t.source,
+          metadata: json(result.list.find((r) => r.product_id === productId)!),
           id: `${t.id}/${productId}`,
           productId,
         })),
@@ -1939,13 +2630,25 @@ async function scan(t: XianyuTask, sdk: Gateway) {
       });
       return;
     }
+    if (windows.length > 1) {
+      await tx.xianyuTask.update({
+        where: { id: t.id },
+        data: {
+          metadata: json({ windows: windows.slice(1) }),
+          page: 1,
+          due: new Date(),
+          attempts: 0,
+        },
+      });
+      return;
+    }
     if (t.source === "full") {
       // Also enqueue all known non-deleted local products (covers >6 month items not in product/list)
       await tx.$executeRaw`
         INSERT INTO xianyu_tasks(id, source, product_id, updated_at, due)
         SELECT ${t.id}::text || '/' || product_id, 'full', product_id, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
         FROM xianyu_products
-        WHERE remote_status <> -1
+        WHERE product_status <> -1
         ON CONFLICT DO NOTHING
       `;
       await tx.xianyuSync.upsert({
@@ -2063,18 +2766,7 @@ export async function runSync(input: RunSyncInput = {}, gateway?: Gateway) {
           if (t.productId) {
             if (!cachedShops) {
               cachedShops = await sdk.shops();
-              for (const shop of cachedShops) {
-                const info = {
-                  username: shop.user_name,
-                  name: shop.shop_name || shop.user_name,
-                  valid: shop.is_valid,
-                };
-                await prisma.xianyuShop.upsert({
-                  where: { id: shop.authorize_id },
-                  create: { id: shop.authorize_id, ...info },
-                  update: info,
-                });
-              }
+              await persistShops(cachedShops);
               shopsSyncedOnce = true;
             }
             const res = await syncProductById(
@@ -2083,15 +2775,27 @@ export async function runSync(input: RunSyncInput = {}, gateway?: Gateway) {
               sdk,
               cachedShops,
               shopsSyncedOnce,
+              (t.metadata ?? {}) as ListMeta,
             );
             let taskMessage = res.action;
             if (
-              res.action === "已拉取新商品" &&
               res.product &&
+              !res.product.saleId &&
               res.product.remoteStatus === XIANYU_REMOTE_STATUS.listed &&
               !res.product.ignored &&
               current.ai &&
-              input.enrichNewProduct
+              input.enrichNewProduct &&
+              (res.action === "已拉取新商品" ||
+                (
+                  await prisma.xianyuOperation.updateMany({
+                    where: {
+                      action: "enrich",
+                      productId: t.productId,
+                      result: "pending",
+                    },
+                    data: { result: "claimed" },
+                  })
+                ).count > 0)
             ) {
               try {
                 const extracted = await input.enrichNewProduct({
@@ -2116,7 +2820,23 @@ export async function runSync(input: RunSyncInput = {}, gateway?: Gateway) {
                     taskMessage = `已拉取新商品并自动提取 ${enriched.extractedCount} 项属性`;
                   }
                 }
+                await prisma.xianyuOperation.updateMany({
+                  where: {
+                    action: "enrich",
+                    productId: t.productId,
+                    result: "claimed",
+                  },
+                  data: { result: "confirmed" },
+                });
               } catch (aiError) {
+                await prisma.xianyuOperation.updateMany({
+                  where: {
+                    action: "enrich",
+                    productId: t.productId,
+                    result: "claimed",
+                  },
+                  data: { result: "failed" },
+                });
                 const aiMsg =
                   aiError instanceof Error
                     ? aiError.message
@@ -2288,7 +3008,7 @@ export async function listBatchEnrichTargets(
   const rows = await prisma.xianyuProduct.findMany({
     where: {
       ignored: false,
-      soldAt: null,
+      saleId: null,
       remoteStatus: XIANYU_REMOTE_STATUS.listed,
       ...(scope === "pending_shop" ? { showInShop: false } : {}),
     },
@@ -2336,7 +3056,7 @@ export async function getProductTextForEnrichment(accountId: number) {
       description: true,
       remoteStatus: true,
       ignored: true,
-      soldAt: true,
+      saleId: true,
       showInShop: true,
       serialNumber: true,
       attributes: true,
@@ -2374,9 +3094,7 @@ export async function applyProductEnrichment(
   actor?: number,
 ): Promise<ProductEnrichResult> {
   return prisma.$transaction(async (tx) => {
-    const product = await tx.xianyuProduct.findUnique({
-      where: { id: BigInt(accountId) },
-    });
+    const product = await lock(tx, BigInt(accountId));
     if (!product) {
       throw new DomainError("NOT_FOUND", "商品不存在", 404);
     }
@@ -2422,10 +3140,15 @@ export async function applyProductEnrichment(
     const eligibleForShop =
       product.remoteStatus === XIANYU_REMOTE_STATUS.listed &&
       !product.ignored &&
-      product.soldAt === null;
+      product.saleId == null;
 
     const willTurnOnShop =
       options.autoShowInShop &&
+      !(
+        await tx.productExtension.findUniqueOrThrow({
+          where: { id: product.id },
+        })
+      ).visibilityChosen &&
       !product.showInShop &&
       eligibleForShop &&
       (!options.requireAttributes || hasAttributes);
@@ -2446,8 +3169,8 @@ export async function applyProductEnrichment(
     }
 
     const changed = attrsChanged || willTurnOnShop;
-    const updated = changed
-      ? await tx.xianyuProduct.update({
+    const extension = changed
+      ? await tx.productExtension.update({
           where: { id: product.id },
           data: {
             ...(attrsChanged ? { attributes: nextAttrs } : {}),
@@ -2456,6 +3179,11 @@ export async function applyProductEnrichment(
         })
       : product;
 
+    const updated = {
+      ...product,
+      showInShop: extension.showInShop,
+      serialNumber: extension.serialNumber,
+    };
     if (changed && options.source === "sync") {
       await writeSyncLog(tx, {
         direction: "system",
@@ -2524,7 +3252,7 @@ export async function bulkUpdateProductsLocal(
         id: true,
         remoteStatus: true,
         ignored: true,
-        soldAt: true,
+        saleId: true,
         showInShop: true,
         serialNumber: true,
       },
@@ -2538,24 +3266,24 @@ export async function bulkUpdateProductsLocal(
         const eligible =
           row.remoteStatus === XIANYU_REMOTE_STATUS.listed &&
           !row.ignored &&
-          row.soldAt === null;
+          row.saleId == null;
         if (!eligible || row.showInShop) {
           skippedCount += 1;
           continue;
         }
         const serialNumber = row.serialNumber ?? (await nextCodmSerial(tx));
-        await tx.xianyuProduct.update({
+        await tx.productExtension.update({
           where: { id: row.id },
-          data: { showInShop: true, serialNumber },
+          data: { showInShop: true, serialNumber, visibilityChosen: true },
         });
         updatedCount += 1;
       }
     } else if (operation === "hide_from_shop") {
       const targetIds = rows.filter((r) => r.showInShop).map((r) => r.id);
       if (targetIds.length > 0) {
-        const res = await tx.xianyuProduct.updateMany({
+        const res = await tx.productExtension.updateMany({
           where: { id: { in: targetIds } },
-          data: { showInShop: false },
+          data: { showInShop: false, visibilityChosen: true },
         });
         updatedCount = res.count;
       }
@@ -2563,9 +3291,9 @@ export async function bulkUpdateProductsLocal(
     } else if (operation === "ignore") {
       const targetIds = rows.filter((r) => !r.ignored).map((r) => r.id);
       if (targetIds.length > 0) {
-        const res = await tx.xianyuProduct.updateMany({
+        const res = await tx.productExtension.updateMany({
           where: { id: { in: targetIds } },
-          data: { ignored: true, showInShop: false },
+          data: { ignored: true },
         });
         updatedCount = res.count;
       }
@@ -2573,7 +3301,7 @@ export async function bulkUpdateProductsLocal(
     } else if (operation === "unignore") {
       const targetIds = rows.filter((r) => r.ignored).map((r) => r.id);
       if (targetIds.length > 0) {
-        const res = await tx.xianyuProduct.updateMany({
+        const res = await tx.productExtension.updateMany({
           where: { id: { in: targetIds } },
           data: { ignored: false },
         });
@@ -2591,4 +3319,164 @@ export async function bulkUpdateProductsLocal(
 
     return { updatedCount, skippedCount };
   }, TX_OPTIONS);
+}
+
+export async function inspectMirror(
+  id: number,
+  live = false,
+  snapshot?: string,
+  gateway?: Gateway,
+) {
+  const row = await readProduct(id);
+  const localId = row.id;
+  const [
+    history,
+    stored,
+    listings,
+    sales,
+    operations,
+    remote,
+    mirror,
+    emails,
+    review,
+  ] = await Promise.all([
+    prisma.productSnapshot.findMany({
+      where: { localId },
+      orderBy: { observedAt: "desc" },
+      select: { id: true, source: true, observedAt: true },
+    }),
+    prisma.productSnapshot.findFirst({
+      where: { localId, id: snapshot ?? row.snapshotId ?? "" },
+    }),
+    prisma.productListing.findMany({
+      where: { localId },
+      orderBy: { position: "asc" },
+    }),
+    prisma.productSale.findMany({
+      where: { localId },
+      orderBy: { confirmedAt: "desc" },
+    }),
+    prisma.xianyuOperation.findMany({
+      where: { productId: row.productId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    live
+      ? (gateway ?? configuredXianyuClient()).detail(row.productId, {
+          title: row.title,
+          price: Number(cents(Number(row.price))),
+          stock: row.stock,
+        })
+      : null,
+    prisma.xianyuMirror.findUnique({ where: { id: localId } }),
+    prisma.productEmailHistory.findMany({
+      where: { localId },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.migrationReview.findUnique({ where: { localId } }),
+  ]);
+  const local = stored ? parseExact(stored.payloadText) : {};
+  const current = remote ? parseExact(rawDetail(remote)) : null;
+  const fields = current
+    ? [...new Set([...Object.keys(local), ...Object.keys(current)])].filter(
+        (key) => stable(local[key]) !== stable(current[key]),
+      )
+    : [];
+  return JSON.parse(
+    JSON.stringify(
+      {
+        id,
+        productId: row.productId,
+        version: row.updatedAt.toISOString(),
+        history,
+        stored: stored?.payloadText,
+        listings,
+        sales,
+        operations,
+        publication: await prisma.publicationRequest.findUnique({
+          where: { productId: row.productId },
+          select: { snapshot: true, stage: true, createdAt: true },
+        }),
+        fields,
+        mirror,
+        emails,
+        review,
+        differences: fields.map((key) => ({
+          key,
+          before: local[key],
+          after: current?.[key],
+        })),
+        remote: remote ? rawDetail(remote) : null,
+        digest: remote ? hash(remote) : null,
+      },
+      (_k, v) => (typeof v === "bigint" ? String(v) : v),
+    ),
+  );
+}
+export async function applyMirrorBatch(
+  items: { id: number; version: string; digest: string }[],
+  action: "repair" | "publish" | "down" | "price",
+  actor: number,
+  price?: number,
+  gateway?: Gateway,
+) {
+  const sdk = gateway ?? configuredXianyuClient();
+  if (new Set(items.map((r) => r.id)).size !== items.length) throw stale();
+  const checked = [];
+  for (const item of items) {
+    const row = await readProduct(item.id);
+    if (
+      row.updatedAt.toISOString() !== item.version ||
+      hash(
+        await sdk.detail(row.productId, {
+          title: row.title,
+          price: Number(cents(Number(row.price))),
+          stock: row.stock,
+        }),
+      ) !== item.digest
+    )
+      throw stale();
+    checked.push({ ...item, productId: row.productId });
+  }
+  const results = [];
+  for (const item of checked) {
+    try {
+      if (action === "repair")
+        await syncProductById(
+          item.productId,
+          "repair",
+          sdk,
+          undefined,
+          false,
+          {},
+          item.digest,
+          item.version,
+        );
+      else
+        await updateXianyuProduct(
+          item.id,
+          {
+            version: item.version,
+            ...(action === "price"
+              ? { price }
+              : { status: action === "publish" ? 1 : 2 }),
+          },
+          actor,
+          sdk,
+        );
+      results.push({
+        id: item.id,
+        message: action === "repair" ? "已核对" : "已提交，请核对生效状态",
+      });
+    } catch (error) {
+      results.push({
+        id: item.id,
+        message:
+          error instanceof DomainError
+            ? error.message
+            : "未完成，请核对同步日志",
+      });
+    }
+  }
+  return results;
 }
