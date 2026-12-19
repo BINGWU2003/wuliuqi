@@ -94,7 +94,7 @@ $job$);
 ## 测试与只读预检
 
 ```sh
-# 全仓单元测试（含 @wuliuqi/xianyu、@wuliuqi/domain、@wuliuqi/api-client、@wuliuqi/cli、admin、shop）
+# 全仓单元测试（含 @wuliuqi/xianyu、@wuliuqi/domain、@wuliuqi/api-client、wuliuqi-cli、admin、shop）
 pnpm test
 
 # 使用真实 APP_KEY / APP_SECRET 执行闲管家只读预检（不写库、不提交发布，不随 CI 自动执行）

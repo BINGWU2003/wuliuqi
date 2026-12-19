@@ -1,0 +1,97 @@
+name: Publish CLI
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅演练打包与校验，不实际发布到 npm"
+        type: boolean
+        default: false
+
+concurrency:
+  group: publish-cli
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish wuliuqi-cli to npm
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.4
+          run_install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Verify package name and version
+        id: meta
+        shell: bash
+        run: |
+          NAME=$(node -p "require('./packages/cli/package.json').name")
+          VERSION=$(node -p "require('./packages/cli/package.json').version")
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "$NAME" != "wuliuqi-cli" ]; then
+            echo "Unexpected package name: $NAME" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            EXPECTED="cli-v${VERSION}"
+            if [ "${GITHUB_REF_NAME}" != "$EXPECTED" ]; then
+              echo "Tag ${GITHUB_REF_NAME} does not match packages/cli/package.json version (${EXPECTED})" >&2
+              exit 1
+            fi
+          fi
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check and test CLI
+        run: |
+          pnpm --filter wuliuqi-cli check-types
+          pnpm --filter wuliuqi-cli test
+
+      - name: Pack CLI tarball
+        shell: bash
+        run: |
+          mkdir -p release
+          pnpm --filter wuliuqi-cli pack --pack-destination "$PWD/release"
+          TARBALL="release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
+          test -f "$TARBALL"
+          tar -tzf "$TARBALL"
+
+      - name: Smoke test CLI binary
+        shell: bash
+        run: |
+          ACTUAL=$(node packages/cli/dist/wlq.js --version --json | node -e "const d = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(d.version)")
+          if [ "$ACTUAL" != "${{ steps.meta.outputs.version }}" ]; then
+            echo "CLI binary version mismatch: $ACTUAL != ${{ steps.meta.outputs.version }}" >&2
+            exit 1
+          fi
+
+      - name: Publish to npm (OIDC Trusted Publishing)
+        shell: bash
+        run: |
+          TARBALL="release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm publish "$TARBALL" --access public --dry-run
+          else
+            npm publish "$TARBALL" --access public --provenance
+          fi
