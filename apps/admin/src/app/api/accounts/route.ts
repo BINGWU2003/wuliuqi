@@ -4,7 +4,7 @@ import {
   adminAccountListQuerySchema,
 } from "@wuliuqi/validators";
 import { type NextRequest } from "next/server";
-import { handleError, ok } from "@/lib/api-response";
+import { fail, handleError, ok } from "@/lib/api-response";
 import { requireAdminSession } from "@/lib/session";
 
 export const maxDuration = 60;
@@ -27,6 +27,8 @@ export async function POST(request: NextRequest) {
   try {
     const { id: actor } = await requireAdminSession();
     const input = adminAccountCreateSchema.parse(await request.json());
+    if (input.schedule)
+      return fail("BAD_REQUEST", "不再支持定时上架，请刷新页面后重试", 400);
     const product = await createXianyuProduct(input, actor);
 
     return ok(product, { status: 201 });

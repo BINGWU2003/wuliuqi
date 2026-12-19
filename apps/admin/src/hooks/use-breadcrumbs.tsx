@@ -22,6 +22,16 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "商品管理", link: "/dashboard/accounts" },
   ],
+  "/dashboard/xianyu/alerts": [
+    { title: "工作台", link: "/dashboard/accounts" },
+    { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },
+    { title: "站内提醒", link: "/dashboard/xianyu/alerts" },
+  ],
+  "/dashboard/xianyu/tasks": [
+    { title: "工作台", link: "/dashboard/accounts" },
+    { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },
+    { title: "同步任务", link: "/dashboard/xianyu/tasks" },
+  ],
   "/dashboard/xianyu/sync": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },

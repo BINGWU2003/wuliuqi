@@ -45,6 +45,7 @@ import {
 import { configuredXianyuClient } from "./gateway";
 import {
   alertInbox,
+  unreadAlerts,
   extractRecoverableFields,
   productSnapshot,
   record,
@@ -743,6 +744,7 @@ export async function syncProductById(
       });
       await upsertAlert(prisma, "invalid/" + productId, {
         productId,
+        localId: previous?.id,
         message: error.message,
       });
     }
@@ -1823,7 +1825,7 @@ export async function resumePublication(
       schedule &&
       Date.parse(schedule.replace(" ", "T") + "+08:00") <= Date.now()
     )
-      throw progressError("排期已过，请重新选择上架时间");
+      throw progressError("原排期已过。如需继续发布，请选择立即上架");
     const row = await readProduct(localId);
     if (
       row.shopId !== shopId ||
@@ -2404,7 +2406,100 @@ export async function syncSettings() {
   );
 }
 
-export async function syncDashboard() {
+export async function syncDetails(
+  view: "alerts" | "allAlerts" | "verifying" | "failed" | "queue",
+  page: number,
+  limit: number,
+) {
+  const pagination = { skip: (page - 1) * limit, take: limit };
+  if (view === "alerts" || view === "allAlerts") {
+    const where = view === "alerts" ? { acknowledgedBy: null } : {};
+    const [count, alerts] = await Promise.all([
+      prisma.xianyuAlert.count({ where }),
+      prisma.xianyuAlert.findMany({
+        where,
+        ...pagination,
+        orderBy: [
+          { acknowledgedBy: { sort: "asc", nulls: "first" } },
+          { updatedAt: "desc" },
+          { key: "asc" },
+        ],
+      }),
+    ]);
+    return {
+      count,
+      list: alerts.map((alert) => ({
+        kind: "alert" as const,
+        id: alert.key,
+        productId: alert.productId,
+        localId: alert.localId?.toString(),
+        message: alert.message,
+        acknowledged: alert.acknowledgedBy != null,
+        updatedAt: alert.updatedAt.toISOString(),
+      })),
+    };
+  }
+  if (view === "verifying") {
+    const where = { syncState: XIANYU_SYNC_STATE.verifying };
+    const [count, products] = await Promise.all([
+      prisma.xianyuProduct.count({ where }),
+      prisma.xianyuProduct.findMany({
+        where,
+        ...pagination,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          productId: true,
+          updatedAt: true,
+          title: true,
+          syncExpected: true,
+          syncMessage: true,
+        },
+      }),
+    ]);
+    return {
+      count,
+      list: products.map((product) => ({
+        kind: "verifying" as const,
+        id: String(product.id),
+        localId: String(product.id),
+        productId: product.productId,
+        title: product.title,
+        action: (product.syncExpected as Expected | null)?.action,
+        message: product.syncMessage,
+        updatedAt: product.updatedAt.toISOString(),
+      })),
+    };
+  }
+  const where = view === "failed" ? { state: "failed" } : {};
+  const [count, records] = await Promise.all([
+    tasks.count({ where }),
+    tasks.findMany({
+      where,
+      ...pagination,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      select: {
+        id: true,
+        productId: true,
+        source: true,
+        state: true,
+        attempts: true,
+        message: true,
+        updatedAt: true,
+      },
+    }),
+  ]);
+  return {
+    count,
+    list: records.map((task) => ({
+      ...task,
+      kind: "task" as const,
+      updatedAt: task.updatedAt.toISOString(),
+    })),
+  };
+}
+
+async function syncMetrics() {
   const {
     enabled,
     push,
@@ -2417,20 +2512,14 @@ export async function syncDashboard() {
     cursor,
     fullDay,
   } = await syncSettings();
-  const [history, errors, queued, verifyingCount] = await Promise.all([
-    tasks.findMany({ orderBy: { updatedAt: "desc" }, take: 60 }),
-    tasks.findMany({
-      where: { state: "failed" },
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-    }),
+  const [failedCount, queued, verifyingCount] = await Promise.all([
+    tasks.count({ where: { state: "failed" } }),
     tasks.count({ where: { state: "queued" } }),
     prisma.xianyuProduct.count({
       where: { syncState: XIANYU_SYNC_STATE.verifying },
     }),
   ]);
   return {
-    alerts: await alertInbox(),
     options: {
       enabled,
       push,
@@ -2444,11 +2533,29 @@ export async function syncDashboard() {
     writeEnabled: xianyuWriteEnabled(),
     cursor,
     fullDay,
-    history,
-    errors,
+    failedCount,
     queued,
     verifyingCount,
   };
+}
+
+export async function syncOverview() {
+  const [metrics, count] = await Promise.all([syncMetrics(), unreadAlerts()]);
+  return { ...metrics, alerts: { count } };
+}
+
+export async function syncDashboard() {
+  const [metrics, alerts, history, errors] = await Promise.all([
+    syncMetrics(),
+    alertInbox(),
+    tasks.findMany({ orderBy: { updatedAt: "desc" }, take: 60 }),
+    tasks.findMany({
+      where: { state: "failed" },
+      orderBy: { updatedAt: "desc" },
+      take: 50,
+    }),
+  ]);
+  return { ...metrics, alerts, history, errors };
 }
 
 export async function saveSyncOptions(options: SyncOptions, actor?: number) {

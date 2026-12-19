@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
+import { Analytics } from "@vercel/analytics/next";
 import { Toaster } from "@wuliuqi/ui/components/sonner";
 import { getThemeInitScript } from "@wuliuqi/ui/lib/theme";
 import { Footer } from "@/components/footer";
@@ -72,6 +73,13 @@ export default function RootLayout({
         </main>
         <Footer />
         <Toaster />
+        <Analytics />
+        <Script
+          defer
+          src="https://cloud.umami.is/script.js"
+          data-website-id="f213b873-9d4e-4228-9fe2-ac84f0c1ab58"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

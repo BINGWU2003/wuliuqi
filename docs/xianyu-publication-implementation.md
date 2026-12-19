@@ -9,7 +9,7 @@
 | 现有入口                                                                                                                                                                                                                                       | 实施要求                                                                     |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | [商品弹窗](../apps/admin/src/features/accounts/components/account-dialog.tsx)、[商家配置](../apps/admin/src/features/accounts/components/merchant-fields.tsx)、[系统控件](../apps/admin/src/features/accounts/components/product-controls.tsx) | 新建与编辑共用分区。提取独立的平台模板编辑器，移除新建时的手填参数和覆盖逻辑 |
-| [店铺管理](../apps/admin/src/features/xianyu/components/xianyu-shops-view.tsx)、[商品列表](../apps/admin/src/features/accounts/components/accounts-view.tsx)、[商品核对](../apps/admin/src/features/accounts/components/mirror-dialog.tsx)     | 新增独立模板页，切换旧入口，接入操作恢复、定时上架和零库存确认               |
+| [店铺管理](../apps/admin/src/features/xianyu/components/xianyu-shops-view.tsx)、[商品列表](../apps/admin/src/features/accounts/components/accounts-view.tsx)                                                                                   | 新增独立模板页，切换旧入口，接入操作恢复、成交提醒和零库存确认               |
 | [管理接口](../apps/admin/src/app/api/xianyu/route.ts)、[表单校验](../packages/validators/src/account.ts)、[提取服务](../apps/admin/src/lib/xianyu-attributes.ts)                                                                               | 隔离模板维护与普通建品的输入，复用动态定义，保护人工值                       |
 | [业务服务](../packages/domain/src/xianyu-sync.ts)、[建品载荷](../packages/xianyu/src/publication.ts)、[SDK](../packages/xianyu/src/index.ts)                                                                                                   | 服务端解析同店模板并生成白名单载荷，复用既有授权、类目、冲突和详情核实逻辑   |
 | [开放接口](../packages/domain/src/open-products.ts)、[开放校验](../packages/validators/src/platform.ts)、[客户端](../packages/api-client/src/index.ts)、[CLI](../packages/cli/src/commands.ts)                                                 | 共用建品服务和操作号，保留原有鉴权、审批、金额单位和旧请求兼容性             |
@@ -68,7 +68,7 @@
 | 申请上架       | 新建商品核实为同店 `21/2`，无保护、待核实或成交，库存有效。提交 `product/publish` | 明确失败只重试上架。受理或超时先核实，不能再建品                               |
 | 确认排期或在售 | 定时请求先核实平台排期。详情达到 `22/3`，存在唯一有效在用刊登和有效 `item_id`     | 定时到点仅回查，迟到回调不能回退新版本。确认前不预写销售中                     |
 
-发布请求仅使用原 `product_id`、恰好一个店铺会员名的 `user_name` 数组及适用的回调、排期参数。排期按北京时间校验，传 `YYYY-MM-DD HH:mm:00`。提交前和恢复时分别检查是否仍在未来。原操作变更排期或改为立即上架，需要操作者明确选择并记录变更。
+发布请求仅使用原 `product_id`、恰好一个店铺会员名的 `user_name` 数组及适用的回调参数。管理后台不再新增或修改排期。恢复历史操作时保留原排期，过期后须明确选择「立即上架」才能继续。
 
 **结果未知的边界**　本地操作号只能防止本系统重复发起，无法单独证明平台是否已建品。没有可靠远端 ID 时，展示操作号、时间、店铺和可核对线索。禁止按相似标题或价格自动认领。人工核实已有商品时再校验同店归属、详情和操作关联，确认无重复关联后继续原步骤。缺乏可靠证据时保持阻断，不承诺跨系统恰好执行一次。
 
@@ -80,7 +80,7 @@
 
 | 入口                    | 目标契约                                                                                                                                                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin                   | 新建请求携带 `shopId`、`templateId`、`templateVersion`、请求号、内容与授权范围内的本地输入。显式选择草稿、立即或定时。模板维护单独校验，普通建品拒绝 `merchant` 覆盖                                                                                    |
+| Admin                   | 新建请求携带 `shopId`、`templateId`、`templateVersion`、请求号、内容与授权范围内的本地输入。显式选择保存草稿或立即上架。模板维护单独校验，普通建品拒绝 `merchant` 覆盖                                                                                  |
 | `POST /api/v1/products` | 保留 `shopId`、`title`、`description`、`images`、`price`、`publishNow`、`showInShop`、`attributes`、`costPrice`、`email`。增加可选 `templateId`、`templateVersion` 和请求号。未指定模板时使用该店默认模板。旧请求默认草稿、商城隐藏，防止旧设备意外发布 |
 | 客户端与 CLI            | 延续 `wlq product create --file product.json`。文件可传模板 ID、版本和游戏属性，客户端在首次发送前生成并复用请求号。提供同店可用模板查询及原操作进度查询，返回可用于恢复的操作号                                                                        |
 | 编辑、审批、恢复        | 保留版本校验、改价审批和批量审批。验证操作主体、设备状态、字段权限和目标店铺。恢复只允许执行当前失败步骤，不允许更换商品归属或借重试追加未授权动作                                                                                                      |

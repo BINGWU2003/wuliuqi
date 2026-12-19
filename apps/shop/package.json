@@ -12,6 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@vercel/analytics": "catalog:",
     "@wuliuqi/domain": "workspace:*",
     "@wuliuqi/types": "workspace:*",
     "@wuliuqi/ui": "workspace:*",

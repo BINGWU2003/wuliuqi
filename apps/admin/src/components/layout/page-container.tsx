@@ -1,4 +1,5 @@
 import React from "react";
+import { cn } from "@/lib/utils";
 import { Heading } from "../ui/heading";
 import { ForbiddenState } from "@/components/status-states";
 
@@ -20,6 +21,7 @@ export function PageSkeleton() {
 
 export default function PageContainer({
   children,
+  className,
   isLoading = false,
   access = true,
   accessFallback,
@@ -28,6 +30,7 @@ export default function PageContainer({
   pageHeaderAction,
 }: {
   children: React.ReactNode;
+  className?: string;
   isLoading?: boolean;
   access?: boolean;
   accessFallback?: React.ReactNode;
@@ -50,7 +53,7 @@ export default function PageContainer({
   const hasHeader = pageTitle || pageHeaderAction;
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col p-4 md:p-6">
+    <div className={cn("flex min-w-0 flex-1 flex-col p-4 md:p-6", className)}>
       {hasHeader && (
         <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <Heading

@@ -3,6 +3,8 @@ import {
   retrySync,
   saveSyncOptions,
   syncDashboard,
+  syncDetails,
+  syncOverview,
 } from "@wuliuqi/domain";
 import { z } from "zod";
 import { after, type NextRequest } from "next/server";
@@ -39,9 +41,23 @@ const input = z.discriminatedUnion("action", [
   }),
 ]);
 
-export async function GET() {
+const detailsQuery = z.object({
+  view: z.enum(["alerts", "allAlerts", "verifying", "failed", "queue"]),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export async function GET(request: NextRequest) {
   try {
     await requireAdminSession();
+    if (request.nextUrl.searchParams.get("view") === "overview")
+      return ok(await syncOverview());
+    if (request.nextUrl.searchParams.has("view")) {
+      const { view, page, limit } = detailsQuery.parse(
+        Object.fromEntries(request.nextUrl.searchParams),
+      );
+      return ok(await syncDetails(view, page, limit));
+    }
     return ok(await syncDashboard());
   } catch (e) {
     return handleError(e, "读取同步记录失败");
