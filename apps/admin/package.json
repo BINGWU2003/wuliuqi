@@ -17,6 +17,7 @@
     "@ai-sdk/openai-compatible": "catalog:",
     "@base-ui/react": "catalog:",
     "@base-ui/utils": "catalog:",
+    "@fontsource-variable/merriweather": "catalog:",
     "@tabler/icons-react": "catalog:",
     "@tanstack/react-form": "catalog:",
     "@tanstack/react-query": "catalog:",

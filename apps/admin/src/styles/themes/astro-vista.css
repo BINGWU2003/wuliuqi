@@ -1,3 +1,5 @@
+@import "@fontsource-variable/merriweather";
+
 [data-theme="astro-vista"] {
   --background: oklch(0.9383 0.0042 236.4993);
   --foreground: oklch(0.3211 0 0);
@@ -32,7 +34,7 @@
   --sidebar-border: oklch(0.9276 0.0058 264.5313);
   --sidebar-ring: oklch(0.6397 0.172 36.4421);
   --font-sans: var(--font-outfit), sans-serif;
-  --font-serif: var(--font-merriweather), serif;
+  --font-serif: "Merriweather Variable", serif;
   --font-mono: var(--font-fira-code), monospace;
   --radius: 0.5rem;
   --shadow-x: 0px;
@@ -97,7 +99,7 @@
   --sidebar-border: oklch(0.329 0 0);
   --sidebar-ring: oklch(0.6397 0.172 36.4421);
   --font-sans: var(--font-outfit), sans-serif;
-  --font-serif: var(--font-merriweather), serif;
+  --font-serif: "Merriweather Variable", serif;
   --font-mono: var(--font-fira-code), monospace;
   --radius: 0.5rem;
   --shadow-x: 0px;

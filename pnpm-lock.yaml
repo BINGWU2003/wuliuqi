@@ -21,6 +21,9 @@ catalogs:
     '@base-ui/utils':
       specifier: 0.5.0
       version: 0.5.0
+    '@fontsource-variable/merriweather':
+      specifier: 5.3.1
+      version: 5.3.1
     '@prisma/client':
       specifier: 6.19.2
       version: 6.19.2
@@ -251,6 +254,9 @@ importers:
       '@base-ui/utils':
         specifier: 'catalog:'
         version: 0.5.0(@types/react@19.2.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+      '@fontsource-variable/merriweather':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@tabler/icons-react':
         specifier: 'catalog:'
         version: 3.59.0(react@19.2.7)
@@ -847,6 +853,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/merriweather@5.3.1':
+    resolution: {integrity: sha512-XC98fyLAd0UrK31H0DTDO4pjp6uW0kjcDF45kNsZZeOWXiBB/gZvPmomtdzzEPcUZM++x2tRUWfc/GcWBNC87Q==}
 
   '@fuma-translate/react@1.0.2':
     resolution: {integrity: sha512-uOiOtBx3nRXR8Nu1GzBf1tApgF1FErDBTHxRIAQeyQdyOoZbrNRN6H4kDCWObY4qyGeGbHydG0DHzgeUgFDMIw==}
@@ -5084,6 +5093,8 @@ snapshots:
       react-dom: 19.2.7(react@19.2.7)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/merriweather@5.3.1': {}
 
   '@fuma-translate/react@1.0.2(@types/react@19.2.2)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)':
     dependencies:
