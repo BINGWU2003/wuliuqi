@@ -73,7 +73,7 @@ jobs:
         run: |
           mkdir -p release
           pnpm --filter wuliuqi-cli pack --pack-destination "$PWD/release"
-          TARBALL="release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
+          TARBALL="./release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
           test -f "$TARBALL"
           tar -tzf "$TARBALL"
 
@@ -89,7 +89,7 @@ jobs:
       - name: Publish to npm (OIDC Trusted Publishing)
         shell: bash
         run: |
-          TARBALL="release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
+          TARBALL="./release/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.tgz"
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             npm publish "$TARBALL" --access public --dry-run
           else
