@@ -1,60 +1,25 @@
 # @wuliuqi/storage
 
-对象存储包，封装腾讯云 COS 上传、临时上传凭证生成和公开访问 URL 生成。
+腾讯云 COS 对象存储封装，提供服务端上传（`uploadToCos`）和限定单对象 key 的 STS 临时上传凭证签发（`createUploadCredential`），统一抛出 `StorageError`。
 
-## 主要能力
+## 默认限制
 
-- 服务端直传图片到 COS。
-- 生成限定单个对象 key 的临时上传凭证，供前端直传。
-- 校验图片类型、大小和上传目录。
-- 返回统一的上传结果类型。
-
-## 主要导出
-
-```ts
-import {
-  StorageError,
-  createUploadCredential,
-  uploadToCos,
-} from "@wuliuqi/storage";
-```
+- 允许类型：`image/jpeg`、`image/png`、`image/gif`、`image/webp`（可按需传入 `allowedTypes` / `maxSize` 覆盖）。
+- 最大文件体积：10 MiB；临时上传凭证有效期：900 秒；目录前缀自动规范化并禁止 `..`。
 
 ## 环境变量
-
-必须提供：
 
 ```env
 COS_SECRET_ID="your-secret-id"
 COS_SECRET_KEY="your-secret-key"
 COS_BUCKET="your-bucket"
 COS_REGION="ap-guangzhou"
-```
-
-可选：
-
-```env
+# 可选：优先用于拼接公开访问 URL，未设置时使用 COS 默认域名
 COS_PUBLIC_BASE_URL="https://cdn.example.com"
 ```
 
-如果配置了 `COS_PUBLIC_BASE_URL`，返回 URL 会优先使用该域名；否则使用 COS 默认访问域名。
-
-## 默认限制
-
-- 默认只允许 `image/jpeg`、`image/png`、`image/gif`、`image/webp`。
-- 默认最大文件大小为 10MB。
-- 临时上传凭证有效期为 900 秒。
-
 ## 常用命令
 
-在仓库根目录执行：
-
-```powershell
+```sh
 pnpm --filter @wuliuqi/storage check-types
-pnpm lint
 ```
-
-## 注意事项
-
-- `folder` 会被规范化为对象 key 前缀，不能包含 `..`。
-- 不要提交腾讯云密钥。
-- 如需支持非图片文件，调用时显式传入 `allowedTypes` 和 `maxSize`。

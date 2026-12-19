@@ -1,177 +1,35 @@
 # @wuliuqi/db
 
-主业务 PostgreSQL 数据库包，负责 Prisma schema、Prisma migration、Prisma Client 单例，以及少量数据库维护脚本。
+主业务 PostgreSQL 数据库包，维护 Prisma schema、migrations、运行时 Prisma Client 单例与数据库脚本。
 
-## 管理内容
+## 目录与核心表
 
-- `prisma/schema.prisma`：主业务库 Prisma schema。
-- `prisma/migrations/`：主业务库迁移文件。
-- `src/client.ts`：运行时 Prisma Client 单例，会根据环境变量补充连接池参数。
-- `scripts/reconcile-email-bind-status.mjs`：邮箱绑定状态巡检和修复脚本。
+- `prisma/schema.prisma` & `prisma/migrations/`：PostgreSQL 结构与迁移历史。
+- `src/client.ts`：Prisma Client 单例（按环境变量附加连接池参数）。
+- `scripts/deploy-migrations.mjs`：Vercel 生产构建自动迁移脚本（自动将 Supabase `:6543` 切换为 `:5432` 会话连接，锁超时最多重试 4 次）。
+- `scripts/reconcile-email-bind-status.mjs`：巡检并修复 `codm_emails.bind_status` 与 `xianyu_products` 的绑定一致性。
 
-当前主要表：
+核心业务表（均已启用 PostgreSQL RLS，仅服务端 Prisma 访问，不对 PostgREST 暴露）：
 
-- `codm_accounts`：CODM 账号。
-- `codm_emails`：邮箱池。
-- `carousels`：轮播配置。
-- `sequence_counters`：序号计数器。
-- `users`：管理端用户。
+- **商品与闲鱼同步**：`xianyu_products`、`xianyu_shops`、`xianyu_publish_templates`、`xianyu_sync`、`xianyu_tasks`、`xianyu_sync_logs`、`xianyu_alerts`、`xianyu_quota`。
+- **商城与后台基础**：`codm_emails`、`game_email_postfixes`、`game_attribute_definitions`、`carousels`、`sequence_counters`、`users`。
+- **开放平台**：`api_devices`、`api_approvals`、`api_audits`。
 
 ## 环境变量
 
-必须提供：
-
-```env
-DATABASE_URL="postgresql://USER:PASSWORD@HOST:PORT/postgres?sslmode=require"
-```
-
-运行应用时，如果使用 Supabase，推荐使用 Transaction pooler 连接串，也就是 `6543` 端口：
-
-```env
-DATABASE_URL="postgresql://postgres.PROJECT_REF:PASSWORD@aws-REGION.pooler.supabase.com:6543/postgres?sslmode=require&pgbouncer=true"
-```
-
-执行 Prisma migration 时，如果 pooler 报 `Schema engine error`，改用 direct connection，也就是 `db.PROJECT_REF.supabase.co:5432`：
-
-```env
-DATABASE_URL="postgresql://postgres:PASSWORD@db.PROJECT_REF.supabase.co:5432/postgres?sslmode=require"
-```
-
-可选连接池配置：
-
-```env
-DATABASE_POOL_SIZE="5"
-DATABASE_POOL_TIMEOUT="20"
-```
-
-数据库维护脚本会按顺序尝试读取仓库根目录 `.env` 和 `apps/admin/.env`，但优先使用当前 shell 中已经存在的环境变量。
+- **应用运行时**：配置 `DATABASE_URL`（Supabase 推荐 `6543` 端口 Transaction pooler + `pgbouncer=true`），可选 `DATABASE_POOL_SIZE`（Node 默认 `5`，Vercel 建议 `1`）和 `DATABASE_POOL_TIMEOUT`（默认 `20`）。
+- **执行迁移**：需使用直连或会话端口（`5432`，不带 `pgbouncer=true`）；Vercel Production 可单独提供 `MIGRATION_DATABASE_URL`。
+- 维护脚本优先读取当前 shell 环境变量，其次尝试读取根 `.env` 和 `apps/admin/.env`。
 
 ## 常用命令
 
-在仓库根目录执行。
-
-### 生成 Prisma Client
-
-```powershell
-pnpm --filter @wuliuqi/db generate
+```sh
+pnpm --filter @wuliuqi/db generate                              # 生成 Prisma Client（postinstall 自动执行）
+pnpm --filter @wuliuqi/db migrate:dev                           # 开发库生成并应用迁移（勿对生产库使用）
+pnpm --filter @wuliuqi/db migrate:deploy                        # 应用已提交的迁移（生产/远程库）
+pnpm --filter @wuliuqi/db prisma migrate status                 # 查看迁移状态
+pnpm --filter @wuliuqi/db db:pull                               # 反向拉取结构（谨慎使用）
+pnpm --filter @wuliuqi/db check-types                           # 类型检查
+pnpm --filter @wuliuqi/db fix:email-bind-status                 # 邮箱绑定巡检（dry-run）
+pnpm --filter @wuliuqi/db fix:email-bind-status -- --write      # 修复不一致的 bind_status
 ```
-
-用途：
-
-- 根据 `prisma/schema.prisma` 生成 `@prisma/client`。
-- `pnpm install` 后根项目的 `postinstall` 会自动执行一次。
-- 修改 Prisma schema 后建议手动执行。
-
-### 开发迁移
-
-```powershell
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require"
-pnpm --filter @wuliuqi/db migrate:dev
-```
-
-用途：
-
-- 本地或开发库生成并应用新的 Prisma migration。
-- 会连接真实数据库，不要直接对生产库使用。
-
-### 生产/远程库迁移
-
-```powershell
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require"
-pnpm --filter @wuliuqi/db migrate:deploy
-```
-
-用途：
-
-- 应用 `prisma/migrations/` 中尚未执行的 migration。
-- 适合生产、预发和远程开发库。
-- 不会自动生成新的 migration。
-
-### 拉取数据库结构
-
-```powershell
-$env:DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require"
-pnpm --filter @wuliuqi/db db:pull
-```
-
-用途：
-
-- 从数据库反向同步 schema 到 `prisma/schema.prisma`。
-- 谨慎使用，可能覆盖手写的 Prisma schema 结构和命名。
-
-### 直接调用 Prisma CLI
-
-```powershell
-pnpm --filter @wuliuqi/db prisma validate
-```
-
-用途：
-
-- 调试 Prisma CLI。
-- 示例：`pnpm --filter @wuliuqi/db prisma migrate status`。
-
-### 类型检查
-
-```powershell
-pnpm --filter @wuliuqi/db check-types
-```
-
-用途：
-
-- 检查 `src/` 中的 TypeScript 类型。
-- 不主动修改数据库。
-
-### 代码检查
-
-```powershell
-pnpm lint
-```
-
-用途：
-
-- 在仓库根目录执行 Oxlint。
-- 不主动修改数据库。
-
-### 邮箱绑定状态巡检
-
-```powershell
-pnpm --filter @wuliuqi/db fix:email-bind-status
-```
-
-用途：
-
-- dry-run，不修改数据库。
-- 检查 `codm_emails.bind_status` 是否和未出售账号绑定关系一致。
-- 报告缺失邮箱记录、重复邮箱行、多个未出售账号共用同一邮箱。
-
-### 邮箱绑定状态修复
-
-```powershell
-pnpm --filter @wuliuqi/db fix:email-bind-status -- --write
-```
-
-用途：
-
-- 修改数据库。
-- 只修复 `codm_emails.bind_status` 不一致的记录。
-- 不会自动删除重复邮箱，也不会自动补齐缺失邮箱记录。
-
-## RLS 说明
-
-Supabase Security Advisor 会检查 `public` schema 中暴露给 PostgREST 的表。当前 migration 已对主业务表开启 RLS：
-
-- `codm_accounts`
-- `codm_emails`
-- `carousels`
-- `sequence_counters`
-- `users`
-- `_prisma_migrations`
-
-项目当前通过服务端 Prisma 访问数据库，没有给 Supabase `anon` 或 `authenticated` 角色添加开放策略。这样可以避免表被 Supabase REST API 直接读取，同时不影响服务端数据库连接。
-
-## 注意事项
-
-- 不要提交真实 `.env` 文件。
-- 修改 schema 后先生成 migration，再执行 `generate`。
-- 生产迁移优先使用 direct connection，应用运行时再使用 pooler。
-- `fix:email-bind-status -- --write` 执行前建议先跑 dry-run 看输出。
