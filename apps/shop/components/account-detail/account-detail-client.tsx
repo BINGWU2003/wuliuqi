@@ -1,6 +1,5 @@
 "use client";
 
-import { ACCOUNT_STATUS } from "@wuliuqi/types";
 import type { PublicShopAccount } from "@wuliuqi/types";
 import { Button } from "@wuliuqi/ui/components/button";
 import { Separator } from "@wuliuqi/ui/components/separator";
@@ -26,7 +25,6 @@ import {
   formatPrice,
   getAccountHighlights,
   getGameLabel,
-  getStatusLabel,
   type HighlightTone,
 } from "@/lib/account-display";
 import { copyText } from "@/lib/clipboard";
@@ -48,7 +46,7 @@ export function AccountDetailClient({
   const [copiedSerial, setCopiedSerial] = useState(false);
   const [copiedInquiry, setCopiedInquiry] = useState(false);
 
-  const isListed = account.status === ACCOUNT_STATUS.listed;
+  const isListed = Boolean(account.visibleInShop && account.xianyuUrl);
   const highlights = getAccountHighlights(account, 4);
   const inquiryText = buildAccountInquiryText(account);
 
@@ -103,7 +101,7 @@ export function AccountDetailClient({
                     : "bg-secondary text-muted-foreground",
                 )}
               >
-                {getStatusLabel(account.status)}
+                {isListed ? "销售中" : "暂不可售"}
               </span>
               <button
                 className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -151,7 +149,7 @@ export function AccountDetailClient({
           </div>
 
           <div className="space-y-2.5">
-            {account.xianyuUrl ? (
+            {isListed ? (
               <Button
                 asChild
                 className="h-12 w-full rounded-lg text-sm font-medium"
@@ -274,7 +272,7 @@ export function AccountDetailClient({
         <div
           className={cn(
             "mx-auto grid max-w-2xl items-center gap-2 pb-[env(safe-area-inset-bottom)]",
-            account.xianyuUrl
+            isListed
               ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]"
               : "grid-cols-[auto_1fr]",
           )}
@@ -288,9 +286,9 @@ export function AccountDetailClient({
           <ContactOptionsButton
             className="h-11 min-w-0 px-2"
             inquiryText={inquiryText}
-            variant={account.xianyuUrl ? "outline" : "full"}
+            variant={isListed ? "outline" : "full"}
           />
-          {account.xianyuUrl ? (
+          {isListed ? (
             <Button
               asChild
               className="h-11 w-full gap-1 rounded-lg px-1 text-sm font-medium"

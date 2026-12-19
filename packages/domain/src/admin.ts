@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import {
   ACCOUNT_SORT,
   ACCOUNT_STATUS,
-  ACCOUNT_STATUS_LABELS,
+  XIANYU_REMOTE_STATUS_LABELS,
   DEFAULT_GAME_KEY,
   EMAIL_BIND_STATUS,
   GAME_KEY,
@@ -38,7 +38,6 @@ import type {
 } from "@wuliuqi/validators";
 import { prisma } from "@wuliuqi/db";
 import {
-  deriveAccountStatus,
   serializeAdminProduct,
   serializeCarousel,
   serializeEmail,
@@ -224,7 +223,7 @@ async function countGameAttributeUsage(
   normalizeGameKey(gameKey);
   const [row] = await client.$queryRaw<Array<{ usageCount: bigint }>>`
     SELECT count(*)::bigint AS "usageCount"
-    FROM "xianyu_products"
+    FROM "product_extensions"
     WHERE "attributes" ? ${attrKey}
       AND "attributes" ->> ${attrKey} <> ''
   `;
@@ -239,9 +238,9 @@ async function listGameAttributeUsageCounts(gameKey: string) {
   >`
     SELECT
       definitions."id",
-      count(products."id")::bigint AS "usageCount"
+      count(products."local_id")::bigint AS "usageCount"
     FROM "game_attribute_definitions" definitions
-    LEFT JOIN "xianyu_products" products
+    LEFT JOIN "product_extensions" products
       ON products."attributes" ? definitions."attr_key"
       AND products."attributes" ->> definitions."attr_key" <> ''
     WHERE definitions."game_key" = ${normalizedGameKey}
@@ -328,8 +327,7 @@ function assertEmailPrefixMutation(
 }
 
 const ACTIVE_EMAIL_PRODUCT_WHERE: Prisma.XianyuProductWhereInput = {
-  soldAt: null,
-  remoteStatus: { not: XIANYU_REMOTE_STATUS.sold },
+  saleId: null,
 };
 
 async function getExpectedEmailBindStatus(
@@ -531,27 +529,27 @@ function tabWhere(tab: ProductViewTab): Prisma.XianyuProductWhereInput {
     case PRODUCT_VIEW_TAB.listed:
       return {
         ignored: false,
-        soldAt: null,
+        saleId: null,
         remoteStatus: XIANYU_REMOTE_STATUS.listed,
       };
     case PRODUCT_VIEW_TAB.shop:
       return {
         ignored: false,
-        soldAt: null,
+        saleId: null,
         remoteStatus: XIANYU_REMOTE_STATUS.listed,
         showInShop: true,
       };
     case PRODUCT_VIEW_TAB.pendingShop:
       return {
         ignored: false,
-        soldAt: null,
+        saleId: null,
         remoteStatus: XIANYU_REMOTE_STATUS.listed,
         showInShop: false,
       };
     case PRODUCT_VIEW_TAB.offline:
       return {
         ignored: false,
-        soldAt: null,
+        saleId: null,
         remoteStatus: {
           notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
         },
@@ -561,7 +559,7 @@ function tabWhere(tab: ProductViewTab): Prisma.XianyuProductWhereInput {
         ignored: false,
         OR: [
           { remoteStatus: XIANYU_REMOTE_STATUS.sold },
-          { soldAt: { not: null } },
+          { saleId: { not: null } },
         ],
       };
     case PRODUCT_VIEW_TAB.ignored:
@@ -587,44 +585,40 @@ export async function listAdminAccounts(
     andConditions.push({ ignored: false });
   }
 
-  if (query.remote_status !== undefined) {
-    andConditions.push({ remoteStatus: query.remote_status });
-  }
-
-  if (query.show_in_shop !== undefined) {
+  if (
+    (query.product_status !== undefined ||
+      query.publish_status !== undefined) &&
+    (query.tab !== undefined ||
+      query.status !== undefined ||
+      query.remote_status !== undefined)
+  )
+    throw new DomainError("FILTER", "请勿混用旧版状态与官方状态筛选", 400);
+  if (query.publish_status !== undefined)
+    andConditions.push({ publishStatus: query.publish_status });
+  if (query.review !== undefined)
+    andConditions.push({ review: query.review ? { not: null } : null });
+  if (query.visible !== undefined)
+    andConditions.push({ visibleInShop: query.visible });
+  if (query.show_in_shop !== undefined)
     andConditions.push({ showInShop: query.show_in_shop });
-  }
-
-  if (query.sold === true) {
-    andConditions.push({
-      OR: [
-        { remoteStatus: XIANYU_REMOTE_STATUS.sold },
-        { soldAt: { not: null } },
-      ],
-    });
-  } else if (query.sold === false) {
-    andConditions.push({
-      soldAt: null,
-      remoteStatus: { not: XIANYU_REMOTE_STATUS.sold },
-    });
-  }
-
+  if (query.sold !== undefined)
+    andConditions.push({ saleId: query.sold ? { not: null } : null });
   if (query.status !== undefined) {
     if (query.status === ACCOUNT_STATUS.listed) {
       andConditions.push({
-        soldAt: null,
+        saleId: null,
         remoteStatus: XIANYU_REMOTE_STATUS.listed,
       });
     } else if (query.status === ACCOUNT_STATUS.sold) {
       andConditions.push({
         OR: [
           { remoteStatus: XIANYU_REMOTE_STATUS.sold },
-          { soldAt: { not: null } },
+          { saleId: { not: null } },
         ],
       });
     } else {
       andConditions.push({
-        soldAt: null,
+        saleId: null,
         remoteStatus: {
           notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
         },
@@ -671,6 +665,10 @@ export async function listAdminAccounts(
     });
   }
 
+  const official = query.product_status ?? query.remote_status;
+  if (official !== undefined) andConditions.push({ remoteStatus: official });
+  else if (query.tab === undefined && query.status === undefined)
+    andConditions.push({ remoteStatus: { not: -1 } });
   const where: Prisma.XianyuProductWhereInput = { AND: andConditions };
   const orderBy: Prisma.XianyuProductOrderByWithRelationInput =
     query.sort === ACCOUNT_SORT.priceAsc
@@ -785,139 +783,119 @@ export async function getAdminAccountStatistics(
 ): Promise<AdminAccountStatistics> {
   normalizeGameKey(gameKeyInput);
   const products = await prisma.xianyuProduct.findMany({
-    where: { ignored: false },
     select: {
       remoteStatus: true,
-      soldAt: true,
+      saleId: true,
+      saleCost: true,
       price: true,
       costPrice: true,
       soldPrice: true,
-      showInShop: true,
+      soldAt: true,
+      visibleInShop: true,
       ignored: true,
     },
   });
-
-  const statusMap = new Map<
+  const today = new Date(Date.now() + 28800000).toISOString().slice(0, 10);
+  const byStatus = new Map<
     number,
-    {
-      count: number;
-      totalValue: number;
-      totalCost: number;
-      totalRevenue: number;
-    }
-  >([
-    [
-      ACCOUNT_STATUS.listed,
-      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
-    ],
-    [
-      ACCOUNT_STATUS.unlisted,
-      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
-    ],
-    [
-      ACCOUNT_STATUS.sold,
-      { count: 0, totalValue: 0, totalCost: 0, totalRevenue: 0 },
-    ],
-  ]);
-
-  let shopVisibleCount = 0;
-  let pendingSoldPriceCount = 0;
-  let soldWithPriceCost = 0;
-
-  for (const product of products) {
-    const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
-    const bucket = statusMap.get(status)!;
-    const price = Number(product.price);
-    const cost = Number(product.costPrice);
-    const revenue = product.soldPrice == null ? 0 : Number(product.soldPrice);
-
-    bucket.count += 1;
-    bucket.totalValue += price;
-    bucket.totalCost += cost;
-    bucket.totalRevenue += revenue;
-
-    if (
-      status === ACCOUNT_STATUS.listed &&
-      product.showInShop &&
-      !product.ignored
-    ) {
-      shopVisibleCount += 1;
-    }
-
-    if (status === ACCOUNT_STATUS.sold) {
-      if (product.soldPrice == null) {
-        pendingSoldPriceCount += 1;
-      } else {
-        soldWithPriceCost += cost;
+    { count: number; cost: number; value: number; revenue: number }
+  >();
+  const units = (n: unknown) => Math.round(Number(n ?? 0) * 100);
+  const summary = {
+    pendingTimeCount: 0,
+    pendingCostCount: 0,
+    todayRevenue: 0,
+    monthRevenue: 0,
+    totalCount: 0,
+    listedCount: 0,
+    unlistedCount: 0,
+    soldCount: 0,
+    shopVisibleCount: 0,
+    pendingSoldPriceCount: 0,
+    totalValue: 0,
+    totalCost: 0,
+    listedValue: 0,
+    listedCost: 0,
+    unlistedValue: 0,
+    unlistedCost: 0,
+    soldValue: 0,
+    soldRevenue: 0,
+    soldCost: 0,
+    soldProfit: 0,
+    availableValue: 0,
+    availableCost: 0,
+    availableEstimatedProfit: 0,
+  };
+  for (const p of products) {
+    const price = units(p.price),
+      cost = units(p.costPrice);
+    const bucket = byStatus.get(p.remoteStatus) ?? {
+      count: 0,
+      cost: 0,
+      value: 0,
+      revenue: 0,
+    };
+    byStatus.set(p.remoteStatus, bucket);
+    bucket.count++;
+    bucket.cost += cost;
+    bucket.value += price;
+    if (p.saleId) {
+      const revenue = units(p.soldPrice);
+      if (p.saleCost == null) summary.pendingCostCount++;
+      if (!p.soldAt) summary.pendingTimeCount++;
+      else if (p.soldPrice != null) {
+        const day = new Date(p.soldAt.getTime() + 28800000)
+          .toISOString()
+          .slice(0, 10);
+        if (day === today) summary.todayRevenue += revenue;
+        if (day.slice(0, 7) === today.slice(0, 7))
+          summary.monthRevenue += revenue;
+      }
+      summary.soldCount++;
+      summary.soldValue += price;
+      summary.soldCost += units(p.saleCost);
+      if (p.soldPrice == null) summary.pendingSoldPriceCount++;
+      else {
+        summary.soldRevenue += revenue;
+        bucket.revenue += revenue;
+        if (p.saleCost != null)
+          summary.soldProfit += revenue - units(p.saleCost);
       }
     }
+    if (p.remoteStatus === -1) continue;
+    summary.totalCount++;
+    summary.totalValue += price;
+    summary.totalCost += cost;
+    if (p.visibleInShop) summary.shopVisibleCount++;
+    if (p.remoteStatus === 22) {
+      summary.listedCount++;
+      summary.listedValue += price;
+      summary.listedCost += cost;
+    } else {
+      summary.unlistedCount++;
+      summary.unlistedValue += price;
+      summary.unlistedCost += cost;
+    }
+    if (!p.ignored && !p.saleId && p.remoteStatus !== 33) {
+      summary.availableCost += cost;
+      summary.availableValue += price;
+      if (p.costPrice != null) summary.availableEstimatedProfit += price - cost;
+    }
   }
-
-  const listed = statusMap.get(ACCOUNT_STATUS.listed)!;
-  const unlisted = statusMap.get(ACCOUNT_STATUS.unlisted)!;
-  const sold = statusMap.get(ACCOUNT_STATUS.sold)!;
-
-  const round2 = (n: number) => Number(n.toFixed(2));
-  const totalCount = listed.count + unlisted.count + sold.count;
-  const totalValue = round2(
-    listed.totalValue + unlisted.totalValue + sold.totalValue,
-  );
-  const totalCost = round2(
-    listed.totalCost + unlisted.totalCost + sold.totalCost,
-  );
-  const availableValue = round2(listed.totalValue + unlisted.totalValue);
-  const availableCost = round2(listed.totalCost + unlisted.totalCost);
-  const soldRevenue = round2(sold.totalRevenue);
-  const soldProfit = round2(soldRevenue - soldWithPriceCost);
-
+  for (const key of Object.keys(summary) as (keyof typeof summary)[])
+    if (!key.endsWith("Count")) summary[key] /= 100;
   return {
-    summary: {
-      totalCount,
-      listedCount: listed.count,
-      unlistedCount: unlisted.count,
-      soldCount: sold.count,
-      shopVisibleCount,
-      pendingSoldPriceCount,
-      totalValue,
-      totalCost,
-      listedValue: round2(listed.totalValue),
-      listedCost: round2(listed.totalCost),
-      unlistedValue: round2(unlisted.totalValue),
-      unlistedCost: round2(unlisted.totalCost),
-      soldValue: round2(sold.totalValue),
-      soldRevenue,
-      soldCost: round2(sold.totalCost),
-      soldProfit,
-      availableValue,
-      availableCost,
-      availableEstimatedProfit: round2(availableValue - availableCost),
-    },
-    statusBreakdown: [
-      {
-        status: ACCOUNT_STATUS.listed,
-        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.listed],
-        count: listed.count,
-        totalValue: round2(listed.totalValue),
-        totalCost: round2(listed.totalCost),
-        totalRevenue: 0,
-      },
-      {
-        status: ACCOUNT_STATUS.unlisted,
-        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.unlisted],
-        count: unlisted.count,
-        totalValue: round2(unlisted.totalValue),
-        totalCost: round2(unlisted.totalCost),
-        totalRevenue: 0,
-      },
-      {
-        status: ACCOUNT_STATUS.sold,
-        label: ACCOUNT_STATUS_LABELS[ACCOUNT_STATUS.sold],
-        count: sold.count,
-        totalValue: round2(sold.totalValue),
-        totalCost: round2(sold.totalCost),
-        totalRevenue: soldRevenue,
-      },
-    ],
+    summary,
+    statusBreakdown: [...byStatus]
+      .sort(([a], [b]) => a - b)
+      .map(([status, b]) => ({
+        status,
+        label: XIANYU_REMOTE_STATUS_LABELS[status] ?? "未知状态 " + status,
+        count: b.count,
+        totalValue: b.value / 100,
+        totalCost: b.cost / 100,
+        totalRevenue: b.revenue / 100,
+      })),
   };
 }
 
@@ -1487,8 +1465,8 @@ export async function clearAdminGameAttributeDefinitionValues(
 
   normalizeGameKey(existing.gameKey);
   const clearedCount = await prisma.$executeRaw`
-    UPDATE "xianyu_products"
-    SET "attributes" = "attributes" - ${existing.attrKey}
+    UPDATE "product_extensions"
+    SET "updated_at" = now() AT TIME ZONE 'UTC', "attributes" = "attributes" - ${existing.attrKey}
     WHERE "attributes" ? ${existing.attrKey}
       AND "attributes" ->> ${existing.attrKey} <> ''
   `;

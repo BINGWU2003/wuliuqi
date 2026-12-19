@@ -25,6 +25,10 @@ export type Product = {
   images: string[];
   price: number;
   status: 1 | 2 | 3;
+  productStatus: number;
+  publishStatus: number | null;
+  visibleInShop: boolean;
+  confirmed: boolean;
   remoteStatus: number;
   syncState: string;
   showInShop: boolean;
@@ -36,7 +40,15 @@ export type Product = {
 };
 export type Approval = {
   id: string;
-  state: "pending" | "applied" | "rejected" | "expired" | "revoked";
+  state:
+    | "pending"
+    | "processing"
+    | "partial"
+    | "failed"
+    | "applied"
+    | "rejected"
+    | "expired"
+    | "revoked";
   expiresAt: string;
 };
 type WriteProduct = Product | Pick<Product, "id" | "version">;
@@ -150,8 +162,51 @@ export function createClient(
           ),
       ),
     product: (id: number) => request<Product>("products/" + id),
-    create: (data: z.input<typeof productCreate>) =>
-      request<{ product: WriteProduct }>("products", "POST", data),
+    templates: (shopId: string) =>
+      request<
+        { id: string; name: string; version: number; isDefault: boolean }[]
+      >("templates?shopId=" + encodeURIComponent(shopId)),
+    publications: (requestId?: string) =>
+      request<
+        {
+          id: string;
+          stage: string;
+          requestId: string;
+          shopId: string;
+          productId?: string | null;
+          message?: string;
+          updatedAt: string;
+        }[]
+      >(
+        "publications" +
+          (requestId ? "?requestId=" + encodeURIComponent(requestId) : ""),
+      ),
+    resume: (
+      id: string,
+      patch: {
+        email?: string | null;
+        productId?: string;
+        verifyOnly?: boolean;
+      } = {},
+    ) =>
+      request<{ product: WriteProduct }>(
+        "publications/" + encodeURIComponent(id) + "/resume",
+        "POST",
+        patch,
+      ),
+    create: async (data: z.input<typeof productCreate>) => {
+      const requestId = data.requestId ?? crypto.randomUUID();
+      try {
+        return await request<{ product: WriteProduct; requestId?: string }>(
+          "products",
+          "POST",
+          { ...data, requestId },
+        );
+      } catch (e) {
+        if (e instanceof Error) e.message += "（请求号 " + requestId + "）";
+        throw e;
+      }
+    },
     edit: (id: number, data: z.input<typeof editInput>) =>
       request<{ product: WriteProduct } | Review>(
         "products/" + id,

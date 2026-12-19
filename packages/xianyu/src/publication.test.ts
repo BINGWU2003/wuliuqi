@@ -14,7 +14,7 @@ const input = {
   email: "private@example.com",
 };
 const profile = publicationProfile.parse({
-  item_biz_type: 1,
+  item_biz_type: 2,
   sp_biz_type: 2,
   channel_cat_id: "test",
   shops: [{ authorize_id: "4", province: 1, city: 2, district: 3 }],
@@ -38,7 +38,7 @@ it("输出带换行的纯文本，通过白名单构建发布参数", () => {
   expect(() => createPayload(input, profile, [])).toThrow();
   expect(() => publicContent({ ...input, title: "中".repeat(31) })).toThrow();
   expect(() =>
-    publicContent({ ...input, images: Array(10).fill(input.images[0]) }),
+    publicContent({ ...input, images: Array(31).fill(input.images[0]) }),
   ).toThrow();
   expect(() => publicContent({ ...input, price: 0 })).toThrow();
 });

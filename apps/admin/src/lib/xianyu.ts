@@ -1,3 +1,4 @@
+import { shopActive } from "@wuliuqi/domain";
 import { configuredXianyuClient } from "@wuliuqi/domain";
 import { profileFromDetail, type ProductDetail } from "@wuliuqi/xianyu";
 
@@ -33,7 +34,7 @@ export async function preview(productId: string) {
               id: shop.authorize_id,
               username: shop.user_name,
               name: shop.shop_name || shop.user_name,
-              valid: shop.is_valid,
+              valid: shopActive(shop),
             }
           : null,
         itemId: row.item_id ? String(row.item_id) : null,

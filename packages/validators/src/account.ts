@@ -153,6 +153,10 @@ export type ShopHomeAccountListQuery = z.infer<
 export const adminAccountListQuerySchema = accountListQuerySchema
   .safeExtend({
     tab: z.enum(PRODUCT_VIEW_TAB_VALUES).optional(),
+    product_status: optionalNumberFromQuery.pipe(z.int().optional()),
+    publish_status: optionalNumberFromQuery.pipe(z.int().optional()),
+    review: optionalBooleanFromQuery,
+    visible: optionalBooleanFromQuery,
     remote_status: optionalNumberFromQuery.pipe(z.number().int().optional()),
     show_in_shop: optionalBooleanFromQuery,
     sold: optionalBooleanFromQuery,
@@ -173,6 +177,75 @@ export const adminAccountListQuerySchema = accountListQuerySchema
     },
   );
 
+export const merchantFields = z.strictObject({
+  stock: z.int().min(0).max(399960).optional(),
+  original_price: z.int().min(0).max(9999999900).optional(),
+  outer_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine(
+      (v) =>
+        Array.from(v).reduce(
+          (n, c) => n + (c.charCodeAt(0) > 127 ? 2 : 1),
+          0,
+        ) <= 64,
+    )
+    .optional(),
+  express_fee: z.int().nonnegative().optional(),
+  stuff_status: z
+    .int()
+    .refine((v) => [100, -1, 99, 95, 90, 80, 70, 60, 50, 0].includes(v))
+    .optional(),
+  white_images: z.url({ protocol: /^https?$/ }).optional(),
+  service_support: z.string().max(500).optional(),
+  express_way: z
+    .int()
+    .refine((v) => [1, 2, 3, 5].includes(v))
+    .optional(),
+  is_self_pickup: z.boolean().optional(),
+  province: z.int().positive().optional(),
+  city: z.int().positive().optional(),
+  district: z.int().positive().optional(),
+  sp_biz_type: z.int().positive().optional(),
+  channel_cat_id: z.string().min(1).optional(),
+  channel_pv: z
+    .array(
+      z.object({
+        property_id: z.string().min(1),
+        property_name: z.string().min(1),
+        value_id: z.string().min(1),
+        value_name: z.string().min(1),
+      }),
+    )
+    .optional(),
+  detail_images: z
+    .array(
+      z.object({
+        src: z.url({ protocol: /^https?$/ }),
+        width: z.int().positive(),
+        height: z.int().positive(),
+      }),
+    )
+    .optional(),
+});
+export const scheduleTime = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:00$/)
+  .refine(
+    (v) =>
+      z.iso.datetime({ offset: true }).safeParse(v.replace(" ", "T") + "+08:00")
+        .success,
+    "请选择有效日期和时间",
+  )
+  .refine(
+    (v) => Date.parse(v.replace(" ", "T") + "+08:00") > Date.now(),
+    "上架时间须晚于当前时间",
+  );
+const money = z
+  .union([z.number(), z.string().trim().min(1).transform(Number)])
+  .pipe(z.number().min(0).max(99999999.99).multipleOf(0.01));
 const shopIdSchema = z
   .string()
   .trim()
@@ -183,39 +256,42 @@ const nullableOptionalEmail = z.preprocess(
   z.string().trim().min(1).max(255).nullable().optional(),
 );
 
-export const adminAccountCreateSchema = z.object({
+export const adminAccountCreateSchema = z.strictObject({
   shopId: shopIdSchema,
+  templateId: z.string().min(1).optional(),
+  templateVersion: z.int().positive().optional(),
+  requestId: z.uuid().optional(),
+  schedule: scheduleTime.optional(),
+  remark: z.string().max(2000).optional(),
   gameKey: gameKeyBodyField,
   title: z.string().trim().min(1, "标题为必填项").max(255),
-  description: z.string().trim().min(5, "闲鱼描述至少 5 个字符").max(5000),
+  description: z.string().trim().min(1).max(5000),
   images: z
     .array(z.string().trim().min(1))
     .min(1, "请至少上传一张图片")
-    .max(9, "闲鱼最多支持 9 张图片"),
-  price: z.coerce.number().positive("闲鱼售价必须大于 0"),
+    .max(30, "闲管家最多支持 30 张图片"),
+  price: money.pipe(z.number().positive().max(99999999)),
   publishNow: z.boolean().optional().default(false),
   showInShop: z.boolean().optional().default(false),
   attributes: accountAttributesSchema.optional().default({}),
-  costPrice: z.coerce.number().min(0, "成本价不能为负数").optional().default(0),
+  costPrice: money.optional(),
   email: nullableOptionalEmail,
 });
 
 export const adminAccountUpdateSchema = z
   .object({
-    // Xianyu public fields
+    merchant: merchantFields.optional(),
+    schedule: scheduleTime.optional(),
+    remark: z.string().max(2000).optional(),
+    version: z.iso.datetime().optional(),
     title: z.string().trim().min(1, "标题为必填项").max(255).optional(),
-    description: z
-      .string()
-      .trim()
-      .min(5, "闲鱼描述至少 5 个字符")
-      .max(5000)
-      .optional(),
+    description: z.string().trim().min(1).max(5000).optional(),
     images: z
       .array(z.string().trim().min(1))
       .min(1, "请至少上传一张图片")
-      .max(9, "闲鱼最多支持 9 张图片")
+      .max(30, "闲管家最多支持 30 张图片")
       .optional(),
-    price: z.coerce.number().positive("闲鱼售价必须大于 0").optional(),
+    price: money.pipe(z.number().positive().max(99999999)).optional(),
     status: writableAccountStatusFieldSchema.optional(),
     expectedRemoteUpdateTime: z.coerce.number().int().nonnegative().optional(),
 
@@ -223,17 +299,15 @@ export const adminAccountUpdateSchema = z
     showInShop: z.boolean().optional(),
     ignored: z.boolean().optional(),
     attributes: accountAttributesSchema.optional(),
-    costPrice: z.coerce.number().min(0, "成本价不能为负数").optional(),
-    soldPrice: z.coerce
-      .number()
-      .min(0, "成交价不能为负数")
-      .nullable()
-      .optional(),
+    costPrice: money.nullable().optional(),
+    soldPrice: money.nullable().optional(),
     email: nullableOptionalEmail,
   })
   .refine(
     (data) =>
-      Object.keys(data).some((key) => key !== "expectedRemoteUpdateTime"),
+      Object.keys(data).some(
+        (key) => key !== "expectedRemoteUpdateTime" && key !== "version",
+      ),
     {
       message: "请至少提供一个要更新的字段",
     },
@@ -245,10 +319,18 @@ export const accountStatusSchema = z.object({
 });
 
 export const adminAccountSellSchema = z.object({
+  saleSource: z.enum(["wechat", "xianyu", "other"]).optional(),
+  soldAt: z.iso.datetime().optional(),
+  remark: z.string().max(2000).optional(),
+  version: z.iso.datetime().optional(),
   soldPrice: z.preprocess(
     (value) =>
       typeof value === "string" && value.trim() !== "" ? Number(value) : value,
-    z.number({ error: "请输入有效的实际成交价" }).min(0, "成交价不能为负数"),
+    z
+      .number({ error: "请输入有效的实际成交价" })
+      .min(0, "成交价不能为负数")
+      .max(99999999.99)
+      .multipleOf(0.01),
   ),
 });
 

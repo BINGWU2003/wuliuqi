@@ -24,6 +24,7 @@
 
 ## 文档索引
 
+- [商品发布与模板管理设计](docs/xianyu-publication-design.md) · [技术设计与六阶段实施计划](docs/xianyu-publication-implementation.md) · [迁移与验收说明](docs/xianyu-publication-rollout.md)
 - [闲鱼同步与前台扩展架构设计](docs/xianyu-sync-design.md)：Xianyu-First 数据模型、双向同步与前台联动规则。
 - [闲鱼同步、AI 与开放平台运维参考](docs/xianyu.md)：环境变量、AI 属性提取、Webhook / Cron 配置、开放 API 与预检测试。
 - [CLI 使用指南](packages/cli/README.md) · [AI Skill 入口](skills/wuliuqi/SKILL.md)
@@ -87,11 +88,11 @@ pnpm test          # 全仓单测
 - 使用 Supabase 时，应用运行时推荐 **Transaction pooler**（`6543` 端口 + `pgbouncer=true`）。
 - 普通 Node 生产环境 `DATABASE_POOL_SIZE` 默认 `5`；**Vercel 部署建议设为 `1`**，避免多实例叠加触发 `EMAXCONNSESSION`。
 
-### Vercel 生产自动迁移
+### Vercel 生产迁移检查
 
 `apps/admin` 与 `apps/shop` 的 `build` 脚本均会在 `next build` 前执行 `packages/db/scripts/deploy-migrations.mjs`：
 
-- 仅在 Vercel Production 构建中触发 `prisma migrate deploy`（开发、预览与 `apps/docs` 不执行），通过 PostgreSQL 咨询锁串行执行并在锁超时时最多重试 4 次。
+- 生产构建仅执行 `prisma migrate status`。存在待应用迁移或校验失败时停止构建。商品镜像的迁移需在维护窗口内单独执行，详见[上线手册](docs/xianyu-rollout.md)。
 - 勿在 Vercel 项目设置中将 Build Command 覆盖为 `next build`，且需保持系统环境变量自动注入开启。
 - 对于 `*.pooler.supabase.com:6543`，迁移子进程会自动切换至同主机 `5432` 会话端口并移除 `pgbouncer` 参数；如需指定其他直连串，可仅为 Production 设置 `MIGRATION_DATABASE_URL`。
 - 修改 schema 时务必同步提交 `packages/db/prisma/migrations`。迁移失败时先用会话连接运行 `pnpm --filter @wuliuqi/db prisma migrate status` 排查。

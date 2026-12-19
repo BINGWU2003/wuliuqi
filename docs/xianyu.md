@@ -1,5 +1,7 @@
 # 闲鱼同步、AI 与开放平台运维参考
 
+新建普通商品使用同店商品模板，见[发布操作与恢复](./xianyu-publication-rollout.md)。商品镜像切换、回滚及隔离演练见[上线手册](./xianyu-rollout.md)。商品和发布状态分别查询 `product_status` 与 `publish_status`，`sold` 仅筛选有效成交。旧 `status` 和 `tab` 仅用于兼容，勿与官方状态条件混用。删除受理后保留本地资料并只读回查。
+
 架构与业务规则见 [闲鱼同步架构设计](./xianyu-sync-design.md)；命令行用法见 [CLI 使用指南](../packages/cli/README.md) 与 [Skill 入口](../skills/wuliuqi/SKILL.md)。
 
 ## 环境变量
@@ -76,18 +78,21 @@ $job$);
 
 完整 OpenAPI 3.1 契约位于 `GET /api/v1/openapi.json`（路径均相对 `/api/v1`）：
 
-| 方法与路径                             | 说明                                                                                                    |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `GET /me`                              | 当前设备、管理员编号与实际权限列表                                                                      |
-| `GET /products` / `GET /products/{id}` | 商品列表与详情（支持 `tab`、`shop_id`、`sync_state`、`keyword`、`status`、`sort`、分页每页最多 100）    |
-| `POST /products`                       | 新建闲管家商品（需指定已配模板的 `shopId`，默认草稿 `publishNow: false`、前台隐藏 `showInShop: false`） |
-| `PATCH /products/{id}`                 | 提交 `version` 与 `patch`；仅改扩展字段直落库，改公开字段直调闲管家；涉及改价进入网页审批               |
-| `DELETE /products/{id}`                | 提交 `version`，经网页审批后删除闲管家草稿/待发布商品（已发布商品不可 API 删除，可改 `ignored: true`）  |
-| `POST /products/batch`                 | 1~20 条不重复商品的批量 `edit`/`delete`，始终返回 HTTP 202 与审批链接                                   |
-| `GET /approvals/{id}`                  | 查询审批状态（`pending` / `applied` / `rejected` / `expired` / `revoked`，仅申请设备可读）              |
-| `GET /shops`                           | 查询授权店铺列表                                                                                        |
-| `GET /sync` / `POST /sync`             | 查询同步状态，或手动触发 `incremental` / `full` 扫描                                                    |
-| `POST /images`                         | 申请单张图片（最大 10 MiB）的腾讯云 COS 临时上传凭证                                                    |
+| 方法与路径                             | 说明                                                                                                                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /me`                              | 当前设备、管理员编号与实际权限列表                                                                                                             |
+| `GET /products` / `GET /products/{id}` | 商品列表与详情（支持 `tab`、`shop_id`、`sync_state`、`keyword`、`status`、`sort`、分页每页最多 100）                                           |
+| `GET /templates?shopId=…`              | 按店铺列出通过校验的模板，需 `shops` 权限                                                                                                      |
+| `GET /publications`                    | 按设备查询未完成的请求，带 `requestId` 可查指定请求，需 `edit` 权限                                                                            |
+| `POST /publications/{id}/resume`       | 按原操作继续保存、核实进度或重试上架，复验设备和字段权限                                                                                       |
+| `POST /products`                       | 新建闲管家商品（指定 `shopId`，可传 `templateId`、`templateVersion`、`requestId`，默认草稿 `publishNow: false`、前台隐藏 `showInShop: false`） |
+| `PATCH /products/{id}`                 | 提交 `version` 与 `patch`；仅改扩展字段直落库，改公开字段直调闲管家；涉及改价进入网页审批                                                      |
+| `DELETE /products/{id}`                | 提交 `version`，经网页审批后删除闲管家草稿/待发布商品（已发布商品不可 API 删除，可改 `ignored: true`）                                         |
+| `POST /products/batch`                 | 1~20 条不重复商品的批量 `edit`/`delete`，始终返回 HTTP 202 与审批链接                                                                          |
+| `GET /approvals/{id}`                  | 查询审批状态（`pending` / `processing` / `partial` / `failed` / `applied` / `rejected` / `expired` / `revoked`，仅申请设备可读）               |
+| `GET /shops`                           | 查询授权店铺列表                                                                                                                               |
+| `GET /sync` / `POST /sync`             | 查询同步状态，或手动触发 `incremental` / `full` 扫描                                                                                           |
+| `POST /images`                         | 申请单张图片（最大 10 MiB）的腾讯云 COS 临时上传凭证                                                                                           |
 
 > 改价、删除与所有批量操作均返回 HTTP `202` 与 `approval.url`，须由授权本人在 10 分钟内于网页核对变更并确认；期间任一商品版本变化会阻止整批执行。
 

@@ -491,17 +491,18 @@ export function BatchEnrichDialog({
                         <>
                           <StatusBadge tone="neutral">跳过</StatusBadge>
                           {row.result.totalAttributeCount === 0 ? (
-                            <button
+                            <Button
+                              variant="ghost"
                               type="button"
                               disabled={ignoringIds[row.target.id]}
-                              className="text-muted-foreground hover:text-destructive inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-40"
+                              className="h-auto p-0 hover:bg-transparent dark:hover:bg-transparent text-muted-foreground hover:text-destructive inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-40"
                               onClick={() =>
                                 void handleQuickIgnore(row.target.id)
                               }
                             >
                               <Icons.ban className="size-3.5" />
                               忽略杂项
-                            </button>
+                            </Button>
                           ) : null}
                         </>
                       )}

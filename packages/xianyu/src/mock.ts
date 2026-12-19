@@ -6,9 +6,11 @@ const shops = ["A", "B"].map((name, i) => ({
   user_name: "mock_" + name,
   shop_name: "模拟店铺 " + name,
   is_valid: true,
+  authorize_expires: 4102444800,
+  item_biz_types: "2",
 }));
 export const mockProfile: PublicationProfile = {
-  item_biz_type: 1,
+  item_biz_type: 2,
   sp_biz_type: 2,
   channel_cat_id: "mock-codm",
   express_fee: 0,
@@ -35,6 +37,7 @@ export function mockTransport(): typeof fetch {
     price: 10000,
     stock: 1,
     source: 12,
+    spec_type: 1,
     update_time: now(),
     product_status: 22,
     publish_status: 3,
@@ -42,6 +45,7 @@ export function mockTransport(): typeof fetch {
       {
         ...areas[0],
         item_id: "90001",
+        status: 1,
         user_name: shops[0]!.user_name,
         title,
         content: "32 把传说，段位钻石，仅用于本机测试。",
@@ -54,6 +58,18 @@ export function mockTransport(): typeof fetch {
     const path = new URL(url instanceof Request ? url.url : url).pathname;
     const body = JSON.parse(await new Response(init?.body).text());
     if (path.endsWith("/user/authorize/list")) return ok({ list: shops });
+    if (path.endsWith("/product/category/list"))
+      return ok({
+        list: [
+          {
+            sp_biz_type: 2,
+            sp_biz_name: "模拟行业",
+            channel_cat_id: "mock-codm",
+            channel_cat_name: "模拟类目",
+          },
+        ],
+      });
+    if (path.endsWith("/product/pv/list")) return ok({ list: [] });
     if (path.endsWith("/product/list")) {
       const filtered = [...products.values()].filter(
         (p) =>
@@ -74,6 +90,7 @@ export function mockTransport(): typeof fetch {
         product_id,
         title: body.publish_shop[0].title,
         source: 91,
+        spec_type: 1,
         update_time: now(),
         product_status: 21,
         publish_status: 2,
@@ -93,9 +110,10 @@ export function mockTransport(): typeof fetch {
       if (body.status) product.product_status = body.status;
       product.publish_status = product.product_status === 22 ? 3 : 4;
     } else if (path.endsWith("/product/edit")) {
-      product.price = body.price;
-      if (body.publish_shop) {
-        product.title = body.publish_shop[0].title;
+      const { publish_shop, ...patch } = body;
+      Object.assign(product, patch, { product_id: String(body.product_id) });
+      if (publish_shop) {
+        product.title = body.publish_shop[0].title ?? product.title;
         product.publish_shop = product.publish_shop?.map((row) => ({
           ...row,
           ...body.publish_shop.find(
@@ -103,11 +121,20 @@ export function mockTransport(): typeof fetch {
           ),
         }));
       }
+    } else if (path.endsWith("/product/edit/stock")) {
+      product.stock = body.stock;
+    } else if (path.endsWith("/product/delete")) {
+      product.product_status = -1;
     } else if (path.endsWith("/product/publish")) {
+      if (body.specify_publish_time) {
+        product.specify_publish_time = body.specify_publish_time;
+        return ok(product);
+      }
       product.product_status = 22;
       product.publish_status = 3;
       product.publish_shop = product.publish_shop?.map((row, i) => ({
         ...row,
+        status: body.user_name.includes(row.user_name) ? 1 : 2,
         item_id: row.item_id || product.product_id + String(i + 1),
       }));
     } else if (path.endsWith("/product/downShelf")) {

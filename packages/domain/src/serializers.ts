@@ -37,16 +37,29 @@ export type ProductRecord = {
   xianyuUrl: string | null;
   remoteStatus: number;
   publishStatus: number | null;
+  snapshotId?: string | null;
   stock: number;
   remoteUpdateTime: bigint;
   syncState: string;
   syncMessage: string | null;
+  syncExpected?: unknown;
   lastSyncedAt: Date;
   showInShop: boolean;
   ignored: boolean;
   serialNumber: string | null;
   attributes: Prisma.JsonValue;
-  costPrice: Prisma.Decimal;
+  costPrice: Prisma.Decimal | null;
+  saleId?: string | null;
+  saleSource?: string | null;
+  confirmedAt?: Date | null;
+  saleCost?: Prisma.Decimal | null;
+  visibleInShop?: boolean;
+  review?: string | null;
+  protection?: string | null;
+  remark?: string | null;
+  originalPrice?: Prisma.Decimal | null;
+  itemBizType?: number | null;
+  specType?: number | null;
   soldPrice: Prisma.Decimal | null;
   soldAt: Date | null;
   email: string | null;
@@ -118,7 +131,7 @@ export function canDeleteRemoteDraft(
 ): boolean {
   return (
     remoteStatus === XIANYU_REMOTE_STATUS.draft &&
-    (publishStatus === null || publishStatus === 1 || publishStatus === 2)
+    (publishStatus === 1 || publishStatus === 2)
   );
 }
 
@@ -305,7 +318,10 @@ export function serializeShopAccount(
   gameKey: GameKey = DEFAULT_GAME_KEY,
 ): ShopAccount {
   const attributes = normalizeAccountAttributes(product.attributes);
-  const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
+  const status = deriveAccountStatus(
+    product.remoteStatus,
+    product.confirmedAt ?? product.soldAt,
+  );
 
   return {
     id: bigintToNumber(product.id),
@@ -317,7 +333,8 @@ export function serializeShopAccount(
     price: Number(product.price),
     title: product.title,
     description: product.description,
-    xianyuUrl: product.xianyuUrl ?? "",
+    visibleInShop: product.visibleInShop,
+    xianyuUrl: product.visibleInShop ? (product.xianyuUrl ?? "") : "",
     email: product.email ?? "",
     status,
     createdAt: toIsoString(product.createdAt),
@@ -331,16 +348,19 @@ export function serializeAdminProduct(
   gameKey: GameKey = DEFAULT_GAME_KEY,
 ): AdminAccount {
   const attributes = normalizeAccountAttributes(product.attributes);
-  const status = deriveAccountStatus(product.remoteStatus, product.soldAt);
+  const status = deriveAccountStatus(
+    product.remoteStatus,
+    product.confirmedAt ?? product.soldAt,
+  );
   const costPrice = Number(product.costPrice);
   const soldPrice =
     product.soldPrice === null || product.soldPrice === undefined
       ? undefined
       : Number(product.soldPrice);
   const profit =
-    soldPrice === undefined
+    soldPrice === undefined || product.saleCost == null
       ? undefined
-      : Number((soldPrice - costPrice).toFixed(2));
+      : Number((soldPrice - Number(product.saleCost ?? costPrice)).toFixed(2));
 
   return {
     id: bigintToNumber(product.id),
@@ -349,9 +369,44 @@ export function serializeAdminProduct(
     itemId: product.itemId,
     shopId: product.shopId,
     shopName: product.shop?.name ?? product.shop?.username ?? product.shopId,
+    operationId:
+      (product.syncExpected as { requestId?: string } | null)?.requestId ??
+      null,
+    hiddenReason: product.visibleInShop
+      ? null
+      : product.saleId
+        ? "已成交"
+        : product.ignored
+          ? "已忽略"
+          : !product.showInShop
+            ? "未允许展示"
+            : product.review === "history"
+              ? "历史成交待核实"
+              : product.protection
+                ? "镜像待核实"
+                : product.remoteStatus !== 22
+                  ? "非销售中"
+                  : product.publishStatus !== 3
+                    ? "尚未发布"
+                    : !product.stock
+                      ? "无库存"
+                      : "刊登或操作待核实",
+    productStatus: product.remoteStatus,
+    visibleInShop: product.visibleInShop,
+    saleId: product.saleId,
+    saleSource: product.saleSource,
+    confirmedAt: product.confirmedAt?.toISOString() ?? null,
+    review: product.review,
+    protection: product.protection,
+    remark: product.remark,
+    originalPrice:
+      product.originalPrice == null ? null : Number(product.originalPrice),
+    specType: product.specType,
+    itemBizType: product.itemBizType,
     remoteStatus: product.remoteStatus,
     publishStatus: product.publishStatus,
     stock: product.stock,
+    snapshotId: product.snapshotId,
     remoteUpdateTime: Number(product.remoteUpdateTime),
     syncState: normalizeSyncState(product.syncState),
     syncMessage: product.syncMessage,
@@ -369,14 +424,14 @@ export function serializeAdminProduct(
     email: product.email ?? "",
     status,
     costPrice,
+    costKnown: product.costPrice != null,
     ...(soldPrice === undefined ? {} : { soldPrice }),
     ...(product.soldAt ? { soldAt: toIsoString(product.soldAt) } : {}),
     ...(profit === undefined ? {} : { profit }),
-    needsSoldPrice: status === ACCOUNT_STATUS.sold && soldPrice === undefined,
-    canDeleteRemote: canDeleteRemoteDraft(
-      product.remoteStatus,
-      product.publishStatus,
-    ),
+    needsSoldPrice: !!product.saleId && soldPrice === undefined,
+    canDeleteRemote:
+      !product.saleId &&
+      canDeleteRemoteDraft(product.remoteStatus, product.publishStatus),
     createdAt: toIsoString(product.createdAt),
     updatedAt: toIsoString(product.updatedAt),
   };

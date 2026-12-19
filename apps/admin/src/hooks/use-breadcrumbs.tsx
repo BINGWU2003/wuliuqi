@@ -27,6 +27,10 @@ const routeMapping: Record<string, BreadcrumbItem[]> = {
     { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },
     { title: "同步日志", link: "/dashboard/xianyu/sync" },
   ],
+  "/dashboard/xianyu/templates": [
+    { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },
+    { title: "商品模板", link: "/dashboard/xianyu/templates" },
+  ],
   "/dashboard/xianyu/shops": [
     { title: "工作台", link: "/dashboard/accounts" },
     { title: "闲鱼运营", link: "/dashboard/xianyu/shops" },

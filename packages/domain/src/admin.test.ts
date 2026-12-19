@@ -134,6 +134,9 @@ function productRecord(
 ) {
   return {
     id: 7n,
+    visibleInShop: patch.id === 1n,
+    saleId: patch.soldAt ? "sale" : null,
+    saleCost: patch.costPrice,
     productId: "10007",
     itemId: "20007",
     shopId: "shop1",
@@ -251,12 +254,11 @@ describe("后台商品查询与统计", () => {
       expect.objectContaining({
         where: {
           AND: [
-            { remoteStatus: XIANYU_REMOTE_STATUS.listed },
             { showInShop: true },
             {
-              soldAt: null,
-              remoteStatus: { not: XIANYU_REMOTE_STATUS.sold },
+              saleId: null,
             },
+            { remoteStatus: XIANYU_REMOTE_STATUS.listed },
           ],
         },
       }),
@@ -305,7 +307,7 @@ describe("后台商品查询与统计", () => {
     expect(stats.summary).toMatchObject({
       totalCount: 4,
       listedCount: 1,
-      unlistedCount: 1,
+      unlistedCount: 3,
       soldCount: 2,
       shopVisibleCount: 1,
       pendingSoldPriceCount: 1,

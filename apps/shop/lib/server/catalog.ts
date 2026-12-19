@@ -5,7 +5,6 @@ import {
 } from "@wuliuqi/domain";
 import {
   ACCOUNT_SORT,
-  ACCOUNT_STATUS,
   GAME_KEY,
   SHOP_GAME_ATTRIBUTE_FILTERS,
 } from "@wuliuqi/types";
@@ -42,7 +41,6 @@ function buildSingleGameQuery(
     limit,
     page,
     sort: filters.sort,
-    status: ACCOUNT_STATUS.listed,
   };
 
   if (min !== undefined) {
@@ -121,7 +119,6 @@ export async function getGameAccountCounts(): Promise<Record<GameKey, number>> {
     limit: 1,
     page: 1,
     sort: ACCOUNT_SORT.latest,
-    status: ACCOUNT_STATUS.listed,
   });
   return { [GAME_KEY.codm]: result.pagination.total };
 }
@@ -144,15 +141,7 @@ export async function getPublicAccountById(
     return null;
   }
 
-  const account = await getShopAccountById(id, gameKey);
-
-  if (!account) {
-    return null;
-  }
-
-  const { email: _email, ...publicAccount } = account;
-
-  return publicAccount;
+  return getShopAccountById(id, gameKey);
 }
 
 export async function getRelatedAccounts(
@@ -166,7 +155,6 @@ export async function getRelatedAccounts(
     limit: limit + 1,
     page: 1,
     sort: ACCOUNT_SORT.latest,
-    status: ACCOUNT_STATUS.listed,
   });
 
   return result.list
@@ -184,7 +172,6 @@ export async function getSitemapAccounts(): Promise<
       limit: 200,
       page: 1,
       sort: ACCOUNT_SORT.latest,
-      status: ACCOUNT_STATUS.listed,
     });
     return result.list.map((account) => ({
       gameKey: account.gameKey,

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 const EMAIL_BOUND_STATUS = 1;
 const EMAIL_UNBOUND_STATUS = 2;
-const XIANYU_SOLD_STATUS = 33;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -101,8 +100,7 @@ async function main() {
     prisma.xianyuProduct.findMany({
       where: {
         email: { not: null },
-        soldAt: null,
-        remoteStatus: { not: XIANYU_SOLD_STATUS },
+        saleId: null,
       },
       orderBy: { updatedAt: "desc" },
       select: {

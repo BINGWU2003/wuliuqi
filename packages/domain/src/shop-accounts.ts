@@ -30,10 +30,11 @@ const CODM_GAME_KEY: GameKey = DEFAULT_GAME_KEY;
 const HOME_RECENT_MONTHS = 3;
 
 const SHOP_VISIBLE_WHERE: Prisma.XianyuProductWhereInput = {
+  visibleInShop: true,
   showInShop: true,
   ignored: false,
   remoteStatus: XIANYU_REMOTE_STATUS.listed,
-  soldAt: null,
+  saleId: null,
 };
 
 type HomeSort = AccountSort;
@@ -288,27 +289,9 @@ export async function listShopAccounts(
   const limit = query.limit;
   const andConditions: Prisma.XianyuProductWhereInput[] = [];
 
-  if (query.status === ACCOUNT_STATUS.sold) {
-    andConditions.push({
-      ignored: false,
-      serialNumber: { not: null },
-      OR: [
-        { remoteStatus: XIANYU_REMOTE_STATUS.sold },
-        { soldAt: { not: null } },
-      ],
-    });
-  } else if (query.status === ACCOUNT_STATUS.unlisted) {
-    andConditions.push({
-      ignored: false,
-      serialNumber: { not: null },
-      soldAt: null,
-      remoteStatus: {
-        notIn: [XIANYU_REMOTE_STATUS.listed, XIANYU_REMOTE_STATUS.sold],
-      },
-    });
-  } else {
-    andConditions.push(SHOP_VISIBLE_WHERE);
-  }
+  andConditions.push(SHOP_VISIBLE_WHERE);
+  if (query.status !== undefined && query.status !== ACCOUNT_STATUS.listed)
+    andConditions.push({ id: { in: [] } });
 
   if (query.min_price !== undefined || query.max_price !== undefined) {
     andConditions.push({
@@ -376,21 +359,22 @@ export async function listShopAccounts(
 export async function getShopAccountById(
   id: number,
   gameKeyInput: string | null = CODM_GAME_KEY,
-): Promise<ShopAccount | null> {
+): Promise<PublicShopAccount | null> {
   const gameKey = normalizeGameKey(gameKeyInput);
   const [product, attributeDefinitions] = await Promise.all([
     prisma.xianyuProduct.findFirst({
       where: {
         id,
-        ignored: false,
-        OR: [{ showInShop: true }, { serialNumber: { not: null } }],
+        ...SHOP_VISIBLE_WHERE,
       },
     }),
     listAttributeDefinitions(gameKey),
   ]);
 
   return product
-    ? serializeShopAccount(product, attributeDefinitions, gameKey)
+    ? stripShopAccountEmail(
+        serializeShopAccount(product, attributeDefinitions, gameKey),
+      )
     : null;
 }
 

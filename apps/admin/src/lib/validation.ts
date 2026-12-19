@@ -109,10 +109,12 @@ export function productErrors(
     if (!title) errors.title = "请输入商品标题";
     else if (xianyuByteLength(title) > 60)
       errors.title = "商品标题不能超过 60 字节";
-    if (desc.length < 5) errors.description = "商品描述至少需要 5 个字符";
+    if (xianyuByteLength(desc) < 5)
+      errors.description = "商品描述至少需要 5 个字符";
     else if (xianyuByteLength(desc) > 5000)
       errors.description = "商品描述不能超过 5000 字节";
-    if (!form.images.length) errors.images = "请至少上传 1 张商品图片";
+    if (form.images.length > 30) errors.images = "商品图片最多 30 张";
+    else if (!form.images.length) errors.images = "请至少上传 1 张商品图片";
     const price = moneyError(form.price, "price");
     if (price) errors.price = price;
   }

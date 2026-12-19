@@ -151,7 +151,8 @@ describe("商城商品查询（基于 XianyuProduct）", () => {
         showInShop: true,
         ignored: false,
         remoteStatus: XIANYU_REMOTE_STATUS.listed,
-        soldAt: null,
+        visibleInShop: true,
+        saleId: null,
         createdAt: { gte: new Date("2026-04-08T00:00:00.000Z") },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -193,7 +194,8 @@ describe("商城商品查询（基于 XianyuProduct）", () => {
             showInShop: true,
             ignored: false,
             remoteStatus: XIANYU_REMOTE_STATUS.listed,
-            soldAt: null,
+            visibleInShop: true,
+            saleId: null,
           },
           {
             attributes: {
@@ -221,7 +223,10 @@ describe("商城商品查询（基于 XianyuProduct）", () => {
       where: {
         id: 99,
         ignored: false,
-        OR: [{ showInShop: true }, { serialNumber: { not: null } }],
+        showInShop: true,
+        remoteStatus: 22,
+        visibleInShop: true,
+        saleId: null,
       },
     });
   });

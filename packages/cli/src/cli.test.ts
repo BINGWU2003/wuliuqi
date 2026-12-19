@@ -299,3 +299,69 @@ it("浏览器取消登录保留原会话", async () => {
   expect(await (await callback)?.text()).toContain("已取消");
   expect(await readFile(file, "utf8")).toBe(before);
 });
+
+it("官方状态、成交筛选和旧参数均按原值传递", async () => {
+  const { store } = await session();
+  const send = vi.fn<typeof fetch>(async () => Response.json({ list: [] }));
+  vi.stubGlobal("fetch", send);
+  await execute(
+    [
+      "product",
+      "list",
+      "--product-status=22",
+      "--publish-status=3",
+      "--sold",
+      "false",
+    ],
+    store,
+  );
+  const params = new URL(String(send.mock.calls[0]?.[0] as string))
+    .searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({
+    product_status: "22",
+    publish_status: "3",
+    sold: "false",
+  });
+  await execute(["product", "list", "--status", "1"], store);
+  expect(
+    new URL(String(send.mock.calls[1]?.[0] as string)).searchParams.get(
+      "status",
+    ),
+  ).toBe("1");
+});
+
+it("模板、发布进度和恢复使用原请求号", async () => {
+  const { store, dir } = await session();
+  const send = vi.fn<typeof fetch>(async () => Response.json({}));
+  vi.stubGlobal("fetch", send);
+  const file = join(dir, "publication.json"),
+    requestId = crypto.randomUUID();
+  await writeFile(
+    file,
+    JSON.stringify({
+      templateId: "legacy/101",
+      shopId: "101",
+      attributes: { level: 0 },
+    }),
+  );
+  await execute(["shop", "templates", "--shop", "101"], store);
+  await execute(
+    ["product", "create", "--file", file, "--request-id", requestId],
+    store,
+  );
+  await execute(["product", "progress", "--request-id", requestId], store);
+  await writeFile(file, "{}");
+  await execute(["product", "resume", requestId, "--file", file], store);
+  expect(send.mock.calls[0]?.[0]).toBe(origin + "/api/v1/templates?shopId=101");
+  expect(requestBody(send.mock.calls[1]?.[1]?.body)).toMatchObject({
+    templateId: "legacy/101",
+    requestId,
+    attributes: { level: 0 },
+  });
+  expect(send.mock.calls[2]?.[0]).toBe(
+    origin + "/api/v1/publications?requestId=" + requestId,
+  );
+  expect(send.mock.calls[3]?.[0]).toBe(
+    origin + "/api/v1/publications/" + requestId + "/resume",
+  );
+});

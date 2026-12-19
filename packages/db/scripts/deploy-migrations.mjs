@@ -33,11 +33,11 @@ export function migrationUrl(env) {
   return url.href;
 }
 
-function runPrisma(databaseUrl) {
+function runPrisma(databaseUrl, command = "deploy") {
   const require = createRequire(import.meta.url);
   const manifest = require.resolve("prisma/package.json");
   const cli = resolve(dirname(manifest), require(manifest).bin.prisma);
-  return spawnSync(process.execPath, [cli, "migrate", "deploy"], {
+  return spawnSync(process.execPath, [cli, "migrate", command], {
     cwd: db,
     env: { ...process.env, DATABASE_URL: databaseUrl },
     encoding: "utf8",
@@ -70,4 +70,11 @@ export function deploy(env, run = runPrisma) {
   }
 }
 
-if (import.meta.main) deploy(process.env);
+// Both Next builds run this entry point. Never let a build perform the mirror cutover.
+if (import.meta.main && migrationUrl(process.env)) {
+  const result = runPrisma(migrationUrl(process.env), "status");
+  if (result.status !== 0)
+    throw new Error(
+      "Database migrations pending or unavailable. Complete the reviewed offline migration before deploying.",
+    );
+}

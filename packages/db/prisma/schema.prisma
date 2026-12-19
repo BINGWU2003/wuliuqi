@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["views"]
 }
 
 datasource db {
@@ -8,56 +9,254 @@ datasource db {
 }
 
 model XianyuShop {
-  id        String          @id
-  username  String
-  name      String
-  valid     Boolean
-  updatedAt DateTime        @updatedAt @map("updated_at")
-  products  XianyuProduct[]
+  id               String          @id @map("authorize_id")
+  username         String          @map("user_name")
+  name             String          @map("shop_name")
+  valid            Boolean         @map("is_valid")
+  authorizeExpires BigInt?         @map("authorize_expires")
+  userIdentity     String?         @map("user_identity")
+  userNick         String?         @map("user_nick")
+  serviceSupport   String?         @map("service_support")
+  isDepositEnough  Boolean?        @map("is_deposit_enough")
+  isPro            Boolean?        @map("is_pro")
+  isTrial          Boolean?        @map("is_trial")
+  validEndTime     BigInt?         @map("valid_end_time")
+  itemBizTypes     String?         @map("item_biz_types")
+  rawData          Json?           @map("raw_data")
+  lastSeenAt       DateTime?       @map("last_seen_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  products         XianyuProduct[]
 
+  @@index([userIdentity])
   @@map("xianyu_shops")
 }
 
-model XianyuProduct {
-  id               BigInt     @id @default(autoincrement())
-  productId        String     @unique @map("product_id") @db.VarChar(64)
-  itemId           String?    @unique @map("item_id") @db.VarChar(64)
-  shopId           String     @map("shop_id") @db.VarChar(64)
-  shop             XianyuShop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+/// Joined read projection. Only this boundary exposes legacy yuan amounts.
+view XianyuProduct {
+  id        BigInt      @unique
+  productId String      @unique @map("product_id") @db.VarChar(64)
+  itemId    String?     @map("item_id") @db.VarChar(64)
+  shopId    String      @map("shop_id") @db.VarChar(64)
+  shop      XianyuShop? @relation(fields: [shopId], references: [id])
 
-  title            String     @db.VarChar(255)
-  description      String     @default("") @db.Text
-  images           Json       @default("[]")
-  price            Decimal    @default(0.00) @db.Decimal(10, 2)
-  xianyuUrl        String?    @map("xianyu_url") @db.VarChar(512)
-  remoteStatus     Int        @default(21) @map("remote_status") @db.SmallInt
-  publishStatus    Int?       @map("publish_status") @db.SmallInt
-  stock            Int        @default(1)
-  remoteUpdateTime BigInt     @default(0) @map("remote_update_time")
+  title            String  @db.VarChar(255)
+  description      String  @db.Text
+  images           Json
+  price            Decimal @db.Decimal(10, 2)
+  xianyuUrl        String? @map("xianyu_url") @db.VarChar(512)
+  remoteStatus     Int     @map("remote_status")
+  publishStatus    Int?    @map("publish_status")
+  stock            Int
+  remoteUpdateTime BigInt  @map("remote_update_time")
 
-  syncState        String     @default("synced") @map("sync_state") @db.VarChar(32)
-  syncMessage      String?    @map("sync_message")
-  syncExpected     Json?      @map("sync_expected")
-  lastSyncedAt     DateTime   @default(now()) @map("last_synced_at")
+  syncState    String   @map("sync_state") @db.VarChar(32)
+  syncMessage  String?  @map("sync_message")
+  syncExpected Json?    @map("sync_expected")
+  lastSyncedAt DateTime @map("last_synced_at")
 
-  showInShop       Boolean    @default(false) @map("show_in_shop")
-  ignored          Boolean    @default(false)
-  serialNumber     String?    @unique @map("serial_number") @db.VarChar(50)
-  attributes       Json       @default("{}")
-  costPrice        Decimal    @default(0.00) @map("cost_price") @db.Decimal(10, 2)
-  soldPrice        Decimal?   @map("sold_price") @db.Decimal(10, 2)
-  soldAt           DateTime?  @map("sold_at")
-  email            String?    @db.VarChar(255)
+  showInShop   Boolean   @map("show_in_shop")
+  ignored      Boolean
+  serialNumber String?   @unique @map("serial_number") @db.VarChar(50)
+  attributes   Json
+  costPrice    Decimal?  @map("cost_price") @db.Decimal(10, 2)
+  soldPrice    Decimal?  @map("sold_price") @db.Decimal(10, 2)
+  soldAt       DateTime? @map("sold_at")
+  email        String?   @db.VarChar(255)
 
-  createdAt        DateTime   @default(now()) @map("created_at")
-  updatedAt        DateTime   @default(now()) @updatedAt @map("updated_at")
+  createdAt DateTime @map("created_at")
+  updatedAt DateTime @map("updated_at")
 
-  @@index([shopId, remoteStatus, updatedAt(sort: Desc)], map: "xianyu_products_shop_status_updated_idx")
-  @@index([showInShop, ignored, remoteStatus, updatedAt(sort: Desc)], map: "xianyu_products_shop_visible_idx")
-  @@index([ignored, remoteStatus, updatedAt(sort: Desc)], map: "xianyu_products_list_idx")
-  @@index([email], map: "xianyu_products_email_idx")
-  @@index([syncState, lastSyncedAt], map: "xianyu_products_sync_state_idx")
+  saleId        String?   @map("sale_id")
+  saleSource    String?   @map("sale_source")
+  confirmedAt   DateTime? @map("confirmed_at")
+  saleCost      Decimal?  @map("sale_cost")
+  visibleInShop Boolean   @map("visible_in_shop")
+  review        String?
+  protection    String?
+  remark        String?
+  cycle         Int
+  originalPrice Decimal?  @map("original_price")
+  specType      Int?      @map("spec_type")
+  itemBizType   Int?      @map("item_biz_type")
+  snapshotId    String?   @map("snapshot_id")
+
+  @@map("xianyu_product_records")
+}
+
+model XianyuMirror {
+  id                 BigInt                @id @default(autoincrement())
+  productId          String                @unique @map("product_id")
+  productStatus      Int                   @map("product_status")
+  publishStatus      Int?                  @map("publish_status")
+  title              String
+  price              BigInt
+  originalPrice      BigInt?               @map("original_price")
+  expressFee         BigInt?               @map("express_fee")
+  stock              Int
+  sold               Int?
+  itemBizType        Int?                  @map("item_biz_type")
+  spBizType          Int?                  @map("sp_biz_type")
+  channelCatId       String?               @map("channel_cat_id")
+  channelPv          Json?                 @map("channel_pv")
+  detailImages       Json?                 @map("detail_images")
+  stuffStatus        Int?                  @map("stuff_status")
+  outerId            String?               @map("outer_id")
+  source             Int?
+  specType           Int?                  @map("spec_type")
+  districtId         Int?                  @map("district_id")
+  listUpdateTime     BigInt?               @map("list_update_time")
+  createTime         BigInt?               @map("create_time")
+  updateTime         BigInt                @map("update_time")
+  onlineTime         BigInt?               @map("online_time")
+  offlineTime        BigInt?               @map("offline_time")
+  soldTime           BigInt?               @map("sold_time")
+  specifyPublishTime String?               @map("specify_publish_time")
+  snapshotId         String?               @map("snapshot_id")
+  lastSyncedAt       DateTime              @default(now()) @map("last_synced_at")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+  extension          ProductExtension?
+  sales              ProductSale[]
+  listings           ProductListing[]
+  snapshots          ProductSnapshot[]
+  state              ProductSyncState?
+  emails             ProductEmailHistory[]
+
+  @@index([productStatus, updateTime, id])
+  @@index([publishStatus, id])
   @@map("xianyu_products")
+}
+
+model ProductExtension {
+  visibilityChosen Boolean      @default(false) @map("visibility_chosen")
+  id               BigInt       @id @map("local_id")
+  product          XianyuMirror @relation(fields: [id], references: [id], onDelete: Restrict)
+  serialNumber     String?      @unique @map("serial_number")
+  showInShop       Boolean      @default(false) @map("show_in_shop")
+  ignored          Boolean      @default(false)
+  attributes       Json         @default("{}")
+  costPrice        BigInt?      @map("cost_price")
+  email            String?
+  remark           String?
+  updatedAt        DateTime     @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@map("product_extensions")
+}
+
+model ProductSale {
+  id           String       @id @default(uuid())
+  localId      BigInt       @map("local_id")
+  product      XianyuMirror @relation(fields: [localId], references: [id], onDelete: Restrict)
+  saleSource   String       @map("sale_source")
+  method       String       @map("confirmation_method")
+  soldPrice    BigInt?      @map("sold_price")
+  cost         BigInt?      @map("cost_price_at_sale")
+  soldAt       DateTime?    @map("sold_at") @db.Timestamptz(3)
+  confirmedAt  DateTime     @default(now()) @map("confirmed_at") @db.Timestamptz(3)
+  confirmedBy  Int?         @map("confirmed_by")
+  eventKey     String       @unique @map("event_key")
+  remark       String?
+  revokedAt    DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  revokedBy    Int?         @map("revoked_by")
+  revokeReason String?      @map("revoke_reason")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  @@index([localId, confirmedAt])
+  @@map("product_sales")
+}
+
+model ProductEmailHistory {
+  id          String       @id @default(uuid())
+  localId     BigInt       @map("local_id")
+  product     XianyuMirror @relation(fields: [localId], references: [id], onDelete: Restrict)
+  oldEmail    String?      @map("old_email")
+  newEmail    String?      @map("new_email")
+  actor       Int?
+  reason      String
+  operationId String       @unique @map("operation_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@index([localId, createdAt])
+  @@map("product_email_history")
+}
+
+model ProductListing {
+  localId        BigInt       @map("local_id")
+  product        XianyuMirror @relation(fields: [localId], references: [id], onDelete: Restrict)
+  position       Int
+  authorizeId    String?      @map("authorize_id")
+  userName       String       @map("user_name")
+  itemId         String?      @map("item_id")
+  status         Int?
+  province       Int?
+  city           Int?
+  district       Int?
+  title          String?
+  content        String?
+  images         Json?
+  whiteImages    String?      @map("white_images")
+  serviceSupport String?      @map("service_support")
+  expressWay     Int?         @map("express_way")
+  isSelfPickup   Boolean?     @map("is_self_pickup")
+
+  @@id([localId, position])
+  @@index([authorizeId, status, localId])
+  @@index([itemId])
+  @@map("xianyu_product_listings")
+}
+
+model ProductSnapshot {
+  id          String       @id @default(uuid())
+  localId     BigInt       @map("local_id")
+  product     XianyuMirror @relation(fields: [localId], references: [id], onDelete: Restrict)
+  source      String
+  payloadText String       @map("payload_text")
+  contentHash String       @map("content_hash")
+  observedAt  DateTime     @default(now()) @map("observed_at")
+
+  @@index([localId, observedAt])
+  @@map("xianyu_product_snapshots")
+}
+
+model ProductSyncState {
+  id           BigInt       @id @map("local_id")
+  product      XianyuMirror @relation(fields: [id], references: [id], onDelete: Restrict)
+  cycle        Int          @default(0) @map("listing_cycle")
+  handled      Int?         @map("handled_sold_cycle")
+  inCycle      Boolean      @default(false) @map("in_cycle")
+  baseline     Boolean      @default(false) @map("baseline_complete")
+  review       String?
+  protection   String?
+  syncState    String       @default("synced") @map("sync_state")
+  syncMessage  String?      @map("sync_message")
+  syncExpected Json?        @map("sync_expected")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  @@map("xianyu_product_sync_state")
+}
+
+model XianyuOperation {
+  id        String   @id @default(uuid())
+  productId String?  @map("product_id")
+  action    String
+  actor     Int?
+  expected  Json?
+  result    String   @default("pending")
+  message   String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([productId, createdAt])
+  @@map("xianyu_operations")
+}
+
+model MigrationReview {
+  localId    BigInt    @id @map("local_id")
+  evidence   Json
+  resolvedAt DateTime? @map("resolved_at")
+
+  @@map("xianyu_migration_reviews")
 }
 
 model CodmEmail {
@@ -137,11 +336,41 @@ model User {
   @@map("users")
 }
 
-model XianyuPublishTemplate {
-  shopId    String @id @map("shop_id")
-  productId String @map("product_id")
-  profile   Json
+model PublicationRequest {
+  id        String   @id @default(uuid())
+  owner     String
+  actor     Int?
+  shopId    String   @map("shop_id")
+  requestId String   @map("request_id")
+  digest    String
+  snapshot  Json
+  pending   Json?
+  stage     String
+  productId String?  @unique @map("product_id")
+  message   String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
+  @@unique([owner, shopId, requestId])
+  @@index([stage, updatedAt])
+  @@map("publication_requests")
+}
+
+model XianyuPublishTemplate {
+  version    Int       @default(1)
+  validity   String    @default("unchecked")
+  issue      String?
+  checkedAt  DateTime? @map("checked_at")
+  checkError String?   @map("check_error")
+  id         String    @id @default(uuid())
+  shopId     String    @map("authorize_id")
+  name       String    @default("默认模板")
+  isDefault  Boolean   @default(false) @map("is_default")
+  productId  String?   @map("source_product_id")
+  profile    Json
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@unique([shopId, name])
   @@map("xianyu_publish_templates")
 }
 
@@ -169,6 +398,7 @@ model XianyuTask {
   productId String?  @map("product_id")
   start     Int?
   end       Int?
+  metadata  Json?
   page      Int      @default(1)
   state     String   @default("queued")
   attempts  Int      @default(0)

@@ -68,15 +68,15 @@ export const tokenInput = z.discriminatedUnion("grant_type", [
 export type Authorization = z.infer<typeof authorizeInput>;
 export type TokenRequest = z.infer<typeof tokenInput>;
 
-const price = z.number().positive().max(99999999.99).multipleOf(0.01);
+const price = z.number().positive().max(99999999).multipleOf(0.01);
 const costPrice = z.number().min(0).max(99999999.99).multipleOf(0.01);
 const fields = {
   title: z.string().trim().min(1).max(255),
-  description: z.string().trim().min(5).max(5000),
+  description: z.string().trim().min(1).max(5000),
   images: z
     .array(z.url({ protocol: /^https$/ }))
     .min(1)
-    .max(9),
+    .max(30),
   price,
   attributes: accountAttributesSchema,
   status: z.union([z.literal(1), z.literal(2)]),
@@ -86,7 +86,18 @@ const fields = {
   email: z.email().nullable(),
 };
 
+export const publicationRecovery = z.strictObject({
+  verifyOnly: z.boolean().optional(),
+  productId: z
+    .string()
+    .regex(/^[1-9]\d{0,18}$/)
+    .optional(),
+  email: z.email().nullable().optional(),
+});
 export const productCreate = z.strictObject({
+  templateId: z.string().min(1).optional(),
+  templateVersion: z.int().positive().optional(),
+  requestId: z.uuid().optional(),
   shopId: z.string().regex(/^[1-9]\d{0,18}$/),
   title: fields.title,
   description: fields.description,

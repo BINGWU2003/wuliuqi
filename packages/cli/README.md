@@ -80,3 +80,11 @@ wlq product approval "$APPROVAL_ID" --json
 ## 输出与退出码
 
 `--json` 向标准输出打印单个 JSON 值，登录提示写入标准错误。退出码：`0` 请求成功（可能待网页审批）、`1` 网络或服务异常、`2` 参数或输入错误、`3` 需重新登录、`4` 版本或业务冲突。写入超时后应先回查详情再决定是否重试。
+
+## 商品模板与发布恢复
+
+`wlq shop templates --shop 8001` 查询同店可用模板。建品 JSON 支持 `templateId`、`templateVersion` 和游戏属性 `attributes`。不指定模板时使用该店默认模板，售价和成本按元传入，缺省保存闲管家草稿。创建时不接受 `merchant`、库存或其他平台配置覆盖。
+
+`wlq product create --file product.json --request-id <UUID>` 为一次创建指定请求号。省略时客户端自动生成。超时先执行 `wlq product progress --request-id <UUID>`，不要更换请求号重复创建。`wlq product progress` 列出本设备待处理操作。
+
+`wlq product resume <操作ID> --file recovery.json` 中的操作 ID 取自进度返回的 `id`。本地保存阶段传 `{}` 保留原输入，传 `{"email":null}` 放弃绑定，或传授权的新邮箱。上架待确认时传 `{"verifyOnly":true}` 只核实。确认待上架后传 `{}` 恢复原请求。创建结果未知时，先人工核实同店草稿，传 `{"productId":"已核实的数字商品号"}` 关联。服务端不能确认归属时继续阻断。
