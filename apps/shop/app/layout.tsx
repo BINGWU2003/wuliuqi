@@ -72,6 +72,12 @@ export default function RootLayout({
         </main>
         <Footer />
         <Toaster />
+        <Script
+          defer
+          src="https://cloud.umami.is/script.js"
+          data-website-id="f213b873-9d4e-4228-9fe2-ac84f0c1ab58"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );
