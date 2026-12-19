@@ -18,7 +18,7 @@
 - `@wuliuqi/validators`：Zod 请求与表单校验。
 - `@wuliuqi/types`：跨端共享 API 与业务类型。
 - `@wuliuqi/api-client`：开放平台 `/api/v1` 私有 TypeScript 客户端（由 CLI 打包内联）。
-- `@wuliuqi/cli`：命令行工具（提供 `wlq` / `wuliuqi`），使用 `tsdown` 构建。
+- `wuliuqi-cli`：命令行工具（提供 `wlq` / `wuliuqi`），使用 `tsdown` 构建。
 - `@wuliuqi/ui`：共享 React UI 组件与主题工具。
 - `@wuliuqi/utils`：浏览器图片压缩/水印下载与 CODM 属性解析工具。
 
@@ -58,7 +58,7 @@ pnpm --filter docs dev
 
 # 4. 构建（单独打包 CLI 时 tsdown 会内联 @wuliuqi/api-client）
 pnpm build
-pnpm --filter @wuliuqi/cli build
+pnpm --filter wuliuqi-cli build
 
 # 5. 全仓质量检查（CI 必检）
 pnpm lint          # Oxlint 类型感知检查，警告即失败（自动修复用 pnpm lint:fix）

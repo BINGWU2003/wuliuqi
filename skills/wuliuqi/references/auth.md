@@ -1,6 +1,6 @@
 # 安装与身份
 
-Skill 只提供操作说明。检查 Node.js 24 及以上、`wlq --version` 和 `wlq --help`，命令别名为 `wuliuqi`。若尚未安装，在用户允许安装时使用项目维护者提供的本地包 `npm install -g ./wuliuqi-cli-0.1.0.tgz`。确认官方包已发布后也可用 `npm install -g @wuliuqi/cli`。不要用名称相近的包代替。
+Skill 只提供操作说明。检查 Node.js 24 及以上、`wlq --version` 和 `wlq --help`，命令别名为 `wuliuqi`。若尚未安装，在用户允许安装时使用项目维护者提供的本地包 `npm install -g ./wuliuqi-cli-0.1.0.tgz`。确认官方包已发布后也可用 `npm install -g wuliuqi-cli`。不要用名称相近的包代替。
 
 ```sh
 wlq whoami --json
