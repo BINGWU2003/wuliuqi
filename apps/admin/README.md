@@ -1,44 +1,51 @@
 # admin
 
-管理端应用，用于维护账号、邮箱、系统配置。
+五六七管理后台应用，负责业务统计、闲鱼商品与前台扩展管理、店铺模板与同步日志、邮箱池、属性定义、首页轮播与开放平台管理。本地开发端口 `3001`。
 
 ## 主要路由
 
-- `/login`：管理员登录。
-- `/accounts`：账号管理。
-- `/emails`：邮箱管理。
-- `/system`：系统菜单，包含首页轮播和业务统计。
-- `/carousels/home_ads`：首页轮播管理。
-- `/statistics`：账号库存、销售金额和运营列表等业务统计。
+- `/auth/sign-in`：管理员登录。
+- `/dashboard/overview`：业务统计（库存、销售额、运营概览）。
+- `/dashboard/accounts`：商品管理（闲鱼同步主表、前台展示开关、规则/AI 批量属性提取）。
+- `/dashboard/xianyu/shops`：闲鱼授权店铺与发布模板管理。
+- `/dashboard/xianyu/sync`：同步设置、日志与站内异常告警。
+- `/dashboard/xianyu/operations`：单个商品的操作与同步历史。
+- `/dashboard/emails` & `/dashboard/emails/postfixes`：邮箱池与邮箱后缀管理。
+- `/dashboard/attribute-definitions`：CODM 动态属性定义。
+- `/dashboard/carousels/home_ads`：首页轮播管理。
+- `/dashboard/platform`：开放平台（成员、授权设备、审计记录）。
+- `/cli/authorize`：CLI 浏览器登录与审批确认页。
 
 ## 环境变量
 
+在 `apps/admin/.env.local`（或 `.env`）按需配置：
+
 ```env
+# PostgreSQL（Vercel 部署建议 DATABASE_POOL_SIZE="1"）
 DATABASE_URL="postgresql://USER:PASSWORD@HOST:6543/DATABASE_NAME?sslmode=require&pgbouncer=true"
 DATABASE_POOL_SIZE="5"
 DATABASE_POOL_TIMEOUT="20"
+
+# 管理端会话密钥（兼容 ADMIN_SESSION_SECRET）
 JWT_SECRET="replace-with-a-strong-secret"
 
+# 腾讯云 COS（浏览器直传）
 COS_SECRET_ID="your-cos-secret-id"
 COS_SECRET_KEY="your-cos-secret-key"
 COS_BUCKET="your-bucket"
 COS_REGION="ap-guangzhou"
+# 可选：自定义 CDN 或公开域名
 COS_PUBLIC_BASE_URL="https://example.com"
 ```
 
-`COS_PUBLIC_BASE_URL` 只在使用自定义 CDN 或公开访问域名时填写。
-图片上传使用浏览器直传 COS。腾讯云 Bucket 需要配置 CORS：允许 admin 生产域名和本地开发域名，允许 `PUT`、`OPTIONS` 方法，允许上传请求头。当前密钥需要具备签发 STS 临时密钥和目标 Bucket `PutObject` 权限。
-Vercel 部署时将 `DATABASE_POOL_SIZE` 设为 `1`，避免多个 serverless 实例叠加打满 Supabase pooler。
+- 图片上传走浏览器直传 COS：Bucket 需配置 CORS（允许生产与本地 admin 域名，`PUT` / `OPTIONS` 及上传请求头），密钥需具备 STS 临时凭证签发与目标 Bucket `PutObject` 权限。
+- 闲管家凭证（`APP_KEY`、`APP_SECRET`、`XIANYU_WRITE_ENABLED`、`XIANYU_NOTIFY_URL`、`CRON_SECRET`）与可选 AI 属性解析变量配置见 [闲鱼同步运维参考](../../docs/xianyu.md)。
 
 ## 常用命令
 
 ```sh
 pnpm --filter admin dev
-pnpm lint
 pnpm --filter admin test
 pnpm --filter admin check-types
 pnpm --filter admin build
-pnpm --filter admin apps
 ```
-
-本地开发端口：<http://localhost:3001>

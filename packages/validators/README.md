@@ -1,49 +1,16 @@
 # @wuliuqi/validators
 
-运行时输入校验包，使用 Zod 统一维护 API 查询参数、请求体和表单数据结构。
+基于 Zod 的运行时输入校验包，统一维护 API 查询参数、请求体、表单数据结构及其推导类型（跨表业务校验放在 `@wuliuqi/domain`）。
 
-## 管理内容
+## 校验范围
 
-- 账号列表查询、创建、更新和状态变更。
-- 邮箱池查询、创建、更新和绑定状态变更。
-- 轮播图更新。
-- CODM 游戏属性定义创建和更新。
-- 管理员登录。
-
-## 使用方式
-
-```ts
-import {
-  accountListQuerySchema,
-  adminAccountCreateSchema,
-  loginSchema,
-} from "@wuliuqi/validators";
-
-const input = adminAccountCreateSchema.parse(await request.json());
-```
-
-类型可以直接从 schema 推导后的导出中使用：
-
-```ts
-import type { AdminAccountCreateInput } from "@wuliuqi/validators";
-```
-
-## 常量
-
-- `ACCOUNT_STATUS`：账号状态枚举值。
-- `EMAIL_BIND_STATUS`：邮箱绑定状态枚举值。
+- `account`：商品查询、创建、更新、售出与状态变更。
+- `platform`：开放平台 OAuth 授权/令牌、`/api/v1` 商品/批量/上传/扫描与权限校验。
+- `email` / `attribute` / `carousel` / `auth`：邮箱池与后缀、属性定义、轮播更新与管理员登录。
+- 重导出常量：`ACCOUNT_STATUS`、`EMAIL_BIND_STATUS`、`GAME_KEYS`。
 
 ## 常用命令
 
-在仓库根目录执行：
-
-```powershell
+```sh
 pnpm --filter @wuliuqi/validators check-types
-pnpm lint
 ```
-
-## 注意事项
-
-- 这里负责输入形状和基础约束，跨记录、跨表的业务校验应放在 `@wuliuqi/domain`。
-- query 参数通常先按字符串接收，再转换为数字或默认值。
-- 新增 API 时建议先在这里定义 schema，再让调用方复用推导类型。

@@ -14,4 +14,4 @@ wlq sync run --json
 wlq sync run --full --json
 ```
 
-`processed` 是本轮处理任务数。所有闲鱼同步下来的商品会直接进入「商品管理」，默认 `showInShop: false`，在后台或通过 `product edit` 补充游戏属性并开启 `showInShop: true` 后才会出现在前台网站。公开字段以闲鱼端最新数据为准，同步绝不覆盖本地扩展字段。
+`processed` 是本轮处理任务数。闲鱼同步下来的商品会直接进入「商品管理」，默认 `showInShop: false`（若同步设置开启了自动展示前台，在售商品会自动上架商城），在后台或通过 `product edit` 补充游戏属性并开启 `showInShop: true` 后即在前台网站展示。公开字段以闲鱼端最新数据为准，同步绝不覆盖本地扩展字段。
