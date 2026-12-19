@@ -55,6 +55,11 @@ import {
 import { errorMessage } from "@/lib/feedback";
 import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
+import {
+  EMPTY_VALUE,
+  formatDisplayValue,
+  isEmptyDisplayValue,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type AttributeFormValues = {
@@ -79,11 +84,12 @@ const EMPTY_VALUES: AttributeFormValues = {
 
 function getOptionSummary(definition: GameAttributeDefinition) {
   if (definition.type === "number") {
-    return definition.unit ? `单位：${definition.unit}` : "无单位";
+    return isEmptyDisplayValue(definition.unit)
+      ? EMPTY_VALUE
+      : `单位：${definition.unit}`;
   }
-  return definition.options.length > 0
-    ? definition.options.map((o) => o.label).join("、")
-    : "无选项";
+  if (isEmptyDisplayValue(definition.options)) return EMPTY_VALUE;
+  return definition.options.map((o) => formatDisplayValue(o.label)).join("、");
 }
 
 export function AttributeDefinitionsView() {
@@ -304,7 +310,9 @@ export function AttributeDefinitionsView() {
                   <CardContent className="space-y-3 p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-medium">{def.label}</div>
+                        <div className="font-medium">
+                          {formatDisplayValue(def.label)}
+                        </div>
                         <div className="text-muted-foreground font-mono text-xs">
                           {def.attrKey}
                         </div>
@@ -441,7 +449,8 @@ export function AttributeDefinitionsView() {
                             {def.type === "number" ? "数字" : "下拉"}
                           </TableCell>
                           <TableCell className="max-w-72">
-                            {def.type === "number" ? (
+                            {def.type === "number" ||
+                            isEmptyDisplayValue(def.options) ? (
                               <span className="text-muted-foreground text-sm">
                                 {getOptionSummary(def)}
                               </span>
@@ -453,7 +462,7 @@ export function AttributeDefinitionsView() {
                                     variant="secondary"
                                     className="font-normal"
                                   >
-                                    {opt.label}
+                                    {formatDisplayValue(opt.label)}
                                   </Badge>
                                 ))}
                                 {def.options.length > 4 ? (

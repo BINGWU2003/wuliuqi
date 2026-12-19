@@ -233,6 +233,46 @@ describe("后台商品查询与统计", () => {
     });
   });
 
+  it("前台展示按闲鱼状态说明隐藏原因，已成交优先显示", async () => {
+    const rows = [
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.draft }),
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.soldOut, stock: 0 }),
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.unlisted }),
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.sold }),
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.autoUnlisted }),
+      productRecord({ remoteStatus: XIANYU_REMOTE_STATUS.deleted }),
+      productRecord({ remoteStatus: 99 }),
+      productRecord({
+        remoteStatus: XIANYU_REMOTE_STATUS.sold,
+        soldAt: baseDate,
+      }),
+      productRecord({ stock: 0 }),
+    ];
+    prismaMock.xianyuProduct.count.mockResolvedValue(rows.length);
+    prismaMock.xianyuProduct.findMany.mockResolvedValue(rows);
+    prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
+
+    const result = await listAdminAccounts({
+      keyword: undefined,
+      shop_id: undefined,
+      page: 1,
+      limit: 10,
+      sort: ACCOUNT_SORT.latest,
+    });
+
+    expect(result.list.map((item) => item.hiddenReason)).toEqual([
+      "闲鱼待发布",
+      "闲鱼已售罄",
+      "闲鱼手动下架",
+      "闲鱼售出下架",
+      "闲鱼自动下架",
+      "闲鱼已删除",
+      "闲鱼状态未知（99）",
+      "已成交",
+      "无库存",
+    ]);
+  });
+
   it("支持按单字段独立筛选闲鱼状态、前台展示、售出与忽略状态", async () => {
     prismaMock.xianyuProduct.count.mockResolvedValue(0);
     prismaMock.xianyuProduct.findMany.mockResolvedValue([]);

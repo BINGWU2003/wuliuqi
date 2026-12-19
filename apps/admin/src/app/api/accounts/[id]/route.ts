@@ -54,6 +54,8 @@ export async function PATCH(
     }
 
     const input = adminAccountUpdateSchema.parse(await request.json());
+    if (input.schedule)
+      return fail("BAD_REQUEST", "不再支持定时上架，请刷新页面后重试", 400);
     const product = await updateXianyuProduct(id, input, actor);
 
     return ok(product);

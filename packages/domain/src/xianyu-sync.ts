@@ -1823,7 +1823,7 @@ export async function resumePublication(
       schedule &&
       Date.parse(schedule.replace(" ", "T") + "+08:00") <= Date.now()
     )
-      throw progressError("排期已过，请重新选择上架时间");
+      throw progressError("原排期已过。如需继续发布，请选择立即上架");
     const row = await readProduct(localId);
     if (
       row.shopId !== shopId ||

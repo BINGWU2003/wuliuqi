@@ -1,15 +1,9 @@
 "use client";
 
-import { BeijingDateTime, Choice } from "./product-controls";
+import { Choice } from "./product-controls";
 import Link from "next/link";
 import { EmailChoice } from "./email-choice";
 import { ApiError } from "@/lib/validation";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DEFAULT_GAME_KEY,
@@ -27,7 +21,7 @@ import { ImageUploader } from "@/components/image-uploader";
 import {
   StatusBadge,
   SyncResultBadge,
-  XianyuRemoteStatusBadge,
+  XianyuPublishStatusBadge,
 } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -118,12 +112,10 @@ export function AccountDialog({
   const fieldId = useId();
   const [creating, setCreating] = useState(false);
   const [version, setVersion] = useState<number>();
-  const [timed, setTimed] = useState(false);
   const [requestId, setRequestId] = useState("");
   const [initial, setInitial] = useState(INITIAL_STATE);
   const [blocked, setBlocked] = useState(false);
   const [templateId, setTemplate] = useState("");
-  const [schedule, setSchedule] = useState("");
   const [remark, setRemark] = useState("");
   const [form, setForm] = useState<FormState>(INITIAL_STATE);
   const [imageUploading, setImageUploading] = useState(false);
@@ -182,10 +174,8 @@ export function AccountDialog({
       setForm(INITIAL_STATE);
 
       setRemark("");
-      setSchedule("");
       setTemplate("");
       setVersion(undefined);
-      setTimed(false);
       setBlocked(false);
 
       return;
@@ -313,7 +303,7 @@ export function AccountDialog({
   }
   const localDirty = Object.keys(localPatch).length > 0;
   const saveMutation = useMutation({
-    mutationFn: async (mode: "edit" | "draft" | "now" | "schedule") => {
+    mutationFn: async (mode: "edit" | "draft" | "now") => {
       const fields = {
         title: form.title.trim(),
         description: form.description.trim(),
@@ -328,10 +318,6 @@ export function AccountDialog({
           templateVersion: version,
           requestId,
           remark,
-          schedule:
-            mode === "schedule"
-              ? schedule.replace("T", " ") + ":00"
-              : undefined,
           publishNow: mode === "now",
           showInShop: form.showInShop,
           attributes: form.attributes,
@@ -367,10 +353,8 @@ export function AccountDialog({
       toast.success(
         mode === "draft"
           ? "草稿已保存"
-          : mode === "now" || mode === "schedule"
-            ? mode === "schedule"
-              ? "定时上架已提交，等待核实"
-              : "上架处理中"
+          : mode === "now"
+            ? "上架处理中"
             : saved.syncState === "verifying"
               ? "已提交修改，等待闲管家确认"
               : "修改已保存",
@@ -413,7 +397,7 @@ export function AccountDialog({
     if (saveMutation.isPending || imageUploading) return;
     const dirty = isEdit
       ? localDirty || xianyuDirty
-      : JSON.stringify(form) !== JSON.stringify(initial) || remark || schedule;
+      : JSON.stringify(form) !== JSON.stringify(initial) || remark;
     if (
       isView ||
       !dirty ||
@@ -487,7 +471,7 @@ export function AccountDialog({
             {product ? (
               <>
                 <Badge variant="outline">{product.shopName}</Badge>
-                <XianyuRemoteStatusBadge status={product.remoteStatus} />
+                <XianyuPublishStatusBadge status={product.publishStatus} />
                 <SyncResultBadge result={product.syncState} />
               </>
             ) : null}
@@ -1064,9 +1048,7 @@ export function AccountDialog({
                       </span>
                       <span>
                         利润：
-                        {product.profit !== undefined
-                          ? formatPrice(product.profit)
-                          : "—"}
+                        {formatPrice(product.profit)}
                       </span>
                       {product.soldAt ? (
                         <span>售出时间：{formatDate(product.soldAt)}</span>
@@ -1076,15 +1058,6 @@ export function AccountDialog({
                 </CardContent>
               </Card>
             </>
-          )}
-
-          {!isEdit && timed && (
-            <BeijingDateTime
-              label="定时上架"
-              required
-              value={schedule}
-              onChange={setSchedule}
-            />
           )}
         </div>
 
@@ -1119,37 +1092,15 @@ export function AccountDialog({
               >
                 保存草稿
               </Button>
-              <div className="flex">
-                <LoadingButton
-                  className="rounded-r-none flex-1"
-                  loading={saveMutation.isPending}
-                  disabled={!canCreate || (timed && !schedule)}
-                  onClick={() => {
-                    if (validation.validate())
-                      saveMutation.mutate(timed ? "schedule" : "now");
-                  }}
-                >
-                  {timed ? "确认定时上架" : "立即上架"}
-                </LoadingButton>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        className="rounded-l-none border-l border-white/30"
-                        disabled={saveMutation.isPending}
-                        aria-label="选择上架方式"
-                      />
-                    }
-                  >
-                    <Icons.chevronDown />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent>
-                    <DropdownMenuItem onClick={() => setTimed(!timed)}>
-                      {timed ? "立即上架" : "定时上架"}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
+              <LoadingButton
+                loading={saveMutation.isPending}
+                disabled={!canCreate}
+                onClick={() => {
+                  if (validation.validate()) saveMutation.mutate("now");
+                }}
+              >
+                立即上架
+              </LoadingButton>
             </>
           )}
         </DialogFooter>

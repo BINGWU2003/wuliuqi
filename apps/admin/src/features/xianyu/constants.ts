@@ -1,3 +1,5 @@
+import { EMPTY_VALUE, formatDisplayValue } from "@/lib/format";
+
 export const XIANYU_ENDPOINT = "/api/xianyu";
 export const XIANYU_SYNC_ENDPOINT = "/api/xianyu/sync";
 
@@ -25,6 +27,13 @@ export const XIANYU_DIRECTION_LABELS: Record<string, string> = {
 };
 
 export function syncResultLabel(value?: string | null): string {
-  if (!value) return "—";
-  return XIANYU_SYNC_LABELS[value] ?? value;
+  const label = formatDisplayValue(value);
+  return XIANYU_SYNC_LABELS[label] ?? label;
+}
+
+export function formatSyncCursor(cursor: number) {
+  // 同步游标为 0 表示尚未扫描。
+  if (!cursor) return EMPTY_VALUE;
+  const date = new Date(cursor * 1000);
+  return Number.isNaN(date.getTime()) ? EMPTY_VALUE : date.toLocaleString();
 }
