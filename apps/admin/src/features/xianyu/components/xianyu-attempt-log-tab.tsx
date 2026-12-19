@@ -56,6 +56,7 @@ import { useDataTable } from "@/hooks/use-data-table";
 import { fetchLocalShops, requestJson } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
+import { formatDisplayValue } from "@/lib/format";
 import { cn, scrollPageToTop } from "@/lib/utils";
 
 type SyncLogsData = Awaited<ReturnType<typeof syncLogs>>;
@@ -367,7 +368,7 @@ export function XianyuAttemptLogTab({
         meta: { label: "摘要信息" },
         cell: ({ row }) => (
           <CellTooltip
-            text={row.original.message || "—"}
+            text={row.original.message}
             className="text-muted-foreground max-w-60 text-xs"
           />
         ),
@@ -1020,23 +1021,26 @@ export function XianyuAttemptLogTab({
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">店铺授权编号</div>
                     <div className="mt-1 font-mono font-medium">
-                      {selectedLog.shopId ?? "—"}
+                      {formatDisplayValue(selectedLog.shopId)}
                     </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">管家商品编号</div>
                     <div className="mt-1 font-mono font-medium">
-                      {selectedLog.productId ?? "—"}
+                      {formatDisplayValue(selectedLog.productId)}
                     </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">触发来源</div>
-                    <div className="mt-1 font-medium">{selectedLog.source}</div>
+                    <div className="mt-1 font-medium">
+                      {formatDisplayValue(selectedLog.source)}
+                    </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">重试次数 / 任务</div>
                     <div className="mt-1 font-mono font-medium">
-                      第 {selectedLog.attempt} 次 · {selectedLog.taskId ?? "—"}
+                      第 {selectedLog.attempt} 次 ·{" "}
+                      {formatDisplayValue(selectedLog.taskId)}
                     </div>
                   </div>
                 </div>

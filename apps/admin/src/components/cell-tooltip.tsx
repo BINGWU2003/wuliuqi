@@ -5,12 +5,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { EMPTY_VALUE } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function CellTooltip({
   text,
   className,
-  fallback = "-",
+  fallback = EMPTY_VALUE,
 }: {
   text?: string | null;
   className?: string;
@@ -18,7 +19,9 @@ export function CellTooltip({
 }) {
   const value = text?.trim();
   if (!value) {
-    return <span className="text-muted-foreground">{fallback}</span>;
+    return (
+      <span className={cn(className, "text-muted-foreground")}>{fallback}</span>
+    );
   }
 
   return (

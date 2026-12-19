@@ -5,14 +5,10 @@ import type { syncDashboard } from "@wuliuqi/domain";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { HelpTooltip } from "@/components/help-tooltip";
 import { Icons } from "@/components/icons";
-import { EnabledStatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { FieldGroup } from "@/components/ui/field";
-import { LoadingButton } from "@/components/ui/loading-button";
+import { FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import {
   Sheet,
   SheetContent,
@@ -22,11 +18,15 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { XIANYU_SYNC_ENDPOINT } from "@/features/xianyu/constants";
+import {
+  formatSyncCursor,
+  XIANYU_SYNC_ENDPOINT,
+} from "@/features/xianyu/constants";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
 import { ValidatedForm } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
+import { formatDisplayValue } from "@/lib/format";
 
 type SyncData = Awaited<ReturnType<typeof syncDashboard>>;
 
@@ -64,25 +64,16 @@ export function XianyuSyncSettingsSheet({
     enabled: open,
   });
 
-  const actionMutation = useMutation({
-    mutationFn: (body: object) =>
+  const saveMutation = useMutation({
+    mutationFn: (options: SyncData["options"]) =>
       requestJson<SyncData>(XIANYU_SYNC_ENDPOINT, {
         method: "POST",
-        body: JSON.stringify(body),
+        body: JSON.stringify({ action: "settings", options }),
       }),
-    onSuccess: (nextData, variables) => {
+    onSuccess: (nextData) => {
       queryClient.setQueryData(["xianyu", "sync"], nextData);
       void queryClient.invalidateQueries({ queryKey: ["xianyu"] });
-      const action = (variables as { action?: string }).action;
-      toast.success(
-        action === "settings"
-          ? "同步策略已保存"
-          : "已触发扫描任务，请核对同步日志",
-      );
-    },
-    onError: (err, body) => {
-      if ("action" in body && body.action === "scan")
-        toast.error(errorMessage(err, "同步操作失败"));
+      toast.success("同步设置已保存");
     },
   });
 
@@ -99,18 +90,11 @@ export function XianyuSyncSettingsSheet({
     },
     validators: { onChange: syncSettingsSchema },
     onSubmit: async ({ value }) => {
-      await actionMutation.mutateAsync({
-        action: "settings",
-        options: {
-          enabled: value.enabled,
-          push: value.push,
-          incremental: value.incremental,
-          full: value.full,
-          ai: value.ai,
-          autoShowInShop: value.ai && value.autoShowInShop,
-          minutes: value.minutes ?? 5,
-          retries: value.retries ?? 3,
-        },
+      await saveMutation.mutateAsync({
+        ...value,
+        autoShowInShop: value.ai && value.autoShowInShop,
+        minutes: value.minutes ?? 5,
+        retries: value.retries ?? 3,
       });
     },
   });
@@ -118,47 +102,29 @@ export function XianyuSyncSettingsSheet({
   const data = syncQuery.data;
 
   useEffect(() => {
-    if (!data?.options) return;
+    if (!open || !data?.options) return;
     form.reset({
-      enabled: data.options.enabled,
-      push: data.options.push,
-      incremental: data.options.incremental,
-      full: data.options.full,
-      ai: data.options.ai,
-      autoShowInShop: data.options.autoShowInShop,
-      minutes: data.options.minutes,
-      retries: data.options.retries,
+      ...data.options,
+      autoShowInShop: data.options.ai && data.options.autoShowInShop,
     });
-  }, [data?.options, form]);
+  }, [open, data?.options, form]);
 
-  const busy = actionMutation.isPending || syncQuery.isFetching;
-  const activeScan = actionMutation.isPending
-    ? (actionMutation.variables as { manual?: string } | undefined)?.manual
-    : undefined;
+  const busy = saveMutation.isPending || syncQuery.isFetching;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
-        <SheetHeader className="border-border border-b px-6 py-4">
-          <div className="flex items-center gap-2">
-            <SheetTitle>闲鱼同步设置</SheetTitle>
-            {data ? (
-              <EnabledStatusBadge
-                enabled={data.options.enabled}
-                enabledLabel="已开启"
-                disabledLabel="已暂停"
-              />
-            ) : null}
-          </div>
+      <SheetContent className="flex flex-col gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+        <SheetHeader className="border-b px-4 py-4 sm:px-6">
+          <SheetTitle>同步设置</SheetTitle>
           <SheetDescription className="sr-only">
-            配置自动推送、定时增量/全量扫描、AI 属性识别与手动触发调度。
+            设置闲鱼商品同步方式、AI 属性提取、商城展示和失败重试次数。
           </SheetDescription>
         </SheetHeader>
 
         <ValidatedForm
           form={form}
           id="xianyu-sync-settings-form"
-          className="flex-1 space-y-5 overflow-y-auto px-6 py-5"
+          className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5 sm:px-6 [&_[data-slot=field-description]]:text-xs"
         >
           {syncQuery.isLoading && !data ? (
             <div
@@ -183,145 +149,118 @@ export function XianyuSyncSettingsSheet({
             </Alert>
           ) : data ? (
             <>
-              <Card className="bg-muted/30 py-0 shadow-none">
-                <CardContent className="space-y-3 p-4 text-xs">
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <div className="text-muted-foreground">待处理队列</div>
-                      <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums">
-                        {data.queued}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-muted-foreground">最近增量扫描</div>
-                      <div className="mt-0.5 font-medium">
-                        {data.cursor
-                          ? new Date(data.cursor * 1000).toLocaleString()
-                          : "暂无"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-muted-foreground">最近全量核对</div>
-                      <div className="mt-0.5 font-medium">
-                        {data.fullDay || "暂无"}
-                      </div>
-                    </div>
+              <FieldSet>
+                <FieldLegend className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Icons.refresh
+                    className="text-muted-foreground size-4"
+                    aria-hidden
+                  />
+                  自动同步
+                </FieldLegend>
+                <FieldGroup className="gap-0 divide-y rounded-xl border [&>[data-slot=field]]:px-3.5 [&>[data-slot=field]]:py-3">
+                  <form.AppField name="enabled">
+                    {(field) => (
+                      <field.SwitchField
+                        label="同步总开关"
+                        description="关闭后暂停自动处理，仍会记录推送，也可手动同步。"
+                        disabled={busy}
+                      />
+                    )}
+                  </form.AppField>
+                  <form.AppField name="push">
+                    {(field) => (
+                      <field.SwitchField
+                        label="消息推送"
+                        description="收到闲鱼通知后，自动同步对应商品。"
+                        disabled={busy}
+                      />
+                    )}
+                  </form.AppField>
+                  <form.AppField name="incremental">
+                    {(field) => (
+                      <field.SwitchField
+                        label="增量扫描"
+                        description="按设定间隔拉取有变动的商品，补上遗漏的推送。"
+                        disabled={busy}
+                      />
+                    )}
+                  </form.AppField>
+                  <form.AppField name="full">
+                    {(field) => (
+                      <field.SwitchField
+                        label="全量核对"
+                        description="每天按北京时间核对一次授权店铺和全部商品。"
+                        disabled={busy}
+                      />
+                    )}
+                  </form.AppField>
+                  <div className="bg-muted/30 text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 rounded-b-xl px-3.5 py-2.5 text-xs tabular-nums">
+                    <span>待处理 {data.queued} 项</span>
+                    <span>最近增量 {formatSyncCursor(data.cursor)}</span>
+                    <span>最近全量 {formatDisplayValue(data.fullDay)}</span>
                   </div>
-                  <div className="border-border flex flex-wrap items-center gap-2 border-t pt-3">
-                    <LoadingButton
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      loading={activeScan === "incremental"}
-                      loadingLabel="增量扫描中…"
-                      disabled={busy}
-                      onClick={() =>
-                        actionMutation.mutate({
-                          action: "scan",
-                          manual: "incremental",
-                        })
-                      }
-                    >
-                      <Icons.refresh className="size-3.5" />
-                      立即增量扫描
-                    </LoadingButton>
-                    <LoadingButton
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      loading={activeScan === "full"}
-                      loadingLabel="全量核对中…"
-                      disabled={busy}
-                      onClick={() =>
-                        actionMutation.mutate({
-                          action: "scan",
-                          manual: "full",
-                        })
-                      }
-                    >
-                      <Icons.checks className="size-3.5" />
-                      立即全量核对
-                    </LoadingButton>
-                    <HelpTooltip label="手动扫描">
-                      扫描分批执行，剩余任务由定时调度继续处理。若有同类扫描任务失败，请先在同步日志中重试。
-                    </HelpTooltip>
-                  </div>
-                </CardContent>
-              </Card>
+                </FieldGroup>
+              </FieldSet>
 
-              <FieldGroup className="gap-4">
-                <form.AppField name="enabled">
-                  {(field) => (
-                    <field.SwitchField
-                      label="同步总开关"
-                      help="关闭后暂停定时扫描和自动执行，收到的推送消息仍会记录入库。"
-                      disabled={busy}
-                    />
-                  )}
-                </form.AppField>
+              <FieldSet>
+                <FieldLegend className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Icons.sparkles
+                    className="text-muted-foreground size-4"
+                    aria-hidden
+                  />
+                  商品自动处理
+                </FieldLegend>
+                <FieldGroup className="gap-0 divide-y rounded-xl border [&>[data-slot=field]]:px-3.5 [&>[data-slot=field]]:py-3">
+                  <form.AppField
+                    name="ai"
+                    listeners={{
+                      onChange: ({ value }) => {
+                        if (!value) form.setFieldValue("autoShowInShop", false);
+                      },
+                    }}
+                  >
+                    {(field) => (
+                      <field.SwitchField
+                        label="新商品 AI 属性提取"
+                        description="首次同步在售商品时，从标题和描述中提取游戏属性。已忽略的商品会跳过。"
+                        disabled={busy}
+                      />
+                    )}
+                  </form.AppField>
+                  <form.Subscribe selector={(s) => s.values.ai}>
+                    {(aiEnabled) => (
+                      <form.AppField name="autoShowInShop">
+                        {(field) => (
+                          <field.SwitchField
+                            label="自动展示到商城"
+                            description={
+                              aiEnabled
+                                ? "提取到至少一项属性后，为符合条件的商品开启商城展示并分配序列号。"
+                                : "需先开启新商品 AI 属性提取。"
+                            }
+                            disabled={busy || !aiEnabled}
+                          />
+                        )}
+                      </form.AppField>
+                    )}
+                  </form.Subscribe>
+                </FieldGroup>
+              </FieldSet>
 
-                <div className="border-border space-y-3 rounded-lg border p-3.5">
-                  <div className="text-xs font-medium">同步功能</div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <form.AppField name="push">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="消息推送"
-                          help="收到闲鱼推送后，自动同步对应商品。关闭后仍会记录消息，但暂停处理推送任务。"
-                          disabled={busy}
-                        />
-                      )}
-                    </form.AppField>
-                    <form.AppField name="incremental">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="增量扫描"
-                          help="按设定间隔扫描上次增量扫描以来有更新的商品。首次扫描覆盖最近一个间隔。"
-                          disabled={busy}
-                        />
-                      )}
-                    </form.AppField>
-                    <form.AppField name="full">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="全量核对"
-                          help="按北京时间每天自动核对一次店铺和全部商品，不受增量间隔限制。"
-                          disabled={busy}
-                        />
-                      )}
-                    </form.AppField>
-                    <form.AppField name="ai">
-                      {(field) => (
-                        <field.CheckboxField
-                          label="新商品 AI 属性提取"
-                          help="首次同步未被忽略的在售商品时，AI 会根据标题和描述提取游戏属性。"
-                          disabled={busy}
-                        />
-                      )}
-                    </form.AppField>
-                  </div>
-                  <div className="border-border border-t pt-3">
-                    <form.Subscribe selector={(s) => s.values.ai}>
-                      {(aiEnabled) => (
-                        <form.AppField name="autoShowInShop">
-                          {(field) => (
-                            <field.SwitchField
-                              label="提取后自动上架"
-                              help="需先开启新商品 AI 属性提取。新在售商品提取出至少 1 项游戏属性后，会自动在前台展示并分配序列号。未提取到属性的商品会跳过。"
-                              disabled={busy || !aiEnabled}
-                            />
-                          )}
-                        </form.AppField>
-                      )}
-                    </form.Subscribe>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
+              <FieldSet>
+                <FieldLegend className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                  <Icons.adjustments
+                    className="text-muted-foreground size-4"
+                    aria-hidden
+                  />
+                  高级设置
+                </FieldLegend>
+                <div className="grid gap-4 min-[400px]:grid-cols-2">
                   <form.AppField name="minutes">
                     {(field) => (
                       <field.TextField
-                        label="增量间隔（分钟）"
+                        label="增量扫描间隔（分钟）"
+                        description="可设为 1 至 1440 分钟。"
                         required
                         type="number"
                         min={1}
@@ -333,8 +272,8 @@ export function XianyuSyncSettingsSheet({
                   <form.AppField name="retries">
                     {(field) => (
                       <field.TextField
-                        label="最大重试次数"
-                        help="同步任务失败后最多自动重试 3 次。设为 0 时不自动重试，仍可在同步日志中手动重试。"
+                        label="失败重试次数"
+                        description="最多重试 3 次，设为 0 时仅手动重试。"
                         required
                         type="number"
                         min={0}
@@ -344,16 +283,16 @@ export function XianyuSyncSettingsSheet({
                     )}
                   </form.AppField>
                 </div>
-              </FieldGroup>
+              </FieldSet>
             </>
           ) : null}
         </ValidatedForm>
 
-        <SheetFooter className="border-border flex-row justify-end gap-2 border-t px-6 py-4">
+        <SheetFooter className="flex-row justify-end gap-2 border-t px-4 py-4 sm:px-6">
           <Button
             type="button"
             variant="outline"
-            disabled={actionMutation.isPending}
+            disabled={saveMutation.isPending}
             onClick={() => onOpenChange(false)}
           >
             关闭

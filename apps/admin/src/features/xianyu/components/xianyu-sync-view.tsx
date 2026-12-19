@@ -49,11 +49,13 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  formatSyncCursor,
   syncResultLabel,
   XIANYU_SYNC_ENDPOINT,
 } from "@/features/xianyu/constants";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { formatDisplayValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { XianyuAttemptLogTab } from "./xianyu-attempt-log-tab";
 import { XianyuSyncSettingsSheet } from "./xianyu-sync-settings-sheet";
@@ -165,7 +167,7 @@ export function XianyuSyncView() {
   return (
     <PageContainer
       pageTitle="同步日志与告警"
-      pageDescription="查看双向同步明细、处理站内异常告警，以及管理定时增量/全量同步与 Webhook 推送策略。"
+      pageDescription="查看闲鱼同步记录，处理异常告警和失败任务，设置自动同步与商品处理方式。"
       pageHeaderAction={
         <>
           {/* Mobile Header Actions: 1 clean row */}
@@ -225,7 +227,7 @@ export function XianyuSyncView() {
               onClick={() => setSettingsOpen(true)}
             >
               <Icons.settings className="size-4" />
-              同步策略
+              同步设置
             </Button>
           </div>
 
@@ -233,7 +235,7 @@ export function XianyuSyncView() {
           <div className="hidden flex-wrap items-center gap-2 sm:flex">
             <Button variant="outline" onClick={() => setSettingsOpen(true)}>
               <Icons.settings className="size-4" />
-              同步策略
+              同步设置
             </Button>
             <LoadingButton
               variant="outline"
@@ -323,7 +325,7 @@ export function XianyuSyncView() {
           <div className="bg-muted/40 border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <span className="flex items-center gap-1.5">
-                自动定时同步：
+                自动同步：
                 <EnabledStatusBadge
                   enabled={data.options.enabled}
                   enabledLabel="已开启"
@@ -337,13 +339,10 @@ export function XianyuSyncView() {
                 </StatusBadge>
               </span>
               <span className="text-muted-foreground">
-                最近增量：
-                {data.cursor
-                  ? new Date(data.cursor * 1000).toLocaleString()
-                  : "暂无"}
+                最近增量：{formatSyncCursor(data.cursor)}
               </span>
               <span className="text-muted-foreground">
-                最近全量：{data.fullDay || "暂无"}
+                最近全量：{formatDisplayValue(data.fullDay)}
               </span>
             </div>
             <Link

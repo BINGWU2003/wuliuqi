@@ -8,7 +8,8 @@ import {
 it("使用系统下拉、日历与时分选择器展示北京时间", () => {
   const html = renderToStaticMarkup(
     createElement(BeijingDateTime, {
-      label: "定时上架",
+      label: "实际成交时间",
+      required: true,
       value: "2026-12-19T09:05",
       onChange: () => {},
     }),

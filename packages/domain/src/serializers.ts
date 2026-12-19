@@ -3,6 +3,7 @@ import {
   ACCOUNT_STATUS,
   DEFAULT_GAME_KEY,
   XIANYU_REMOTE_STATUS,
+  XIANYU_REMOTE_STATUS_LABELS,
   XIANYU_SYNC_STATE,
 } from "@wuliuqi/types";
 import type {
@@ -384,8 +385,8 @@ export function serializeAdminProduct(
               ? "历史成交待核实"
               : product.protection
                 ? "镜像待核实"
-                : product.remoteStatus !== 22
-                  ? "非销售中"
+                : product.remoteStatus !== XIANYU_REMOTE_STATUS.listed
+                  ? `闲鱼${XIANYU_REMOTE_STATUS_LABELS[product.remoteStatus] ?? `状态未知（${product.remoteStatus}）`}`
                   : product.publishStatus !== 3
                     ? "尚未发布"
                     : !product.stock

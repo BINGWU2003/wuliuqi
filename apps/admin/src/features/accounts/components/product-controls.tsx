@@ -177,7 +177,7 @@ export function BeijingDateTime({
           className="w-fit px-0"
           onClick={() => onChange("")}
         >
-          取消定时
+          清空时间
         </Button>
       )}
     </Field>
