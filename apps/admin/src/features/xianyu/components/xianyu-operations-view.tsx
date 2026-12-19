@@ -22,6 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { requestJson } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
+import { formatDisplayValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type History = Awaited<ReturnType<typeof productHistory>>;
@@ -36,11 +37,11 @@ function FieldsPreview({
   return (
     <div className="space-y-2 text-sm break-all">
       <p className="font-medium">
-        {item.title} ·{" "}
+        {formatDisplayValue(item.title)} ·{" "}
         <span className="font-mono">¥{item.price.toFixed(2)}</span>
       </p>
       <p className="text-muted-foreground whitespace-pre-wrap text-xs">
-        {item.description || "无描述"}
+        {formatDisplayValue(item.description)}
       </p>
       {item.images.length > 0 ? (
         <ol className="text-muted-foreground list-inside list-decimal text-xs">

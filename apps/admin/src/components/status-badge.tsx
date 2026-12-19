@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  EMAIL_BIND_STATUS,
-  XIANYU_REMOTE_STATUS,
-  XIANYU_REMOTE_STATUS_LABELS,
-} from "@wuliuqi/types";
+import { EMAIL_BIND_STATUS } from "@wuliuqi/types";
 import type { EmailBindStatus } from "@wuliuqi/types";
 import type * as React from "react";
 import { Badge } from "@/components/ui/badge";
@@ -55,22 +51,30 @@ export function StatusBadge({
   );
 }
 
-export function XianyuRemoteStatusBadge({ status }: { status: number }) {
-  const label = XIANYU_REMOTE_STATUS_LABELS[status] ?? `未知状态（${status}）`;
-  let tone: StatusTone = "neutral";
-  if (status === XIANYU_REMOTE_STATUS.listed) {
-    tone = "success";
-  } else if (status === XIANYU_REMOTE_STATUS.draft) {
-    tone = "info";
-  } else if (
-    status === XIANYU_REMOTE_STATUS.sold ||
-    status === XIANYU_REMOTE_STATUS.soldOut
-  ) {
-    tone = "warning";
-  } else if (status === XIANYU_REMOTE_STATUS.deleted) {
-    tone = "danger";
-  }
-  return <StatusBadge tone={tone}>{label}</StatusBadge>;
+export const publishStatuses: Record<
+  number,
+  { label: string; tone: StatusTone }
+> = {
+  "-1": { label: "不可操作", tone: "danger" },
+  1: { label: "草稿箱", tone: "neutral" },
+  2: { label: "待发布", tone: "info" },
+  3: { label: "销售中", tone: "success" },
+  4: { label: "已下架", tone: "neutral" },
+  5: { label: "已售罄", tone: "warning" },
+  9: { label: "商品异常", tone: "danger" },
+};
+
+export function XianyuPublishStatusBadge({
+  status,
+}: {
+  status: number | null;
+}) {
+  const state = status === null ? undefined : publishStatuses[status];
+  return (
+    <StatusBadge tone={state?.tone ?? "warning"}>
+      {state?.label ?? (status === null ? "待核实" : `待核实 ${status}`)}
+    </StatusBadge>
+  );
 }
 
 export function SyncResultBadge({

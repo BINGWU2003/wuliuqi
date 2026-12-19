@@ -286,7 +286,7 @@ function NavMainItem({
                   >
                     {ChildIcon && <ChildIcon />}
                     <span className="flex-1">{child.title}</span>
-                    {child.url === "/dashboard/xianyu" &&
+                    {child.url === "/dashboard/xianyu/alerts" &&
                     xianyuAlertCount > 0 ? (
                       <Badge
                         variant="destructive"
@@ -328,7 +328,7 @@ function NavMainItem({
       >
         {item.icon && <Icon />}
         <span className="flex-1 truncate">{item.title}</span>
-        {showGroupAlert ? (
+        {showGroupAlert && !open ? (
           <Badge
             variant="destructive"
             className="h-5 px-1.5 text-[11px] tabular-nums"
@@ -342,6 +342,7 @@ function NavMainItem({
         <SidebarMenuSub className="gap-0.5 py-1">
           {children.map((child) => {
             const active = child.url === activeUrl;
+            const ChildIcon = child.icon ? Icons[child.icon] : null;
             return (
               <SidebarMenuSubItem key={child.title}>
                 <SidebarMenuSubButton
@@ -356,8 +357,10 @@ function NavMainItem({
                   className={subItemClass}
                   onClick={closeMobile}
                 >
+                  {ChildIcon && <ChildIcon />}
                   <span className="flex-1 truncate">{child.title}</span>
-                  {child.url === "/dashboard/xianyu" && xianyuAlertCount > 0 ? (
+                  {child.url === "/dashboard/xianyu/alerts" &&
+                  xianyuAlertCount > 0 ? (
                     <Badge
                       variant="destructive"
                       className="h-4 px-1 text-[10px] tabular-nums"

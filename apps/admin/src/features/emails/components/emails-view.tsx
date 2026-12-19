@@ -58,7 +58,7 @@ import { useDataTable } from "@/hooks/use-data-table";
 import { deleteEmail, fetchEmails } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
-import { formatDate } from "@/lib/format";
+import { EMPTY_VALUE, formatDate, formatDisplayValue } from "@/lib/format";
 import { cn, scrollPageToTop } from "@/lib/utils";
 import { EmailSheet } from "./email-sheet";
 
@@ -165,7 +165,7 @@ export function EmailsView() {
         cell: ({ row }) => {
           const email = row.original;
           if (!email.boundAccountId) {
-            return <span className="text-muted-foreground">-</span>;
+            return <span className="text-muted-foreground">{EMPTY_VALUE}</span>;
           }
           return (
             <Link
@@ -173,7 +173,10 @@ export function EmailsView() {
               className="inline-flex items-center gap-1"
             >
               <Badge variant="secondary" className="hover:bg-accent font-mono">
-                {email.boundAccountSerialNumber || `#${email.boundAccountId}`}
+                {formatDisplayValue(
+                  email.boundAccountSerialNumber,
+                  `#${email.boundAccountId}`,
+                )}
               </Badge>
             </Link>
           );
@@ -480,7 +483,7 @@ export function EmailsView() {
                   <CardContent className="space-y-3 p-3.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 font-mono text-sm font-medium break-all">
-                        {email.email}
+                        {formatDisplayValue(email.email)}
                       </div>
                       <EmailStatusBadge status={email.bindStatus} />
                     </div>
@@ -492,11 +495,13 @@ export function EmailsView() {
                             className="text-primary underline underline-offset-2"
                           >
                             关联账号{" "}
-                            {email.boundAccountSerialNumber ||
-                              `#${email.boundAccountId}`}
+                            {formatDisplayValue(
+                              email.boundAccountSerialNumber,
+                              `#${email.boundAccountId}`,
+                            )}
                           </Link>
                         ) : (
-                          "未关联账号"
+                          `关联账号 ${EMPTY_VALUE}`
                         )}
                       </span>
                       <span>{formatDate(email.updatedAt)}</span>

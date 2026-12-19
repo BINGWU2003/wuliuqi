@@ -29,6 +29,8 @@ const { prismaMock } = vi.hoisted(() => {
       upsert: vi.fn(),
     },
     xianyuAlert: {
+      count: vi.fn(),
+      findMany: vi.fn(),
       findUnique: vi.fn(),
       upsert: vi.fn(),
       deleteMany: vi.fn(),
@@ -36,7 +38,10 @@ const { prismaMock } = vi.hoisted(() => {
     xianyuSyncLog: {
       create: vi.fn(),
     },
+    xianyuSync: { findUnique: vi.fn() },
     xianyuTask: {
+      count: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       createMany: vi.fn(),
     },
@@ -64,6 +69,8 @@ vi.mock("@wuliuqi/db", () => ({
 import {
   applyProductEnrichment,
   deleteXianyuProduct,
+  syncDetails,
+  syncOverview,
   type Gateway,
 } from "./xianyu-sync";
 
@@ -158,6 +165,98 @@ beforeEach(() => {
     callback(prismaMock),
   );
   prismaMock.gameAttributeDefinition.findMany.mockResolvedValue([]);
+});
+
+describe("同步指标明细", () => {
+  it("概况只统计数量，不加载提醒、商品和任务列表", async () => {
+    prismaMock.xianyuSync.findUnique.mockResolvedValue(null);
+    prismaMock.xianyuAlert.count.mockResolvedValue(24);
+    prismaMock.xianyuProduct.count.mockResolvedValue(3);
+    prismaMock.xianyuTask.count.mockImplementation(({ where }) =>
+      Promise.resolve(where.state === "failed" ? 128 : 6),
+    );
+    expect(await syncOverview()).toMatchObject({
+      alerts: { count: 24 },
+      verifyingCount: 3,
+      failedCount: 128,
+      queued: 6,
+    });
+    expect(prismaMock.xianyuAlert.count).toHaveBeenCalledWith({
+      where: { acknowledgedBy: null },
+    });
+    expect(prismaMock.xianyuAlert.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.xianyuProduct.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.xianyuTask.findMany).not.toHaveBeenCalled();
+  });
+
+  it("待处理只查询未读提醒，全部提醒保留已知悉记录", async () => {
+    const alerts = prismaMock.xianyuAlert;
+    alerts.count.mockResolvedValue(105);
+    alerts.findMany.mockResolvedValue([
+      {
+        key: "stock/7",
+        localId: 7n,
+        productId: "9001",
+        message: "库存大于 1",
+        updatedAt: baseDate,
+        acknowledgedBy: null,
+      },
+    ]);
+    const result = await syncDetails("alerts", 6, 20);
+    expect(alerts.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { acknowledgedBy: null },
+        skip: 100,
+        take: 20,
+      }),
+    );
+    expect(alerts.count).toHaveBeenCalledWith({
+      where: { acknowledgedBy: null },
+    });
+    expect(result.list[0]).toMatchObject({
+      id: "stock/7",
+      localId: "7",
+      acknowledged: false,
+      updatedAt: baseDate.toISOString(),
+    });
+    await syncDetails("allAlerts", 1, 10);
+    expect(alerts.count).toHaveBeenLastCalledWith({ where: {} });
+  });
+
+  it("等待确认只显示当前待确认商品，不暴露写入参数", async () => {
+    const products = prismaMock.xianyuProduct;
+    products.count.mockResolvedValue(1);
+    products.findMany.mockResolvedValue([
+      makeProduct({
+        syncExpected: { action: "downShelf", patch: { stock: 3 } },
+      }),
+    ]);
+    const result = await syncDetails("verifying", 1, 20);
+    expect(products.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { syncState: "verifying" },
+      }),
+    );
+    expect(result.list[0]).toMatchObject({ action: "downShelf", localId: "1" });
+    expect(result.list[0]).not.toHaveProperty("syncExpected");
+  });
+
+  it("同步失败使用独立的失败筛选和总数，支持超过 50 条的分页", async () => {
+    const tasks = prismaMock.xianyuTask;
+    tasks.count.mockResolvedValue(128);
+    tasks.findMany.mockResolvedValue([]);
+    const result = await syncDetails("failed", 4, 20);
+    expect(result.count).toBe(128);
+    expect(tasks.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { state: "failed" },
+        skip: 60,
+        take: 20,
+      }),
+    );
+    await syncDetails("queue", 1, 10);
+    expect(tasks.count).toHaveBeenLastCalledWith({ where: {} });
+  });
 });
 
 describe("闲鱼为核心的双向同步与直写引擎", () => {

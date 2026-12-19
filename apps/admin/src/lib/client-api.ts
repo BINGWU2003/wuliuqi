@@ -43,7 +43,6 @@ export type CreateProductPayload = {
   templateId?: string;
   templateVersion?: number;
   requestId?: string;
-  schedule?: string;
   remark?: string;
   shopId: string;
   gameKey?: GameKey;
@@ -61,7 +60,6 @@ export type CreateProductPayload = {
 export type UpdateProductPayload = {
   version?: string;
   merchant?: Merchant;
-  schedule?: string;
   remark?: string;
   gameKey?: GameKey;
   title?: string;

@@ -7,7 +7,7 @@ import { errorMessage } from "@/lib/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmailChoice } from "./email-choice";
-import { Choice, BeijingDateTime, Disclosure } from "./product-controls";
+import { Choice, Disclosure } from "./product-controls";
 
 type Progress = {
   id: string;
@@ -23,8 +23,7 @@ function Recover({ item }: { item: Progress }) {
   const qc = useQueryClient();
   const [email, setEmail] = useState<string>(),
     [productId, setId] = useState(""),
-    [mode, setMode] = useState("keep"),
-    [time, setTime] = useState("");
+    [mode, setMode] = useState("keep");
   const retry = useMutation({
     mutationFn: () =>
       mirrorRequest({
@@ -33,12 +32,7 @@ function Recover({ item }: { item: Progress }) {
         id: item.id,
         email: email === "" ? null : email,
         productId: productId || undefined,
-        schedule:
-          mode === "now"
-            ? null
-            : mode === "time"
-              ? time.replace("T", " ") + ":00"
-              : undefined,
+        schedule: item.stage === "ready" && mode === "now" ? null : undefined,
       }),
     onSuccess: () => toast.success("已继续原商品操作，请核对最新状态"),
     onError: (e) => toast.error(errorMessage(e, "恢复失败")),
@@ -75,21 +69,15 @@ function Recover({ item }: { item: Progress }) {
         </>
       )}
       {item.stage === "ready" && (
-        <>
-          <Choice
-            label="上架方式"
-            value={mode}
-            options={[
-              { label: "继续原操作", value: "keep" },
-              { label: "立即上架", value: "now" },
-              { label: "重新排期", value: "time" },
-            ]}
-            onChange={setMode}
-          />
-          {mode === "time" && (
-            <BeijingDateTime label="上架时间" value={time} onChange={setTime} />
-          )}
-        </>
+        <Choice
+          label="上架方式"
+          value={mode}
+          options={[
+            { label: "继续原操作", value: "keep" },
+            { label: "立即上架", value: "now" },
+          ]}
+          onChange={setMode}
+        />
       )}
       {["publishing", "verify"].includes(item.stage) ? (
         <Button
@@ -101,11 +89,7 @@ function Recover({ item }: { item: Progress }) {
         </Button>
       ) : (
         <Button
-          disabled={
-            retry.isPending ||
-            (unknown && !productId) ||
-            (mode === "time" && !time)
-          }
+          disabled={retry.isPending || (unknown && !productId)}
           onClick={() => {
             if (
               !unknown ||

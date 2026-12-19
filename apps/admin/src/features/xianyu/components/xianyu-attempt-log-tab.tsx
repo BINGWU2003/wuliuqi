@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { syncLogs } from "@wuliuqi/domain";
 import { format } from "date-fns";
+import Link from "next/link";
 import { parseAsInteger, parseAsString, useQueryStates } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import type { DateRange } from "react-day-picker";
@@ -15,7 +16,7 @@ import { Icons } from "@/components/icons";
 import { SyncDirectionBadge, SyncResultBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   DateRangePicker,
@@ -51,11 +52,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { syncDetailHrefs } from "../sync-navigation";
 import { XIANYU_ENDPOINT } from "@/features/xianyu/constants";
 import { useDataTable } from "@/hooks/use-data-table";
 import { fetchLocalShops, requestJson } from "@/lib/client-api";
 import type { DataTableFeatures } from "@/lib/data-table-features";
 import { errorMessage } from "@/lib/feedback";
+import { formatDisplayValue } from "@/lib/format";
 import { cn, scrollPageToTop } from "@/lib/utils";
 
 type SyncLogsData = Awaited<ReturnType<typeof syncLogs>>;
@@ -90,13 +93,7 @@ function parseDateValue(value: string): Date | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
 }
 
-export function XianyuAttemptLogTab({
-  viewSelector,
-  onSwitchTab,
-}: {
-  viewSelector?: React.ReactNode;
-  onSwitchTab: (tab: "alerts" | "queue") => void;
-}) {
+export function XianyuAttemptLogTab() {
   const [params, setParams] = useQueryStates(
     {
       account: parseAsString.withDefault(""),
@@ -367,7 +364,7 @@ export function XianyuAttemptLogTab({
         meta: { label: "摘要信息" },
         cell: ({ row }) => (
           <CellTooltip
-            text={row.original.message || "—"}
+            text={row.original.message}
             className="text-muted-foreground max-w-60 text-xs"
           />
         ),
@@ -375,7 +372,7 @@ export function XianyuAttemptLogTab({
       {
         id: "actions",
         header: () => <div className="text-right">操作</div>,
-        size: 132,
+        size: 152,
         enableSorting: false,
         enableHiding: false,
         cell: ({ row }) => {
@@ -391,21 +388,20 @@ export function XianyuAttemptLogTab({
                 详情
               </button>
               {item.result === "failed" ? (
-                <button
-                  type="button"
+                <Link
+                  href={syncDetailHrefs.failed}
                   className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
-                  onClick={() => onSwitchTab("queue")}
                 >
                   <Icons.bolt className="size-3.5" />
-                  处理
-                </button>
+                  失败任务
+                </Link>
               ) : null}
             </div>
           );
         },
       },
     ],
-    [onSwitchTab],
+    [],
   );
 
   const { table } = useDataTable({
@@ -453,7 +449,7 @@ export function XianyuAttemptLogTab({
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {logsQuery.isError ? (
         <Alert variant="destructive">
           <Icons.alertCircle className="size-4" />
@@ -465,7 +461,6 @@ export function XianyuAttemptLogTab({
 
       {/* Mobile Filter Bar: view switcher + 1 row search + Filter Sheet trigger + active chips */}
       <div className="space-y-2 sm:hidden">
-        {viewSelector}
         <div className="flex items-center gap-2">
           <form onSubmit={handleSubmitSearch} className="relative flex-1">
             <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
@@ -539,12 +534,11 @@ export function XianyuAttemptLogTab({
       </div>
 
       {/* Desktop Filter Toolbar: single row + More Filters Popover */}
-      <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex lg:flex-nowrap">
+      <div className="hidden flex-wrap items-center justify-between gap-2 sm:flex">
         <form
           onSubmit={handleSubmitSearch}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 lg:flex-nowrap"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
         >
-          {viewSelector}
           <div className="relative sm:max-w-72 sm:min-w-60 sm:flex-1">
             <Icons.search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
             <Input
@@ -710,9 +704,10 @@ export function XianyuAttemptLogTab({
       </div>
 
       {/* Desktop DataTable */}
-      <div className="hidden min-h-[460px] flex-1 flex-col sm:flex">
+      <div className="hidden min-h-0 flex-1 flex-col sm:flex">
         {logsQuery.isLoading ? (
           <DataTableSkeleton
+            className="min-h-0 overflow-hidden"
             columnCount={7}
             rowCount={8}
             withViewOptions={false}
@@ -737,7 +732,7 @@ export function XianyuAttemptLogTab({
               logsQuery.isPlaceholderData || logsQuery.isFetching || undefined
             }
             className={cn(
-              "transition-opacity",
+              "min-h-0 space-y-2 transition-opacity",
               (logsQuery.isPlaceholderData || logsQuery.isFetching) &&
                 "opacity-60 delay-150",
             )}
@@ -799,14 +794,13 @@ export function XianyuAttemptLogTab({
                     查看详情
                   </button>
                   {item.result === "failed" ? (
-                    <button
-                      type="button"
+                    <Link
+                      href={syncDetailHrefs.failed}
                       className="text-primary hover:text-primary/80 inline-flex cursor-pointer items-center gap-1 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:underline"
-                      onClick={() => onSwitchTab("queue")}
                     >
                       <Icons.bolt className="size-3.5" />
-                      处理
-                    </button>
+                      失败任务
+                    </Link>
                   ) : null}
                 </div>
               </CardContent>
@@ -1020,23 +1014,26 @@ export function XianyuAttemptLogTab({
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">店铺授权编号</div>
                     <div className="mt-1 font-mono font-medium">
-                      {selectedLog.shopId ?? "—"}
+                      {formatDisplayValue(selectedLog.shopId)}
                     </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">管家商品编号</div>
                     <div className="mt-1 font-mono font-medium">
-                      {selectedLog.productId ?? "—"}
+                      {formatDisplayValue(selectedLog.productId)}
                     </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">触发来源</div>
-                    <div className="mt-1 font-medium">{selectedLog.source}</div>
+                    <div className="mt-1 font-medium">
+                      {formatDisplayValue(selectedLog.source)}
+                    </div>
                   </div>
                   <div className="border-border rounded-lg border p-3">
                     <div className="text-muted-foreground">重试次数 / 任务</div>
                     <div className="mt-1 font-mono font-medium">
-                      第 {selectedLog.attempt} 次 · {selectedLog.taskId ?? "—"}
+                      第 {selectedLog.attempt} 次 ·{" "}
+                      {formatDisplayValue(selectedLog.taskId)}
                     </div>
                   </div>
                 </div>
@@ -1056,14 +1053,13 @@ export function XianyuAttemptLogTab({
                   关闭
                 </Button>
                 {selectedLog.result === "failed" ? (
-                  <Button
-                    onClick={() => {
-                      setSelectedLog(null);
-                      onSwitchTab("queue");
-                    }}
+                  <Link
+                    className={buttonVariants()}
+                    href={syncDetailHrefs.failed}
                   >
-                    前往任务队列重试
-                  </Button>
+                    <Icons.bolt className="size-4" />
+                    查看失败任务
+                  </Link>
                 ) : null}
               </SheetFooter>
             </>

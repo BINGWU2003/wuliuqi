@@ -38,12 +38,22 @@ export const navGroups: NavGroup[] = [
           {
             title: "商品模板",
             url: "/dashboard/xianyu/templates",
-            icon: "store",
+            icon: "forms",
+          },
+          {
+            title: "站内提醒",
+            url: "/dashboard/xianyu/alerts",
+            icon: "notification",
+          },
+          {
+            title: "同步任务",
+            url: "/dashboard/xianyu/tasks",
+            icon: "refresh",
           },
           {
             title: "同步日志",
             url: "/dashboard/xianyu/sync",
-            icon: "refresh",
+            icon: "history",
           },
         ],
       },

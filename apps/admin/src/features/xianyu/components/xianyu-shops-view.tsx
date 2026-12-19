@@ -32,7 +32,7 @@ import {
   triggerManualSync,
 } from "@/lib/client-api";
 import { errorMessage } from "@/lib/feedback";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDisplayValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { XianyuSyncSettingsSheet } from "./xianyu-sync-settings-sheet";
 
@@ -74,7 +74,7 @@ export function XianyuShopsView() {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setSettingsOpen(true)}>
             <Icons.settings className="size-4" />
-            同步策略
+            同步设置
           </Button>
           <LoadingButton
             variant="outline"
@@ -150,7 +150,7 @@ export function XianyuShopsView() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <CardTitle className="truncate text-base">
-                        {shop.name}
+                        {formatDisplayValue(shop.name)}
                       </CardTitle>
                       <CardDescription className="mt-0.5 font-mono text-xs">
                         @{shop.username} · 授权 {shop.id}
@@ -180,15 +180,11 @@ export function XianyuShopsView() {
 
                   <div className="text-muted-foreground">
                     订购{shop.subscribed ? "有效" : "失效"} · 授权到期{" "}
-                    {shop.expires
-                      ? formatDate(new Date(shop.expires * 1000).toISOString())
-                      : "待核对"}
+                    {shop.expires ? formatDate(shop.expires * 1000) : "待核对"}
                     <br />
                     订购到期{" "}
                     {shop.subscribedUntil
-                      ? formatDate(
-                          new Date(shop.subscribedUntil * 1000).toISOString(),
-                        )
+                      ? formatDate(shop.subscribedUntil * 1000)
                       : "待核对"}{" "}
                     · 保证金
                     {shop.deposit == null
@@ -197,8 +193,8 @@ export function XianyuShopsView() {
                         ? "充足"
                         : "不足"}
                     <br />
-                    准入类型 {shop.business || "—"} · 服务{" "}
-                    {shop.services || "—"} ·{" "}
+                    准入类型 {formatDisplayValue(shop.business)} · 服务{" "}
+                    {formatDisplayValue(shop.services)} ·{" "}
                     {shop.trial ? "试用" : shop.pro ? "专业版" : "普通版"}
                     <br />
                     最近更新 {formatDate(shop.updatedAt)}

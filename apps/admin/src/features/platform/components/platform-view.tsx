@@ -44,6 +44,7 @@ import {
   type FormErrorHandle,
 } from "@/components/forms/validation";
 import { useAppForm } from "@/lib/form";
+import { EMPTY_VALUE, isEmptyDisplayValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof platformOverview>>;
@@ -83,13 +84,13 @@ const addMemberSchema = z.object({
     ),
 });
 
-function showChangeValue(k: string, v: unknown) {
+function showChangeValue(k: string, v: unknown, prefix = "") {
+  if (isEmptyDisplayValue(v)) return EMPTY_VALUE;
   if (k === "status") return v === 1 ? "上架" : v === 2 ? "下架" : "已售";
-  if (v === null || v === undefined) return "—";
   if (typeof v === "object") return JSON.stringify(v);
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
-    return String(v);
-  return "—";
+    return prefix + String(v);
+  return EMPTY_VALUE;
 }
 
 function ChangePreview({ value }: { value: unknown }) {
@@ -108,7 +109,8 @@ function ChangePreview({ value }: { value: unknown }) {
           </div>
           {c.action === "delete" ? (
             <p className="text-destructive">
-              删除账号 · 当前售价 ¥{showChangeValue("price", c.before.price)}
+              删除账号 · 当前售价{" "}
+              {showChangeValue("price", c.before.price, "¥")}
             </p>
           ) : (
             Object.entries(c.patch).map(([k, v]) => (
