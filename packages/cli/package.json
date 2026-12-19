@@ -1,7 +1,22 @@
 {
-  "name": "@wuliuqi/cli",
+  "name": "wuliuqi-cli",
   "version": "0.1.0",
   "description": "五六七商品管理命令行工具",
+  "keywords": [
+    "cli",
+    "codm",
+    "wlq",
+    "wuliuqi"
+  ],
+  "homepage": "https://github.com/BINGWU2003/wuliuqi/tree/main/packages/cli#readme",
+  "bugs": {
+    "url": "https://github.com/BINGWU2003/wuliuqi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BINGWU2003/wuliuqi.git",
+    "directory": "packages/cli"
+  },
   "bin": {
     "wlq": "dist/wlq.js",
     "wuliuqi": "dist/wlq.js"

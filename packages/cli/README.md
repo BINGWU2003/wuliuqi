@@ -1,4 +1,4 @@
-# @wuliuqi/cli
+# wuliuqi-cli
 
 五六七商品管理命令行工具，需要 Node.js 24+，提供等价命令 `wlq` 和 `wuliuqi`。
 
@@ -6,11 +6,11 @@
 
 ```sh
 # 仓库内本地构建并打包安装
-pnpm --filter @wuliuqi/cli pack --pack-destination dist
+pnpm --filter wuliuqi-cli pack --pack-destination dist
 npm install -g ./dist/wuliuqi-cli-0.1.0.tgz
 
 # 发布至 npm 后可直接安装
-npm install -g @wuliuqi/cli
+npm install -g wuliuqi-cli
 ```
 
 ## 登录与权限
